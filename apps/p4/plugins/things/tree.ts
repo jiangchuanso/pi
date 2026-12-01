@@ -21,6 +21,7 @@ import {
 import type { KindInfo } from "./kind.ts";
 import { MAKE_ANY } from "./makes.ts";
 import { messages } from "./messages.ts";
+import { placeParty } from "./placement.ts";
 import {
 	type Changes,
 	Links,
@@ -63,6 +64,16 @@ export type Made = {
 
 /** A workspace's line as the tree's writes read it: its id, kind and path (the root first, itself last). */
 type WorkspaceLine = { readonly workspace: string; readonly kind: string; readonly path: readonly string[] };
+
+/** A workspace's line as a write finds it: live, missing, or cut off (a workspace above it removed). */
+type LineFound =
+	| { readonly kind: "live"; readonly line: WorkspaceLine }
+	| { readonly kind: "missing" }
+	| { readonly kind: "cut" };
+
+/** The line answers that carry nothing. */
+const MISSING: LineFound = { kind: "missing" };
+const CUT: LineFound = { kind: "cut" };
 
 /**
  * The workspace ticks an agent maker gets (target §8): never Manage people or Manage ticks, which need an explicit
@@ -220,6 +231,8 @@ export class TreeWrites {
 		tx.deleteWhere(t.ticks, (g) => eq(g.workspace, workspace));
 		tx.deleteWhere(t.switches, (w) => eq(w.workspace, workspace));
 		tx.deleteWhere(t.workspaceMembers, (m) => eq(m.workspace, workspace));
+		// Its invite links: nobody can be brought into it any more (index `by_workspace`).
+		tx.deleteWhere(t.invites, (i) => eq(i.workspace, workspace));
 		const agent = partyKey({ kind: "agent", session: workspace });
 		// Its agent put in elsewhere goes too: who is present there changed.
 		await deleteTold(
@@ -448,7 +461,10 @@ export class TreeWrites {
 		return null;
 	}
 
-	/** Puts a person, a group or a session's agent into a workspace. */
+	/**
+	 * Puts a person, a group or a session's agent into a workspace: a group a workspace manages only at or below it
+	 * (decision 162, `placeParty`).
+	 */
 	async putParty(
 		tx: Tx,
 		touched: Touched,
@@ -458,6 +474,7 @@ export class TreeWrites {
 			throw invalid("args", `things: ${party.kind} is no party one puts in`);
 		}
 		await this.mustBeWorkspace(tx, workspace);
+		await placeParty(tx, this.#t, workspace, party);
 		this.#member(tx, touched, workspace, party, source);
 		return null;
 	}
@@ -469,20 +486,41 @@ export class TreeWrites {
 		return null;
 	}
 
+	/** Whether `party` has an entry of its own in `workspace` (put in there, by any source). */
+	async isPutIn(tx: Tx, workspace: string, party: Party): Promise<boolean> {
+		return (await tx.get(this.#t.workspaceMembers, { workspace, partyKey: partyKey(party) })) !== undefined;
+	}
+
+	/** Whether `workspace` and every workspace on its path exist (`mustBeWorkspace`'s test, answered). */
+	async isLive(tx: Tx, workspace: string): Promise<boolean> {
+		return (await this.#lineOf(tx, workspace)).kind === "live";
+	}
+
 	/**
 	 * Workspace `workspace`'s line, as `tx` sees it; throws (`invalid`) unless it and every workspace on its path exist (a
 	 * removal cuts a subtree's top line in its commit and sweeps the lines below it later, so a line alone is no live
-	 * workspace). One keyed read per workspace on the path.
+	 * workspace).
 	 */
 	async mustBeWorkspace(tx: Tx, workspace: string): Promise<WorkspaceLine> {
-		const line = await tx.get(this.#t.workspaces, { workspace });
-		if (line === undefined) throw invalid("args", `things: no workspace ${workspace}`);
-		for (const at of line.path.slice(0, -1)) {
-			if ((await tx.get(this.#t.workspaces, { workspace: at })) === undefined) {
+		const found = await this.#lineOf(tx, workspace);
+		switch (found.kind) {
+			case "live":
+				return found.line;
+			case "missing":
+				throw invalid("args", `things: no workspace ${workspace}`);
+			case "cut":
 				throw invalid("args", `things: no workspace ${workspace} (a workspace above it was removed)`);
-			}
 		}
-		return line;
+	}
+
+	/** `workspace`'s line if it and every workspace on its path exist: one keyed read per workspace on the path. */
+	async #lineOf(tx: Tx, workspace: string): Promise<LineFound> {
+		const line = await tx.get(this.#t.workspaces, { workspace });
+		if (line === undefined) return MISSING;
+		for (const at of line.path.slice(0, -1)) {
+			if ((await tx.get(this.#t.workspaces, { workspace: at })) === undefined) return CUT;
+		}
+		return { kind: "live", line };
 	}
 
 	/**
