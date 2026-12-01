@@ -18,11 +18,14 @@ import {
 } from "@earendil-works/p4/v1";
 import type { Touched } from "./access.ts";
 import type { TickInput } from "./contract.server.ts";
-import { type Party, partyKey, type Source, sourceKey } from "./contract.ts";
-import { covers, type DefaultTicks, type KindInfo, tickFor } from "./kind.ts";
+import { type Party, partyKey, type Source, sourceKey, type TickFor, WORKSPACE_KIND } from "./contract.ts";
+import type { DefaultTicks } from "./declaration.ts";
+import { covers } from "./declaration.ts";
+import { type KindInfo, type Makers, tickFor } from "./kind.ts";
+import { isMakeTick, type MakeTick, makeTickTarget } from "./makes.ts";
 import { messages } from "./messages.ts";
 import { audienceOf } from "./rules.ts";
-import { type Links, type Things, TickRows } from "./tables.ts";
+import { type Links, type Things, TickRows, type Workspaces } from "./tables.ts";
 import type { Without } from "./workspace.ts";
 
 /** The tables grants are written in, and the kinds as the write sees them. */
@@ -30,7 +33,14 @@ export type TickTables = {
 	readonly ticks: TableOf<typeof TickRows>;
 	readonly links: TableOf<typeof Links>;
 	readonly things: TableOf<typeof Things>;
+	readonly workspaces: TableOf<typeof Workspaces>;
 };
+
+/**
+ * Whom a Make tick's name names, as the store resolves it now: a kind's or workspace kind's `makers`, or an interface
+ * (every kind implementing it, each capped by its own).
+ */
+export type MakeTarget = { readonly kind: "makers"; readonly makers: Makers } | { readonly kind: "interface" };
 
 /** A party that makes things (decision 90): a person, or one session's agent; none for a thing, a provider, a plugin. */
 export function makerParty(by: Source): Party | undefined {
@@ -48,17 +58,27 @@ export function makerParty(by: Source): Party | undefined {
 export class TickWrites {
 	readonly #t: TickTables;
 	readonly #kind: (kind: string) => TableItem<KindInfo>;
+	readonly #makeTarget: (name: string) => MakeTarget | undefined;
 
-	/** Writes in `t`; `kind` answers a registered kind (`invalid` for one no plugin registers). */
-	constructor(t: TickTables, kind: (kind: string) => TableItem<KindInfo>) {
+	/**
+	 * Writes in `t`; `kind` answers a registered kind (`invalid` for one no plugin registers), `makeTarget` whom a Make
+	 * tick's name names now (`undefined`: nobody registers it).
+	 */
+	constructor(
+		t: TickTables,
+		kind: (kind: string) => TableItem<KindInfo>,
+		makeTarget: (name: string) => MakeTarget | undefined,
+	) {
 		this.#t = t;
 		this.#kind = kind;
+		this.#makeTarget = makeTarget;
 	}
 
 	/**
 	 * Writes `source`'s rows `grants`, each at its kind's current version; one without `gives` is removed, whatever its
-	 * tick. A written row's tick is one its kind has (on a workspace's own thing: a workspace tick); a giving one only
-	 * where the thing is linked (or at a workspace itself, item 88), given only to whom it is for.
+	 * tick. A written row's tick is one its kind has (on a workspace's own line: a stored workspace tick, or a Make tick
+	 * naming a registered kind, workspace kind or interface, `makes.ts`); a giving one only where the thing is linked (or
+	 * at a workspace itself, item 88), given only to whom it is for (a Make tick's: whom its makers admit).
 	 */
 	async setTicks(tx: Tx, touched: Touched, source: Source, grants: readonly TickInput[]): Promise<null> {
 		const upgraded = new Set<string>();
@@ -70,10 +90,14 @@ export class TickWrites {
 					message: messages.message("belowLink"),
 				});
 			}
-			const kind = link?.of ?? (await tx.get(this.#t.things, { thing }))?.kind;
+			// A workspace's own rows are of the `Workspace` contract (a workspace is no thing: its line, not a row).
+			const kind = own
+				? await this.#workspaceOwn(tx, workspace)
+				: (link?.of ?? (await tx.get(this.#t.things, { thing }))?.kind);
 			if (kind === undefined) throw invalid("args", `things: no thing ${thing}`);
 			const info = this.#kind(kind).value;
-			const forWhom = tickFor(info, tick);
+			const forWhom =
+				isMakeTick(tick) && own && kind === WORKSPACE_KIND ? this.#makeTickFor(tick) : tickFor(info, tick);
 			if (gives !== undefined && forWhom === undefined) throw invalid("args", `things: ${kind} has no tick ${tick}`);
 			if (gives === true && !covers(forWhom!, audienceOf(party.kind))) {
 				throw invalid("args", `things: ${tick} of ${kind} cannot be given to ${partyKey(party)}`, {
@@ -89,10 +113,28 @@ export class TickWrites {
 				await this.#upgrade(tx, key, info);
 			}
 			if (gives === undefined) tx.delete(this.#t.ticks, key);
-			else this.grant(tx, { workspace, thing, party, source, tick, gives, version: info.contract.version });
+			else this.grant(tx, { workspace, thing, party, source, tick, gives, info });
 			touched.workspaces.add(workspace);
 		}
 		return null;
+	}
+
+	/** `WORKSPACE_KIND` when `workspace` has its line (its own rows' kind), else `undefined` (no such workspace). */
+	async #workspaceOwn(tx: Tx, workspace: string): Promise<string | undefined> {
+		return (await tx.get(this.#t.workspaces, { workspace })) === undefined ? undefined : WORKSPACE_KIND;
+	}
+
+	/**
+	 * Whom Make tick `tick` can be given (decision 114): `@make:*` all; a kind's or workspace kind's whom its `makers`
+	 * admit (`anyone`: all, `people`: people), `undefined` for one only its plugin makes; an interface's all (each kind of
+	 * it capped by its own `makers` where it is offered); `undefined` for a name nobody registers.
+	 */
+	#makeTickFor(tick: MakeTick): TickFor | undefined {
+		const target = makeTickTarget(tick);
+		if (target.kind === "any") return "all";
+		const named = this.#makeTarget(target.name);
+		if (named === undefined) return undefined;
+		return named.kind === "interface" ? "all" : audienceOfMakers(named.makers);
 	}
 
 	/**
@@ -109,7 +151,7 @@ export class TickWrites {
 		const key = partyKey(party);
 		const kind =
 			thing === workspace
-				? (await tx.get(this.#t.things, { thing }))?.kind
+				? await this.#workspaceOwn(tx, workspace)
 				: ((await tx.get(this.#t.links, { workspace, thing }))?.of ??
 					(await tx.get(this.#t.things, { thing }))?.kind);
 		if (kind === undefined) throw invalid("args", `things: no thing ${thing}`);
@@ -167,7 +209,7 @@ export class TickWrites {
 					source,
 					tick,
 					gives: true,
-					version: item.value.contract.version,
+					info: item.value,
 				});
 			}
 		}
@@ -207,25 +249,34 @@ export class TickWrites {
 				source: by,
 				tick: name,
 				gives: true,
-				version: info.contract.version,
+				info,
 			});
 		}
 	}
 
-	/** Puts one tick row. */
+	/** Puts one tick row of kind `info` (its name and its contract's version on the row). */
 	grant(
 		tx: Tx,
-		row: {
+		{
+			info,
+			...row
+		}: {
 			workspace: string;
 			thing: string;
 			party: Party;
 			source: Source;
 			tick: string;
 			gives: boolean;
-			version: number;
+			info: KindInfo;
 		},
 	): void {
-		tx.put(this.#t.ticks, { ...row, partyKey: partyKey(row.party), sourceKey: sourceKey(row.source) });
+		tx.put(this.#t.ticks, {
+			...row,
+			kind: info.name,
+			version: info.contract.version,
+			partyKey: partyKey(row.party),
+			sourceKey: sourceKey(row.source),
+		});
 	}
 
 	/**
@@ -268,4 +319,9 @@ export class TickWrites {
 			tx.put(this.#t.ticks, row);
 		}
 	}
+}
+
+/** Whom a Make tick of a kind or member with `makers` can be given: `anyone` all, `people` people, `plugin` nobody. */
+function audienceOfMakers(makers: Makers): TickFor | undefined {
+	return makers === "anyone" ? "all" : makers === "people" ? "people" : undefined;
 }
