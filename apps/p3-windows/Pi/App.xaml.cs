@@ -1,6 +1,6 @@
-// The application: one window showing the Pi (PiWindow.xaml.cs). A failure nobody handles ends the app (`End`, Run.cs):
-// its one line goes to `crash.log` in the app's data folder first, so a crash leaves a trace; one WinUI raises as
-// unhandled is logged the same way before WinUI ends the app.
+// The application: one window showing the Pi (PiWindow.xaml.cs). A failure nobody handles ends the app (`End`,
+// Unawaited in Pi.Core): its one line goes to `crash.log` in the app's data folder first, so a crash leaves a trace;
+// one WinUI raises as unhandled is logged the same way before WinUI ends the app.
 using Microsoft.UI.Xaml;
 using Pi.Core;
 
@@ -44,7 +44,7 @@ public partial class App : Application
 		}
 		finally
 		{
-			// Also when the log cannot be written (Opus, the Polish re-review).
+			// Also when the log cannot be written.
 			Environment.FailFast($"Pi ended: {error.GetType().FullName} 0x{error.HResult:X8}");
 		}
 	}

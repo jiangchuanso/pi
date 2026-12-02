@@ -2133,7 +2133,7 @@ are skipped), B = rw-1320 `301c05f08` (review round 2).
   constant, 1 µs); a cache by the options' content would compare them by serializing them, which the code rules refuse
   (accepted, D286).
 
-## Cached tables (ERNDL-1354, ERNDL-1380, ERNDL-1382)
+## Cached tables (ERNDL-1354, ERNDL-1380, ERNDL-1382, ERNDL-1390)
 
 `test/bench/cache.ts`: a links table of the things layer's shape (UUID workspaces and things, a path, a sort), cached
 with the access model's indexes (by workspace, by thing, under a path, ordered by sort per workspace). Per run: the load
@@ -2249,3 +2249,82 @@ once). One run each, slayer, Node 24.4.1, source layout, `heavy.sh bench` (CPUs 
   statement, and no read-back, so D's read-back leaves it as it was; `heavy.sh bench`, peak 1-minute load 10.6;
   `node --max-old-space-size=8192 … test/bench/cache.ts 2000000 1000 load`, the first three sections only; log
   `/tmp/rework/1382/bench/final/rw-1382-e1c762262-2M.log`): 6,884 ms, 487 B a row (about 974 MB held).
+
+**Archived rows leaving a cache (ERNDL-1390)**, the `archive` section: the World's tables' shapes (workspaces with
+their ordered index `recent`, things, links, members, ticks, switches), each with `archivedAt` and a cache keeping
+only `archivedAt = 0` (the flag not cached). The proof's largest project, 10,188 sessions of 12 rows each (122,256
+rows), is archived by one commit of a bulk `updateWhere` per table, beside 122,256 live rows of another project, and
+unarchived by the same update back to 0; 3 rounds. One run, slayer, Node 24.4.1, source layout, `heavy.sh bench`
+(CPUs 0-7, peak 1-minute load 13.8), rw-1390 `759795d23` (log `/tmp/rework/1390/bench/rw-1390-759795d23.log`, its
+first line naming the commit and Node; `test/bench/cache.ts 200000 1000 archive`).
+
+| round | archive commit | a keyed write behind it waited | unarchive commit | a keyed write behind it waited |
+| --- | --- | --- | --- | --- |
+| 1 | 753 ms | 752 ms | 732 ms | 731 ms |
+| 2 | 684 ms | 683 ms | 744 ms | 742 ms |
+| 3 | 742 ms | 741 ms | 834 ms | 833 ms |
+
+- One archive of the largest project takes 0.68-0.75 s in one commit, about 6 µs a row (read-back, adoption, the
+  ordered index's 10,188 splices moving 198 MB of slots), and a write queued behind it waits that long: the store's
+  queue is held for the commit. Unarchiving takes 0.73-0.83 s.
+- Each archive lets go of 122,256 rows and 30,567 interned values (61,141 to 30,574), 20.5-26.3 MB of heap after
+  collection (about 170-215 B a row); unarchiving takes them back.
+- An earlier run without the ordered index (rw-1390 `1f5b88462`, `/tmp/rework/1390/bench/rw-1390-1f5b88462.log`:
+  0.67-0.74 s) is superseded: the World's workspaces have that index.
+- Chord's part only: the World's own apply on top of the commit is ERNDL-1379's to measure.
+
+## A read naming many keys (2026-12-02; ERNDL-1403)
+
+Each page of a paged read binds its condition's `inArray` lists again: SQLite parses the JSON array and builds and
+sorts its `IN` list at every run of the statement. `rows()` now reads pages of `max(100, listed)` rows (design §10), so
+a list of n values is bound at most ⌈rows / n⌉ times: at most n + rows values (a bound on binding, not on a page's
+time: a page prefetches up to `max(100, n) + 1` rows). Counted with a SQLite facade that adds up the elements of every
+JSON array bound to a `json_each(?)` placeholder (`test/sqlite/helpers.ts`' `listCounting`; the tests in
+`test/store/table-handle.test.ts` and `test/documents/transaction.test.ts`), `inArray` over the table's leading key
+column, 3 rows a key:
+
+| Read | Pages before → after | Values bound before (n × p) → after |
+| --- | --- | --- |
+| 1,000 keys, 3,000 rows, `rows()` | 30 → 3 | 30,000 → 3,000 |
+| 2,000 keys, 6,000 rows, `rows()` | 60 → 3 | 120,000 → 6,000 |
+| 4,000 keys, 12,000 rows, `rows()` | 120 → 3 | 480,000 → 12,000 |
+| 1,500 keys of one row each, `tx.rows` | 15 → 1 | 22,500 → 1,500 |
+| 10 keys of 30 rows (a short list: pages of 100, unchanged) | 3 → 3 | 30 → 30 |
+
+**`test/bench/store.ts`**, (e) other costs: a list of 10,000 keys of 3 rows each read through `rows()` (3 pages, 30,000
+values bound) against the same read in pages of 100 (300 pages, 3 million values bound); its times come from the first
+daily run on main.
+
+The same probe found a second cost, not about binding: a page continuing within a key its condition fixes re-reads the
+key's rows before the cursor (one key of 3,000 rows in pages of 100: 49,500 rows visited for 3,000 read; a cursor SQLite
+seeks: 3,030). That is [ERNDL-1406 Chord: a paged read seeks to its cursor within a fixed key, not re-reading the
+key's rows on every page](https://linear.app/earendil/issue/ERNDL-1406).
+
+## Bounds SQLite seeks to (2026-12-02; ERNDL-1406)
+
+A page's cursor and a window's end are row values over the order's leading columns. SQLite tested them row by row in
+three cases, re-reading every row of the key before the cursor on every page: an order column fixed by the condition,
+a range of the condition on the bound's column, and a list on it. Design §10 says how the statements are written now.
+Counted with a SQLite facade that calls a counting function first in the `WHERE` of each own-table select, for every
+row its loop reaches (`test/sqlite/helpers.ts`' `visitCounting`; the tests in `test/store/read-plan.test.ts`,
+`test/store/table-handle.test.ts` and `test/store/window.test.ts`). "Before" is main's statement (cdb4803db) for the
+same rows and pages (100 rows a page, 101 fetched), counted the same way (`/tmp/rework/1406/main-shapes-probe.ts`,
+`main-list-probe.ts`, `through-probe.ts`):
+
+| Read | Rows | Rows visited before | After |
+| --- | --- | --- | --- |
+| one key, pages of 100 (`eq(workspace)`, key order), ascending or descending | 3,000 | 46,529 | 3,029 |
+| a window's run through its end within one key | 50 of 3,000 | 3,000 a run | 50 |
+| the World's restore (`eq(archivedAt)`, `prefix(pathText)`, ordered by `pathText`), pages of 100 | 3,000 | 46,529 | 3,058 |
+| a list of 1,000 keys × 3 rows plus one key of 3,000 rows, pages of 100, ascending / descending | 6,000 | 183,059 / 183,059 | 6,087 / 6,059 |
+
+A page reads one row more than it returns (whether more follow): about one visit a page more. A row value is sought by
+its first column and the rest tested, so where the cursor's first column is not unique the cursor's own row is reached
+again: about two a page. A cursor from another `where` lying before the condition's own range tests the rows between
+once (4,900 rows before a `prefix` range of 51 in the test).
+
+The arms bind each list once a statement, in materialized CTEs, one per list term: two lists (2 keys and 13 values)
+over 400 rows in pages of 100 bind 60 values, 15 a page (`test/store/table-handle.test.ts`), as ERNDL-1403 counts.
+
+**`test/bench/store.ts`**, (e) other costs: one key of 10,000 rows through `rows()` (100 pages), and a window's run
+through the key's 50th row; its times come from the first daily run on main.
