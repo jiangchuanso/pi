@@ -36,9 +36,9 @@ do). SSH commands run in Windows' service session, where windows are invisible, 
 signed-in user's session through a one-off scheduled task (`C:\Tools\desktop-run.ps1`). The page's DevTools are opened
 by WebView2's own environment variable (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, set by `tools/vm run`), never by the
 app, and reached through an SSH tunnel; any process in the VM can reach that port, which is harmless with the stand-in
-but would give it the owner's page once p3 runs there. Under QEMU, WebView2 renders on the CPU, so numbers need
-Parallels (with its GPU) or a PC; the flash test, though, catches more without a GPU (QEMU), where the window's first
-frames come late.
+but gives it the owner's page once the window shows a real Pi (ERNDL-1227). Under QEMU, WebView2 renders on the CPU, so
+numbers need Parallels (with its GPU) or a PC; the flash test, though, catches more without a GPU (QEMU), where the
+window's first frames come late.
 
 On a Windows PC, the same from the folder: `dotnet build Pi\Pi.csproj -r win-x64 -p:Platform=x64`, `dotnet test
 Pi.Core.Tests`, and with `PI_APP` naming the built `Pi.exe`, `dotnet test Pi.UITests` on the desktop (`tools/vm` passes
@@ -60,12 +60,12 @@ check` does not cover C#.
 
 - **`Pi.Core.Tests`** (MSTest): the safe areas and their JSON, the host bridge's messages and scripts (the values'
   numbers included) and from which origin a message is taken, the Pi's origin, the window's caption and what a resize
-  makes anew, when the page is shown (the cover: by the number of the values its `ready` and controls say), where a
-  link goes (only a person opens another app), the first values' script, the window's recoveries, and the model of the
-  page driven with WebView2's events in their orders (the sign-in and its channel, a document a replaced navigation
-  left, a Pi gone, a failed call into the web view and the browser gone, either first, each recovery once until a page
-  is shown, across web views). The model's later work runs on the test's own thread (`TestThread.cs`), never waited for
-  with a sleep.
+  makes anew, when the page is shown (the cover: by the number of the values its `ready` and controls say), where a link
+  goes (only a person opens another app), the first values' script, the window's recoveries, the crash log's line, and
+  the model of the page driven with WebView2's events in their orders (the sign-in and its channel, a document a
+  replaced navigation left, a Pi gone, a failed call into the web view and the browser gone, either first, each recovery
+  once until a page is shown, across web views). The model's later work runs on the test's own thread (`TestThread.cs`),
+  never waited for with a sleep.
 - **`Pi.UITests`** (MSTest with FlaUI and Windows' hit test, on the app `PI_APP` names):
   - the page loads and shows the values the app measured; its top bar controls stay clear of the caption buttons;
   - Windows answers caption on the empty bar, client on the page's controls, minimize, maximize (Snap Layouts) and close
@@ -107,7 +107,8 @@ check` does not cover C#.
   that showed when the page said it was ready right after its paint, before WebView2 presented it (with a GPU, 2 of 20
   starts; 0 of 40 once the page waits for its first contentful paint).
 - Alt+Left and the mouse's back button go back in the page's history (WebView2's browser keys are on): to the used owner
-  link, once p3 runs there. Swipe navigation is off.
+  link, once a real Pi's owner link loads (ERNDL-1227; redeeming the link natively, as the Mac does, avoids it). Swipe
+  navigation is off.
 - F11 is a hot key while the window is active: WebView2 keeps the keys the page does not handle away from XAML, so a
   XAML keyboard accelerator never sees F11 once the page has the keyboard (`Pi/FullScreenKey.cs`).
 - The page's scrollbar runs under the caption buttons, as on macOS: CSS has no scrollbar inset (ERNDL-1186).
@@ -129,7 +130,8 @@ check` does not cover C#.
   one state machine (`WindowState.cs`, with `NavigationIds.cs`), the model of the page that drives it with the web
   view's events, the sign-in and the failures of calls into the web view (`PageModel.cs`), the window's recoveries
   before a page is shown again (`RecoveryBudget.cs`), a script's failure heard on a later turn (`ScriptFailure.cs`),
-  work nobody awaits (`Unawaited.cs`), the first values' script (`FirstValuesInstaller.cs`), where a link goes
+  work nobody awaits (`Unawaited.cs`), the crash log's line (the app's own reason in words, never another error's
+  message; `CrashLine.cs`), the first values' script (`FirstValuesInstaller.cs`), where a link goes
   (`PageNavigation.cs`), the channel to the Pi (`PiChannel.cs`), its origin (`PiOrigin.cs`), its WebView2 profile's name
   (`PiProfile.cs`), the page's background colour (`PageBackground.cs`).
 - `Pi/`: the app. `PiWindow.xaml.cs` is the window: its title bar, the measuring, the caption regions, the cover and the
@@ -138,10 +140,10 @@ check` does not cover C#.
   `PiWebView.cs` the web view's options (the Pi's profile), `WindowSubclass.cs` the app's hook into the window's
   procedure, `FirstFrame.cs` keeps the window cloaked until XAML drew its first frame, `FullScreenKey.cs` is F11,
   `PageCoverView.cs` the cover UI Automation sees, `App.xaml.cs` ends the app with one line logged (`App.End`, also for
-  work nobody awaits: `Unawaited` in Pi.Core), `PiDataDirectory.cs` a Pi's data directory by its real path (the key of a
-  Pi on this PC's profile, the stand-in's for now), `StandInChannel.cs` and `StandIn/` the stand-in Pi (`bridge.js`, the
-  bridge's page side its pages speak), `Assets/Pi.ico` the icon. A crash leaves one line in `crash.log` in the app's
-  data folder.
+  work nobody awaits: `Unawaited` in Pi.Core, and work queued on the dispatcher: `Queued.cs`), `PiDataDirectory.cs` a
+  Pi's data directory by its real path (the key of a Pi on this PC's profile, the stand-in's for now),
+  `StandInChannel.cs` and `StandIn/` the stand-in Pi (`bridge.js`, the bridge's page side its pages speak),
+  `Assets/Pi.ico` the icon. A crash leaves one line in `crash.log` in the app's data folder.
 - The icon is p3-mac's logo:
   `magick -background none -density 300 ../p3-mac/App/AppIcon.icon/Assets/pi-logo-on-light.svg -resize 232x232
   -gravity center -extent 256x256 -define icon:auto-resize=256,64,48,40,32,24,20,16 Pi/Assets/Pi.ico`.

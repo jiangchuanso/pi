@@ -27,7 +27,7 @@ interface). Copy a recipe's files into `apps/p4/plugins/<name>/`, rename, and go
 - The agent: [a tool for a kind](#i-want-an-agent-tool-for-my-kind) ·
   [a prompt section](#i-want-to-put-text-in-the-agents-prompt)
 - The page: [a thing's view and its piece of the address](#i-want-a-view-for-my-kind-and-its-piece-of-the-address) ·
-  [a workspace view](#i-want-a-view-for-a-workspace) · [a home view](#i-want-a-home-view) ·
+  [a workspace view](#i-want-a-view-for-a-workspace) · [a global app (home)](#i-want-a-global-app-home) ·
   [phone and desktop](#i-want-it-right-on-a-phone-and-a-desktop) · [a sheet and Back](#i-want-a-sheet-that-back-closes) ·
   [the built-in components](#i-want-the-built-in-settings-who-is-here-and-what-is-here) ·
   [texts](#i-want-texts-in-the-readers-language)
@@ -37,12 +37,11 @@ interface). Copy a recipe's files into `apps/p4/plugins/<name>/`, rename, and go
 
 - [ERNDL-1379 p4: the World: the things layer's in-memory world serving every list](https://linear.app/earendil/issue/ERNDL-1379):
   archive and restore; the picker (people or agents); a row's facts and summary; a sidebar list across a subtree
-  (World views); per-person marks; a view tested in a browser on real data.
+  (Selections); per-person marks; a view tested in a browser on real data.
 - [ERNDL-1276 p4: sessions in lists: read marks, unread and status marks over World views](https://linear.app/earendil/issue/ERNDL-1276):
   marks that only rise, and a view reading marks it doesn't filter by.
-- [ERNDL-1248 p4: Lists with paging through the access index](https://linear.app/earendil/issue/ERNDL-1248): one per
-  workspace, the nearest wins (`useNearest`, `useHere`); a caller's things from server code (`thingsSourceOf`,
-  `nearestOf`, `hereOf`).
+- [ERNDL-1427 thingsSourceOf](https://linear.app/earendil/issue/ERNDL-1427): a caller's things from server code
+  (`thingsSourceOf`).
 - [ERNDL-1249 p4: fixed things, private creation and requires](https://linear.app/earendil/issue/ERNDL-1249): a private
   workspace; a fixed thing in a workspace; a make that needs another thing.
 - [ERNDL-1250 p4: The agent thing and SessionAgent](https://linear.app/earendil/issue/ERNDL-1250): the session's agent
@@ -50,7 +49,8 @@ interface). Copy a recipe's files into `apps/p4/plugins/<name>/`, rename, and go
 - [ERNDL-1267 p4: transcript reimplemented](https://linear.app/earendil/issue/ERNDL-1267): a tool card.
 - [ERNDL-1280 p4: Requests: thing_request and the inbox](https://linear.app/earendil/issue/ERNDL-1280): asking a person
   for a thing.
-- [ERNDL-1281 p4: Approvals: gates before a tool runs](https://linear.app/earendil/issue/ERNDL-1281): an approval gate.
+- [ERNDL-1360 p4: a kind's worker part gives Durable hooks](https://linear.app/earendil/issue/ERNDL-1360): a hook on a
+  kind's part (an approval gate, a policy).
 - [ERNDL-1283 p4: Preferences](https://linear.app/earendil/issue/ERNDL-1283): a preference.
 
 ---
@@ -307,7 +307,8 @@ makes the thing and prepares its contents (a throw makes nothing), `deleted` aft
 - `input` never holds a secret: a credential comes as a one-time attempt handle.
 - A kind whose input needs a form gives `thingPage` a `Make` part; without one a required input can't be made on the
   page.
-- `made` (after the commit) is retried until it succeeds: whatever it writes must be idempotent.
+- `made` (after the commit; a workspace kind's too, with no input) is retried until it succeeds: whatever it writes
+  must be idempotent.
 
 ```ts
 // tally/test/server.test.ts
@@ -435,7 +436,8 @@ describe("the message of the day", () => {
 });
 ```
 
-See: target [§3](target-api.md#3-things-definething), [§8](target-api.md#fixed-things) (its last paragraph).
+See: target [§3](target-api.md#3-things-definething), [§8](target-api.md#things-a-workspace-is-made-with) (its last
+paragraph).
 
 ### I want to tell holders something happened: events
 
@@ -665,15 +667,15 @@ export const Team = defineWorkspace("team.team", {
   });
 ```
 
-- `making` answers what is written in the make's commit: `input` (resolved), `showsThings`, `view` (`showsPeople`,
-  `without` and `requires` come with [ERNDL-1249 p4: fixed things, private creation and
-  requires](https://linear.app/earendil/issue/ERNDL-1249)). Don't make things in `made`: it is retried, and a retry
-  makes them again.
+- `making` answers what is written in the make's commit: `showsThings`, `showsPeople`, `view`, `without`, the things
+  it is made with (`things`, each `fixed` or a starter thing) and `requires`, rechecked in the commit. It resolves its
+  input inside itself and answers none; work after the commit is its `made`, retried until it succeeds.
 - `leaf: true` holds no workspaces (a session); `madeIn` lists the parent workspace kinds by name.
 - Its `views` ids are registered exactly by its `workspacePage`, in that order; the first is its own view.
 - Manage people and Manage ticks are never in `defaultTicks.agents`; the maker gets every workspace tick that fits.
-- Custom state goes into a fixed thing inside it, not onto the workspace (fixed things come with
-  [ERNDL-1249 p4: fixed things, private creation and requires](https://linear.app/earendil/issue/ERNDL-1249)).
+- Custom state goes into a fixed thing inside it (`making`'s `things` with `fixed: true`: made in the workspace's own
+  commit, never removed, moved or linked elsewhere; target §8, "Things a workspace is made with"), not onto the
+  workspace.
 
 ```ts
 // team/test/server.test.ts
@@ -692,19 +694,17 @@ See: target [§8 "A workspace kind"](target-api.md#a-workspace-kind); tutorial [
 
 ### I want an app
 
-An app is a workspace kind with an app view (`app`): the workspaces below inherit it, so a team inside the hub opens
-in the hub. The app decides which workspace kinds it shows through a registry of its own (`shows`); its view gets the
-opened workspace as its route's value, checked by the base, and hands the rest of the address to the opened pane.
+An app draws the whole main area for a path and a focus, its own way. Anchor it to a workspace kind (`root`): it
+draws wherever a workspace of that kind is on the address's path. It gets the path rows from Pi (inert ancestors
+named), the focus, and its own piece after `-`, and decides what the focus shows.
 
 ```ts
 // team/contract.ts
-/** The hub: an app's workspace. Every workspace below inherits its app view, `team.hub`, where the app shows it. */
+/** The hub: the team app's root kind. Its teams below draw in the team app. */
 export const Hub = defineWorkspace("team.hub", {
   leaf: false,
   makers: "people",
   input: obj({}),
-  app: "team.hub",
-  views: ["team.hub"],
   defaultTicks: { everyone: [makeTick(Team)] },
 });
 ```
@@ -713,62 +713,38 @@ export const Hub = defineWorkspace("team.hub", {
   workspaceServer(host, Hub, {});                            // no hooks: registered, so it can be made
 ```
 ```tsx
-// team/contract.web.tsx
-/** One workspace kind the hub shows: its pane, given the piece after the opened id. */
-export type HubWorkspace = AppEntry & {
-  readonly Pane: ComponentType<{ workspace: string; piece: readonly string[]; onPiece: OnPiece }>;
-};
-
-/** Contributed as arrays; composed into a map by workspace kind. */
-export const HubWorkspaces: AppRegistry<HubWorkspace> = defineRegistry("team.hub-workspaces", { version: 1 });
-```
-```tsx
 // team/web.tsx
-  host.serve(HubWorkspaces, { compose: composeAppEntries });   // the app serves its own registry
-  workspacePage(self, Hub, {
-    title: messages.message("hub"),
-    Icon: GroupIcon,
-    views: [{ view: "team.hub", title: messages.message("hub"), View: HubView, shows: HubWorkspaces }],
-  });
-  self.contribute(HubWorkspaces, [{ kind: Team.name, Pane: TeamPane }]);
+  workspacePage(self, Hub, { title: messages.message("hub"), Icon: GroupIcon });
+  appView(self, { app: "team.hub", title: messages.message("hub"), Icon: GroupIcon, root: Hub, View: HubApp });
 ```
 ```tsx
-// team/web.tsx
-/** A team inside the hub: the team's own view, hosted, given the rest of the piece. */
-function TeamPane({ workspace, piece, onPiece }: { workspace: string; piece: readonly string[]; onPiece: OnPiece }) {
-  return <HostedView target={{ kind: "workspace", workspace }} view="team.board" piece={piece} onPiece={onPiece} />;
-}
-```
-```tsx
-// team/hub-view.tsx
-export function HubView({ workspace, route }: WorkspaceViewProps<string | undefined>) {
-  const entries = useRegistry(HubWorkspaces);                  // undefined while the registry loads
-  const teams = useChildren(workspace, { kinds: [Team] });
-  const open = route.value;
-  const held = useWorkspace(open ?? workspace);
-  const info = useWatch(held.kind === "ready" ? held.ref.info : undefined);
+// team/hub-app.tsx
+export function HubApp({ root, focus, route }: AppProps) {
+  const host = useViewHost();
   const { t } = useMessages(messages);
-  if (entries === undefined) return <Text>{t("loading")}</Text>;
-  const entry = open === undefined || info === undefined ? undefined : entries.get(info.kind);
+  const hub = useWorkspace(root ?? undefined);                    // its root's level (none: Pi's, unused)
+  const level = useWatch(hub.kind === "ready" ? hub.ref.children : undefined);   // whole, live
+  const teams = (level?.rows ?? []).filter((row) => row.kind === Team.name).sort(compareNames);
+  if (root === null) return <Text>{t("noHub")}</Text>;           // named where no hub is on the path
   return (
     <Stack direction="row" gap="medium">
       <Stack gap="xSmall">
-        {teams.kind === "ready" &&
-          teams.rows.map((row) => (
-            <Button key={row.workspace} hierarchy="tertiary" onClick={() => route.go(row.workspace)}>
-              {row.name}
-            </Button>
-          ))}
+        {teams.map((row) => (
+          <Button key={row.id} hierarchy="tertiary"
+            onClick={() => host.openTarget({ kind: "workspace", workspace: row.id })}>
+            {row.name}
+          </Button>
+        ))}
       </Stack>
-      {open === undefined ? (
+      {focus === null ? (
         <Stack gap="small">
           <Text>{t("pickOne")}</Text>
-          <SettingsButton workspace={workspace} />
+          <SettingsButton workspace={root} />
         </Stack>
       ) : (
-        entry && (
-          <entry.Pane workspace={open} piece={route.inner}
-            onPiece={(piece, how) => (how === "push" ? route.go(open, piece) : route.replace(open, piece))} />
+        focus.kind === "workspace" && (
+          <HostedView target={focus} view="team.board" piece={route.inner}
+            onPiece={(piece, how) => (how === "push" ? route.go(undefined, piece) : route.replace(undefined, piece))} />
         )
       )}
     </Stack>
@@ -776,15 +752,17 @@ export function HubView({ workspace, route }: WorkspaceViewProps<string | undefi
 }
 ```
 
-- An app view declares no `route`: its first segment (the opened id) is the base's, which checks it before the app
-  renders; an id the app doesn't show is replaced, never handed to the app.
-- The app serves its registry with `composeAppEntries` (first entry per workspace kind wins); entries carry
-  components, so the token lives in `contract.web.tsx`.
-- Navigate inside the app with `route.go(id)` (a history step); the View menu is the way out.
-- A guest of one team gets that team as the app's `workspace`, never a name above it.
+- What draws: `?app=`, else `?view=` (no app), else the path's nearest anchored app, else the target's view by the
+  order; what was picked is written into the address in place.
+- Navigate inside the app with `useViewHost().openTarget(target)`: the full path, `?app=` kept, a history step. The
+  View menu (`?view=`) and the app switcher are the ways out.
+- The address names the full path from Pi; a guest of one team gets the app with the hub an inert path row, and the
+  app shows them only what they are present in. Never build an address from an id alone: `openTarget` looks the path
+  up.
+- A global app (no `root`) draws anywhere `?app=` names it, and home draws the install's default or the first one.
 - Every workspace kind is served with `workspaceServer`, hooks or not: one that isn't can't be made.
 
-See: target [§20](target-api.md#20-writing-an-app-the-coding-app), [§21 "App addresses"](target-api.md#the-address-the-base-owns-the-front-each-view-its-piece);
+See: target [§20](target-api.md#20-writing-an-app-the-coding-app), [§21 "Views and apps"](target-api.md#views-and-apps);
 tutorial [ch12](tutorial/12-an-app.md).
 
 ---
@@ -929,6 +907,36 @@ export function InviteButton({ workspace }: { readonly workspace: string }) {
 
 See: target [§10](target-api.md#10-people-persons-groups-invites); tutorial [ch06](tutorial/06-people.md).
 
+### I want a view of a person or a group
+
+The things plugin's `things.person` and `things.group` are the default pages of persons and groups (Who is here's
+names and Super Admin's tabs open them). A plugin adds another view of them with `personView` or `groupView`; the
+View menu then lists both, and a plugin before the things plugin by name comes first.
+
+```tsx
+// team/web.tsx: a badge view of persons, beside the built-in page
+personView(self, { view: "team.badge", title: messages.message("badge"), View: Badge });
+
+function Badge({ workspace, person }: PersonViewProps) {
+  const located = useLocate({ workspace, person });          // their row as Who is here shows it (the page host's hold)
+  if (located.kind !== "ready" || located.placement !== "people") return null;
+  return (
+    <Stack gap="small">
+      <Heading level={1} size={3}>{located.row.name}</Heading>
+      <PersonDetails person={person} />                        {/* their own details: themself and the owners only */}
+    </Stack>
+  );
+}
+```
+
+- A person present only through a group is located through it (`located.through`, the group's id) for whoever may
+  see that group's members.
+- `usePerson(person)` is the person's own object (`info`, `groups`, `renamePerson`) for themself and the owners; hold
+  it only for them (`useMe()`), as `PersonDetails` does.
+- A person or group has no Settings face.
+
+See: target [§10](target-api.md#10-people-persons-groups-invites); tutorial [ch06](tutorial/06-people.md).
+
 ### I want a Who may form of my own
 
 `useWhoMay(workspace, thing, { ticks, parties })` is the Who may table without its look: lines (one per party) with a
@@ -1009,7 +1017,7 @@ export function serveTeamSettings(host: FacetHost<P4Principal>): void {
 ```
 
 - No check of who calls inside the factory: admission already decided.
-- An install-wide setting everyone reads but owners write is a tick instead (`HomeDefault`'s `set`).
+- An install-wide setting everyone reads but owners write is a tick instead (`DefaultApp`'s `set`).
 
 ```ts
 // team/test/server.test.ts
@@ -1105,7 +1113,8 @@ See: target [§4](target-api.md#4-a-things-server-side-thingserver-and-the-plugi
 ### I want a list of things in a view
 
 `useThings(workspace, { of?, from? })` lists the things linked in a workspace or coming down to it that the reader is
-let in on, live, a page at a time. Each screen keeps its own list (by the history entry), so Back finds it as it was.
+let in on, whole and live, nearest last; the page sorts them by name to show them (`compareNames`). Every screen
+asking the same list shares one.
 
 ```tsx
 // team/team-board.tsx
@@ -1113,7 +1122,6 @@ export function TeamBoard({ workspace }: WorkspaceViewProps<undefined>) {
   const notebooks = useThings(workspace, { of: NotesKind });
   const narrow = useNarrowViewport();
   const host = useViewHost();
-  const action = useAction();
   const { t } = useMessages(messages);
   return (
     <Stack gap="medium" data-team-board={narrow ? "phone" : "desktop"}>
@@ -1128,16 +1136,13 @@ export function TeamBoard({ workspace }: WorkspaceViewProps<undefined>) {
         <Text>{t("loading")}</Text>
       ) : (
         <div className={styles.grid}>
-          {notebooks.rows.map((row) => (
-            <Button key={row.thing} data-team-notebook={row.thing}
-              onClick={() => host.openTarget({ kind: "thing", workspace, thing: row.thing })}>
+          {[...notebooks.rows].sort(compareNames).map((row) => (
+            <Button key={row.id} data-team-notebook={row.id}
+              onClick={() => host.openTarget({ kind: "thing", workspace, thing: row.id })}>
               {row.name}
             </Button>
           ))}
         </div>
-      )}
-      {notebooks.kind === "ready" && notebooks.moreAfter && (
-        <Button onClick={() => action.run((ctx) => notebooks.more(ctx))}>{t("more")}</Button>
       )}
       {!narrow && <WhatIsHere workspace={workspace} />}
     </Stack>
@@ -1145,58 +1150,65 @@ export function TeamBoard({ workspace }: WorkspaceViewProps<undefined>) {
 }
 ```
 
-- No counts and no "first 100": draw `rows`, offer More while `moreAfter`.
+- No counts and no "first 100": a workspace's things come whole (tens at most); draw `rows`.
 - `useManagedThings` adds bare rows (things the reader manages but isn't let in on) for Hide, Link and Manage ticks
   holders; `useLinkable` what may be linked here. `useThings` never carries bare rows.
-- A row's `fixed`, `available` and `from` say what to offer: no Remove on a fixed thing, "from above" under the
-  hidden-names rule.
+- A row's `fixed`, `available` and `from` say what to offer: no Remove on a fixed thing, where it comes from with
+  `<FromLabel from={row.from} />` (`null`: set here).
 - `of` takes a kind or an interface token; the hook sends its name.
 
 See: target [§14](target-api.md#14-lists-finding-things); tutorial [ch05](tutorial/05-workspaces.md).
 
 ### I want the workspaces below, or the reader's topmost ones
 
-`useChildren(workspace, { kinds?, archived? })` lists the workspaces right below that the reader is present in;
-`useRoots()` the reader's topmost ones (home's). Archived ones are their own list, the fold, with `archived: true`.
+A workspace's hold has its level: `useWorkspace(workspace)`'s `children`, the workspaces right below that the reader is
+present in or on their way through (inert: a level that opens nothing), whole and live, followed only while watched.
+`useWorkspace()` holds Pi, whose children are the reader's topmost places. Archived ones are their own list, the fold:
+`useArchived(workspace)`.
 
 ```tsx
 // team/overview.tsx
 export function Overview({ workspace }: WorkspaceViewProps<undefined>) {
   return (
     <Stack gap="medium">
-      <Workspaces list={useChildren(workspace, { archived: false })} />
+      <Workspaces workspace={workspace} />
       <WhoIsHere workspace={workspace} />
     </Stack>
   );
 }
 
-/** Home: the reader's topmost workspaces. */
-export function TeamsHome(_props: HomeViewProps) {
-  return <Workspaces list={useRoots()} />;
+/** Home (no path): the reader's topmost workspaces (Pi's children); elsewhere, the ones below the path's workspace. */
+export function TeamsHome({ path }: AppProps) {
+  return <Workspaces workspace={path.at(-1)?.id} />;
 }
 
-/** A list of workspaces, a page at a time; a click opens one in its own view. */
-function Workspaces({ list }: { readonly list: ListHold<ChildRow> }) {
+/** The workspaces right below `workspace` (Pi when left out), by name; a click opens one in its own view. */
+function Workspaces({ workspace }: { readonly workspace?: string }) {
+  const held = useWorkspace(workspace);
+  const level = useWatch(held.kind === "ready" ? held.ref.children : undefined);   // whole, live; watching = expanded
   const host = useViewHost();
-  const action = useAction();
   const { t } = useMessages(messages);
-  if (list.kind !== "ready") return <Text>{t(list.kind === "loading" ? "loading" : "denied")}</Text>;
+  if (held.kind === "denied") return <Text>{t("denied")}</Text>;
+  if (level === undefined) return <Text>{t("loading")}</Text>;
   return (
     <Stack gap="xSmall">
-      {list.rows.map((row) => (
-        <Button key={row.workspace} hierarchy="tertiary" data-team-workspace={row.workspace}
-          onClick={() => host.openTarget({ kind: "workspace", workspace: row.workspace })}>
-          {row.name}
-        </Button>
-      ))}
-      {list.moreAfter && <Button onClick={() => action.run((ctx) => list.more(ctx))}>{t("more")}</Button>}
+      {[...level.rows].sort(compareNames).map((row) =>
+        row.presence.kind === "present" ? (
+          <Button key={row.id} hierarchy="tertiary" data-team-workspace={row.id}
+            onClick={() => host.openTarget({ kind: "workspace", workspace: row.id })}>
+            {row.name}
+          </Button>
+        ) : (
+          <Workspaces key={row.id} workspace={row.id} />            // inert: the places below it in its stead
+        ),
+      )}
     </Stack>
   );
 }
 ```
 
 - Children and things are separate questions: a workspace is no thing.
-- Big trees expand on demand: each open node holds its own list; a closed fold holds none.
+- Big trees expand on demand: each open node watches its own `children`; a closed one and a closed fold hold none.
 - Open a row with `useViewHost().openTarget(...)`: the page navigates, a host (Super Admin's tab, an app) shows it
   its way.
 
@@ -1384,46 +1396,50 @@ it("parses and formats its two modes, and refuses any other piece", () => {
 });
 ```
 
-See: target [§5](target-api.md#5-a-things-page-side-thingpage), [§21](target-api.md#the-address-the-base-owns-the-front-each-view-its-piece);
-tutorial [ch12](tutorial/12-an-app.md).
+See: target [§5](target-api.md#5-a-things-page-side-thingpage),
+[§21](target-api.md#the-address-the-base-owns-the-front-each-view-and-app-its-piece); tutorial
+[ch12](tutorial/12-an-app.md).
 
 ### I want a view for a workspace
 
 A workspace kind's own views come with its `workspacePage` ([a workspace kind](#i-want-a-workspace-kind)); a view on
-every workspace of every kind is `workspaceView`. Each gets `{ workspace, route }`.
+every workspace of every kind is `workspaceView`, and with `kinds` a view on other plugins' workspace kinds only. Each
+gets `{ workspace, route }`.
 
 ```tsx
 // team/web.tsx
   workspaceView(self, { view: "team.overview", title: messages.message("overview"), View: Overview });
+  workspaceView(self, { view: "team.sessions", title: messages.message("sessions"), View: Sessions, kinds: [SessionWorkspace] });
 ```
 
-- Which view opens: the address's `?view=`, the person's remembered choice (with preferences, [ERNDL-1283 p4: Preferences](https://linear.app/earendil/issue/ERNDL-1283)), Opens with, the inherited app, the
-  workspace kind's own view, Settings.
-- `nests: false` keeps a view out of hosts (Super Admin's); `area: "page"` takes the whole page.
+- Which view opens when no app draws: the address's `?view=`, the person's remembered choice (with preferences,
+  [ERNDL-1283 p4: Preferences](https://linear.app/earendil/issue/ERNDL-1283)), Opens with, the workspace kind's own
+  views, the views offered on its kind (`kinds`), those on every kind, Settings.
+- `nests: false` keeps a view out of hosts; `area: "page"` takes the whole page.
 - View ids: the plugin's short name first, `^[a-z0-9][a-z0-9._-]{0,63}$`.
 
-See: target [§21 "Views", "Which view opens"](target-api.md#views).
+See: target [§21 "Views and apps", "Which app or view draws"](target-api.md#views-and-apps).
 
-### I want a home view
+### I want a global app (home)
 
-`/` shows a home view over the person's topmost workspaces; any number register with `homeView`. Which one shows:
-`?view=`, the remembered choice (with preferences, [ERNDL-1283 p4: Preferences](https://linear.app/earendil/issue/ERNDL-1283)), the install's default (an owner's "Use as home for everyone"), the first by plugin
-name. Home addresses pin `?view=`.
+Home is drawn by an app with no path and no focus: `?app=`, the install's default (an owner's "Use as home for
+everyone" in the app switcher), the first global app by plugin name. A global app is an `appView` without `root`; it
+also draws anywhere `?app=` names it.
 
 ```tsx
 // team/web.tsx
-  homeView(self, { view: "team.home", title: messages.message("home"), View: TeamsHome });
+  appView(self, { app: "team.home", title: messages.message("home"), Icon: GroupIcon, View: TeamsHome });
 ```
 ```tsx
 // team/overview.tsx
-/** Home: the reader's topmost workspaces. */
-export function TeamsHome(_props: HomeViewProps) {
-  return <Workspaces list={useRoots()} />;
+/** Home (no path): the reader's topmost workspaces (Pi's children); elsewhere, the ones below the path's workspace. */
+export function TeamsHome({ path }: AppProps) {
+  return <Workspaces workspace={path.at(-1)?.id} />;
 }
 ```
 
-- A home view gets `{ route }`, no workspace.
-- Link to a home view with `homePath(piece, view)`.
+- At home it gets `{ root: null, path: [], focus: null }`.
+- Link to it with `homePath(piece, app)`.
 
 See: target [§21 "Home"](target-api.md#home).
 
@@ -1503,14 +1519,15 @@ See: target [§21 "Back, reload, links"](target-api.md#back-reload-links), [§18
 
 The things layer's components render as written, through their tokens: `<Settings target={...} />`, `<WhatIsHere
 workspace />`, `<WhoIsHere workspace />`, `<ShareAndTicks workspace thing />`, `<ThingPart workspace thing part />`,
-`<SettingsButton workspace />`. Each opens its sheets through `useSheet` and works at both widths.
+`<SettingsButton workspace />`, `<PersonDetails person />`. Each opens its sheets through `useSheet` and works at both
+widths.
 
 ```tsx
 // team/overview.tsx
 export function Overview({ workspace }: WorkspaceViewProps<undefined>) {
   return (
     <Stack gap="medium">
-      <Workspaces list={useChildren(workspace, { archived: false })} />
+      <Workspaces workspace={workspace} />
       <WhoIsHere workspace={workspace} />
     </Stack>
   );

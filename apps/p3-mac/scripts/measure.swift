@@ -1,17 +1,20 @@
 // Measures the app as ERNDL-1084 decided ("How it is measured", owner 2026-11-28): one idle window's memory and the
-// time from start to the page on screen, on two pages under the same conditions: a blank page (a stand-in Pi, the app's
-// own budget) and p3's page (p3's budget is its total minus the blank run's). Memory is phys_footprint (what Xcode's
-// gauge and Activity Monitor show), summed over the app's process and the WebKit processes it started (found by their
-// responsible process), read with `footprint` once settled: at least 30 s after launch and every process within 0.25
-// MiB of its sample 4 s before. The page processes' footprint categories explain the difference between the pages. The
-// time is from the process's start to the app's log line "window: shown" (PiWindowModel.swift). Each page: a first
-// launch, whose time is printed apart and counts for no median, then `runs` launches; medians and ranges. The blank
-// page's first launch is a cold start when the run follows a restart; p3's page comes after it, with WebKit's processes
-// and the app's files in memory already. The window has its default size, checked: the saved frames are removed before
-// each launch and put back at the end. Release build, windowed. Run by scripts/measure.sh, which starts the two Pis; a
-// run that goes wrong (the app gone, memory never settled) stops the measurement.
+// time from start to the page on screen, on two pages under the same conditions: the stand-in page (a stand-in Pi
+// serving the host bridge's shared stand-in page, a top bar and its values: the app's own budget; until ERNDL-1474 a
+// blank page with only the bridge's handshake inline, so earlier measurements of it are not directly comparable) and
+// p3's page (p3's budget is its total minus the stand-in page's). Memory is phys_footprint (what Xcode's gauge and
+// Activity Monitor show), summed over the app's process and the WebKit processes it started (found by their responsible
+// process), read with `footprint` once settled: at least 30 s after launch and every process within 0.25 MiB of its
+// sample 4 s before. The page processes' footprint categories explain the difference between the pages. The time is
+// from the process's start to the app's log line "window: shown" (PiWindowModel.swift). Each page: a first launch,
+// whose time is printed apart and counts for no median, then `runs` launches; medians and ranges. The stand-in page's
+// first launch is a cold start when the run follows a restart; p3's page comes after it, with WebKit's processes and
+// the app's files in memory already. The window has its default size, checked: the saved frames are removed before each
+// launch and put back at the end. Release build, windowed. Run by scripts/measure.sh, which starts the two Pis; a run
+// that goes wrong (the app gone, memory never settled) stops the measurement.
 //
-//   swift scripts/measure.swift <Pi.app> <blank Pi's data directory> <p3's data directory> [runs]
+//   swift scripts/measure.swift <Pi.app> <stand-in Pi's data directory> <p3's data directory> [runs]
+import AppKit
 import CoreGraphics
 import Darwin
 import Foundation
@@ -22,12 +25,11 @@ func responsibleProcess(_ pid: pid_t) -> pid_t
 let arguments = CommandLine.arguments
 let runs = arguments.count > 4 ? Int(arguments[4]) : 5
 guard arguments.count == 4 || arguments.count == 5, let runs, runs > 0 else {
-	FileHandle.standardError.write(Data("usage: swift measure.swift <Pi.app> <blank Pi> <p3 Pi> [runs > 0]\n".utf8))
+	FileHandle.standardError.write(Data("usage: swift measure.swift <Pi.app> <stand-in Pi> <p3 Pi> [runs > 0]\n".utf8))
 	exit(2)
 }
 let app = URL(filePath: arguments[1])
-let pages = [("blank page", arguments[2]), ("p3's page", arguments[3])]
-let binary = app.appending(path: "Contents/MacOS/Pi").resolvingSymlinksInPath().path(percentEncoded: false)
+let pages = [("stand-in page", arguments[2]), ("p3's page", arguments[3])]
 let mib = 1024.0 * 1024.0
 // Nothing changed in the app's preferences until its frames are read (Astra, review round 25).
 guard let savedFrame = SavedFrame() else {
@@ -42,7 +44,11 @@ signal(SIGTERM, SIG_IGN)
 let interrupts = [SIGINT, SIGTERM].map { signalNumber in
 	let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .global())
 	source.setEventHandler {
-		if let pid = launched.pid { kill(pid, SIGTERM) }
+		// No launch from now on; one under way is waited for (Astra, review rounds 27 and 28: else it stayed).
+		if let pid = launched.interrupt() {
+			kill(pid, SIGTERM)
+			_ = try? waitFor("the app gone", seconds: 20) { kill(pid, 0) != 0 ? true : nil }
+		}
 		savedFrame.restore()
 		exit(130)
 	}
@@ -93,13 +99,10 @@ report(results)
 func launchAndMeasure(_ directory: String, settle: Bool) throws -> Run {
 	let log = try LogLines()
 	defer { log.stop() }
-	let before = Set(pids().filter { path(of: $0) == binary })
 	try savedFrame.remove()
-	run("/usr/bin/open", ["-n", app.path(percentEncoded: false), "--args", "-PiDataDirectory", directory, "-ApplePersistenceIgnoreState", "YES"])
-	let pid = try waitFor("the app's process", seconds: 20) { pids().first { path(of: $0) == binary && !before.contains($0) } }
-	launched.pid = pid
-	let started = try startTime(of: pid)
+	let pid = try launched.launch { try openInstance(on: directory) }
 	defer { quit(pid) }
+	let started = try startTime(of: pid)
 	let shown = try waitFor("window: shown", seconds: 60) { () -> Double? in
 		if kill(pid, 0) != 0 { return .nan }
 		return log.time(of: "window: shown", in: pid)
@@ -187,18 +190,76 @@ func quit(_ pid: pid_t) {
 		savedFrame.restore()
 		exit(1)
 	}
-	launched.pid = nil
+	launched.ended()
 	Thread.sleep(forTimeInterval: 2)
 }
 
-/// The app instance launched last, for an interruption to quit.
-final class Launched: @unchecked Sendable {
-	private let lock = NSLock()
-	private var current: pid_t?
+/// Opens a new instance of the app on the Pi in `directory`; its process, as Launch Services gives it (Astra, review
+/// round 28: a new process of the app's executable may be another's instance).
+func openInstance(on directory: String) throws -> pid_t {
+	let configuration = NSWorkspace.OpenConfiguration()
+	configuration.createsNewApplicationInstance = true
+	configuration.arguments = ["-PiDataDirectory", directory, "-ApplePersistenceIgnoreState", "YES"]
+	let opened = Opened()
+	NSWorkspace.shared.openApplication(at: app, configuration: configuration) { running, error in
+		opened.answer(running.map { .success($0.processIdentifier) } ?? .failure(error ?? Failure(description: "no instance")))
+	}
+	return try opened.result(within: 20)
+}
 
-	var pid: pid_t? {
-		get { lock.withLock { current } }
-		set { lock.withLock { current = newValue } }
+/// The answer of Launch Services to an open, which comes on another queue.
+final class Opened: @unchecked Sendable {
+	private let done = DispatchSemaphore(value: 0)
+	private var answered: Result<pid_t, any Error>?
+
+	func answer(_ result: Result<pid_t, any Error>) {
+		answered = result
+		done.signal()
+	}
+
+	func result(within seconds: Double) throws -> pid_t {
+		guard done.wait(timeout: .now() + seconds) == .success, let answered else {
+			throw Failure(description: "the app did not open within \(Int(seconds)) s")
+		}
+		return try answered.get()
+	}
+}
+
+/// The app instance launched last, for an interrupt to quit. An interrupt admits no launch after it, and waits for one
+/// under way (Astra, review round 28: one that began after an interrupt's look stayed running).
+final class Launched: @unchecked Sendable {
+	private let condition = NSCondition()
+	private var launching = false
+	private var interrupted = false
+	private var pid: pid_t?
+
+	/// The instance `open` launches, unless the measurement was interrupted.
+	func launch(_ open: () throws -> pid_t) throws -> pid_t {
+		try condition.withLock {
+			guard !interrupted else { throw Failure(description: "interrupted") }
+			launching = true
+		}
+		let opened = Result { try open() }
+		condition.withLock {
+			launching = false
+			pid = try? opened.get()
+			condition.broadcast()
+		}
+		return try opened.get()
+	}
+
+	/// The instance quit.
+	func ended() {
+		condition.withLock { pid = nil }
+	}
+
+	/// Admits no launch from now on; the instance running, also one whose launch was under way.
+	func interrupt() -> pid_t? {
+		condition.withLock {
+			interrupted = true
+			while launching { condition.wait() }
+			return pid
+		}
 	}
 }
 
@@ -401,9 +462,9 @@ func report(_ results: [String: [Run]]) {
 		print("| \(name) | \(cell(measured.map(\.ready), 1, 2)) | \(cell(measured.map(\.total), mib, 1)) | \(kinds.joined(separator: " | ")) |")
 	}
 	let blank = results[pages[0].0]!, page = results[pages[1].0]!
-	print(String(format: "\nThe app's budget (blank page): %.1f MiB. p3's page: %.1f MiB more.", median(blank.map(\.total)) / mib,
+	print(String(format: "\nThe app's budget (stand-in page): %.1f MiB. p3's page: %.1f MiB more.", median(blank.map(\.total)) / mib,
 		(median(page.map(\.total)) - median(blank.map(\.total))) / mib))
-	print("\nThe page processes by category (MiB, medians), the largest differences:\n| Category | Blank page | p3's page | Difference |\n| --- | --- | --- | --- |")
+	print("\nThe page processes by category (MiB, medians), the largest differences:\n| Category | Stand-in page | p3's page | Difference |\n| --- | --- | --- | --- |")
 	let names = Set(blank.flatMap(\.categories.keys)).union(page.flatMap(\.categories.keys))
 	let rows = names.map { name in
 		(name, median(blank.map { $0.categories[name] ?? 0 }), median(page.map { $0.categories[name] ?? 0 }))
