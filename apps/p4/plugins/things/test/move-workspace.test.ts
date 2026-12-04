@@ -449,6 +449,25 @@ describe("the pre-move report", () => {
 		assert.equal(report.unseenParties, 0);
 	});
 
+	it("lists no owner as losing it: an owner is present wherever a workspace exists", async () => {
+		const owner = (await store.machineOwner({}, context)).person;
+		const bob = await store.createPerson({ name: "Bob", madeBy: BY }, context);
+		const a = await make(pi, "A");
+		const b = await make(pi, "B");
+		const w1 = await make(a, "W");
+		for (const person of [owner, bob])
+			await store.putParty({ workspace: a, party: { kind: "person", person }, source: BY }, context);
+		const report = await store.moveReport({ parent: a, workspace: w1, to: b }, context);
+		assert.deepEqual(
+			report.parties.map(({ id }) => id),
+			[`person/${bob}`],
+			"an owner is no loss",
+		);
+		// The report's row keeps its shape: no `owner` (its wire is Workspace's and the store's).
+		assert.equal(Object.hasOwn(report.parties[0]!, "owner"), false);
+		assert.equal(report.unseenParties, 0);
+	});
+
 	it("names no lost thing for a workspace that shows no things from above", async () => {
 		const a = await make(pi, "A");
 		const b = await make(pi, "B");

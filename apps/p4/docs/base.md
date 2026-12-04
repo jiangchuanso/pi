@@ -109,7 +109,7 @@ One at a time; a requester's abort counts only before the rollout's first step; 
 | `/v1/server` | server facets | Chord's HTTP surface, `ServerRuntime`, `WorkerRunners`, `WorkerRunnerWraps`, `LinkOpened`, `ServerCommands`, `SessionAccess`, control messages, `processLock`, token helpers, `thingServer` and the things layer's server objects |
 | `/v1/worker` | worker facets | `WorkerRuntime`, `WorkerBusy`, Durable's and pi-ai's worker surface, the harness's parts, `chord`, `admitBySessionAccess` |
 | `/v1/web` | web facets | Chord's React bindings, `PageRoot`, `PageConnection`, component tokens, the route, icons, the things page side, chrome and layout |
-| `/v1/testing` | a plugin's `test/` | `testPlugin`, `testServer`, `workerScripts`, `openPage`, `Browser`, `testModelProvider` |
+| `/v1/testing` | a plugin's `test/` | `testPlugin`, `testServer`, `workerScripts`, `openPage`, `Browser`, `testModelProvider`, `person`, `owner` |
 
 - **Instances:** each process hands plugins its own copy of these modules (`SERVER_MODULES` in `server.ts`,
   `WORKER_MODULES` in `worker.ts`); the import rules are [plugins.md](plugins.md) §1.
@@ -132,7 +132,7 @@ listen, start workers or apply) and `testServer` (the real server, workers as pr
 | `test/apply.test.ts` with `copyApp` (`test/copied.ts`) | a copy of p4 as `p4 server`, its base files edited, applied |
 
 Helpers: `test/support.ts` (`PROBE`, `AGENTS_PROBE` with `letIn` and `WITHOUT_SESSIONS`, `ANN`, `launch`,
-`childrenOf`), `test/until.ts` (`within`, `eventually`, `collected`), `test/mutate.ts` (the mutation check).
+`childrenOf`), `test/until.ts` (`within`, `eventually`, `collected`), `test/mutate.ts` (the mutation check; the base's own rules in `test/mutations.ts`).
 
 Test what a plugin contributes to the base at the lowest tier that runs it: a command from its registry, as
 `plugins/sign-in/test/owner.test.ts` does
@@ -238,11 +238,11 @@ Under `apps/p4/`:
   `:400-414` (tokens); `src/api/v1/worker.ts:132-185`; `src/api/v1/session-access.ts`, `check-value.ts`,
   `chord-scope.ts`.
 - The server's start: `src/server.ts:276-300` (the route), `:324-348` (`ServerRuntime`), `:349-360` (core facets).
-- Tests: `test/until.ts`; `src/api/v1/testing.ts:86-138` (`testPlugin`), `:257-444` (`testServer`).
+- Tests: `test/until.ts`; `src/api/v1/testing.ts:88-140` (`testPlugin`), `:259-446` (`testServer`).
 
 ## Don't copy
 
-- `src/api/v1/testing.ts:167-230` and `test/topology.ts:145-194` build the runtime values `src/server.ts` and
+- `src/api/v1/testing.ts:169-232` and `test/topology.ts:145-194` build the runtime values `src/server.ts` and
   `src/worker.ts` build: the same lines three times.
 - `src/route-recovery.ts:28-35`: five booleans where a tagged state belongs.
 - `src/server.ts` `startServer` (230 lines): a map of the start, not a model of function size.
@@ -269,6 +269,6 @@ Under `apps/p4/`:
 | links and sign-ins at the route | `src/links.ts`, `src/route-recovery.ts`, `plugins/sign-in/sign-ins.ts` |
 | an API name | `target-api.md` §2, `test/entry-points.test.ts`, `test/api.test.ts` |
 | release, worker flags | `src/install.ts`, `test/release/release.test.ts` |
-| the harness | `src/api/v1/testing.ts`, `test/{topology,support,until,copied,mutate}.ts` |
+| the harness | `src/api/v1/testing.ts`, `test/{topology,support,until,copied,mutate,mutations}.ts` |
 | the page base | [page.md](page.md); `src/web/page.tsx`; `src/api/v1/{route,page-history,sheet,popup,viewport,held}.ts` |
 | Chord's routes, workers, reload | Chord `docs/design.md` §23 and §21, `docs/http-workers/book.md` |

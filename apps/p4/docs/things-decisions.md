@@ -1392,7 +1392,9 @@ problem and recommendation.
      contract per workspace kind (every holder would resolve a kind first).
 
 186. DECIDED (main session, 2026-12-01; plan of the presence, people and tick rules item, Mario's 147, 163 and 182
-     applied; its review round 1): **one cell is its manual row; invites and the Guests group.**
+     applied; its review round 1): **one cell is its manual row; invites and the Guests group.** Its Guests group part
+     ("never rows of its own", the store refusing a row naming it) and its redemption refusals are amended by 220 and
+     221.
      - **A cell write sets the manual source's row only** (`Workspace.setTick`): the cell's rows of other sources (the
        maker's, a kind's defaults, a share's later) stay and count as routes, so a ✕ beside a maker's ✓ withholds and
        clearing it gives again. Who clicked is not stored (`manual`, item 182); no cleanup takes the row back. Rejected:
@@ -2110,9 +2112,21 @@ builds it.
      `FileVaultKind` keeps its one declaration, so the things layer creates its one thing fixed in Pi under 212: nobody,
      server code included, removes, deletes, moves or links it elsewhere. Every secret uses that vault; the MVP has no
      nearest-vault choice, per-workspace or per-person vault, override, reservation against vault removal, or
-     "vault in use" refusal. `VaultV1` stays the marker interface for the built-in key-custodian role, not an extension
-     mechanism in the MVP. Multiple, removable, pluggable, workspace-specific and per-person vaults require a later
-     decision.
+     "vault in use" refusal.
+     - `VaultV1` marks the built-in key-custodian role; it is not a public extension mechanism. Secrets resolves the
+       fixed file vault and its custodian directly. There is no backend registry, and another implementing kind is not
+       eligible for writes.
+     - The file vault keeps versioned encryption keys only. Secrets owns authenticated ciphertext, key references,
+       nonces, tags and revisions in its private Chord store; Things owns only the ordinary Thing, fixed vault,
+       token hash and encrypted-value reference.
+     - `put` persists writer-fenced pending Things metadata, writes provisional ciphertext, then promotes the exact
+       reservation while its ordinary Thing remains eligible. Startup fences stale writers, settles pending writes and
+       removes encrypted rows with no committed Things record.
+     - Provider credential replacement is separately fenced by persisted safe metadata. An ambiguous result is settled
+       from Secrets' current revision or retained for startup; it never copies the credential into Provider metadata.
+     - Future custody is a single active-vault migration problem, not workspace routing. Key transfer, re-encryption,
+       recovery and retirement are deferred to [ERNDL-1521 Pluggable secret vaults: one active vault, key transfer and
+       migration](https://linear.app/earendil/issue/ERNDL-1521).
 
 
 ## The transcript built (ERNDL-1267, 2026-12-03)
@@ -2278,6 +2292,28 @@ builds it.
      - **The page:** the reader's own message at the end side named "You" with the status room; anyone else's at the
        start side under `SenderLine`; one "Queued" note per run of one sender queued the same way.
 
+## The owners in the people lists (ERNDL-1524, 2026-12-04)
+
+219. DECIDED (Mario: "members should see who the owners are", "owners need to be listed for everyone"; the main session
+     on the plan of [ERNDL-1524 Members see who the owners are: the owners in People lists](https://linear.app/earendil/issue/ERNDL-1524)):
+     **every people list shows every owner, marked.** An owner is no party (target §3: their access is a route of its
+     own), so no member row named them and a member could not read who owns the Pi: `Person` is the person's and the
+     owners' only.
+     - **A field, not a party kind:** `PartyRow.owner`, true on a person row whose person has the owner flag. An owner
+       also put in somewhere stays one row per key; a party kind would be a party no grant can name.
+     - **From Pi, never hidden, for every reader:** the owner route is Pi-wide, so the row comes from Pi (`from: null`
+       in Pi's own list) whatever member rows or switches name them, and a guest, who sees no other member, sees the
+       owners too. The page offers no Take out or switch on it; an owner's own member row is no longer taken out from Who
+       is here (it gives nothing while they are an owner).
+     - **Cost:** the owners come from the persons cache's owner index (a few), added after the present keys; an owner
+       made, gone or turned is patched by key into every people list, as a session made or gone is. `Locate` reuses the
+       rule, so an owner's name opens their page for every reader of the list.
+     - **No move loss:** a move's report never lists an owner as losing presence, and keeps its party row without
+       `owner` (its wire is `Workspace`'s and the store's, whose versions stay).
+     - **Wire versions:** `PeopleList`, `Locate` and their sources moved to version 2 (rows carry `owner`); nothing
+       stored changed (the owners' index is the persons cache's, over the table's own `by_owner`).
+     - **The Owner mark is the pages' headers'** (the person page from the row, `/me` from `Me`), no longer
+       `PersonDetails`' chip, so no page says Owner twice.
 
 ## The newcomer names themself (ERNDL-1502, 2026-12-04)
 
@@ -2302,3 +2338,31 @@ builds it.
        tokens as Elanor's Field, Input and primary Button do. Rejected: drawing the link page through the React page
        (a base change for one form).
      - **The table moved to version 2** (`things.invites`, `name` renamed `note`): an old link's name reads as its note.
+
+## The Guests group's rows and honest refusals (ERNDL-1502, 2026-12-04)
+
+221. DECIDED (Mario, 2026-12-03: "i expect to be able to set the ticks of a guest group capped to everyone here"; the
+     main session: the Take out trap and the refusals with it; the main session on the plan of [ERNDL-1502 Invites and
+     guests](https://linear.app/earendil/issue/ERNDL-1502)): **a workspace's Guests group has tick rows, capped by
+     Everyone here; no Take out trap; a refused link says why.** Amends 186 ("never rows of its own").
+     - **The route:** for each Guests group a person counts through there, the group's given rows plus the kind's
+       `guests` defaults less the ticks withheld on the group's row at or below the link; each tick counts only where
+       Everyone here has it in effect (the cap 186 already had). The same for a workspace's own ticks and its Make
+       ticks. A ✕ on the Guests row takes a default away though a default is no row (the rules keep what is withheld
+       on a group's row per group). Rejected: writing the defaults as rows (the group is made at the first guest, long
+       after the links, and a Guests group from above reaches things linked anywhere below).
+     - **The store** writes rows naming a Guests group like any group's (its subtree rule kept); Who may's Guests line
+       offers no ✓ the cap would make ineffective and draws one with its reason, as under the Agents veto.
+     - **No trap:** Who is here marks the Guests row and asks before Take out, naming how many guests go; a guest link
+       is refused while Guests is out, and the dialog offers `Workspace.putGuestsBack` and then the link. Rejected:
+       a guests state on `Workspace` for a proactive notice (World work for one dialog).
+     - **Refusals name their reason** (`invalid`, `expired`, `gone`, `inviter`, `guestsOut`, `groupGone`) to whoever
+       holds the link's secret; an expired link stays until the sweep so it keeps saying "expired". Used up and never
+       valid stay one reason: a spent link leaves no row. A link into a workspace gone (removed, or archived) is
+       cleared at its first visit, so a second says `invalid` (accepted).
+     - **Only the workspace's own Guests group** is marked in Who is here and asks before Take out (`PartyRow.guests`):
+       another workspace's Guests group put in here carries no guest link of this workspace's. The confirm counts its
+       members and says that anyone here only through it loses access; Take out waits for that count.
+     - **The wire moves with it:** `Workspace` goes to version 2 as an `evolve` of 1 (`putGuestsBack`, given by Manage
+       people), so a workspace's tick rows written at 1 keep reading through its history; the store's contract to 5;
+       the people lists and `Locate` to 3 (`guests` on a row; a move's report keeps its row without it).

@@ -4,7 +4,7 @@
 //
 // A provider may refuse its old refresh token after rotating it. The row's lease serializes refresh across reloads;
 // background settlement outlives the caller and store object so a rotation is not lost. Safe pending metadata lets a
-// restarted store finish a credential replacement that Secrets committed. The Secrets revision orders both credential
+// fresh server host finish a credential replacement that Secrets committed. The Secrets revision orders both credential
 // writes and the Provider metadata derived from them. A lease belongs to the server process and runs
 // out only with its refresh: a refresh still running (its
 // provider may ignore the abort pi-ai gives it) never has its refresh token sent a second time; a request waiting for it gives
@@ -21,6 +21,7 @@ import {
 	type Context,
 	type Credential,
 	type CredentialStore,
+	defineDocument,
 	defineTable,
 	eq,
 	type FacetHost,
@@ -31,6 +32,7 @@ import {
 	json,
 	type Model,
 	nul,
+	obj,
 	type P4Principal,
 	PluginError,
 	type Provider,
@@ -95,6 +97,15 @@ const PendingCredentials = defineTable("providers.pending-credentials", {
 	key: ["thing"],
 });
 
+/** Records which server host checked pending writes before accepting new ones. */
+const CredentialRecovery = defineDocument("providers.credential-recovery", {
+	schema: obj({ incarnation: str() }),
+	version: 1,
+	initial: () => ({ incarnation: "" }),
+	persist: true,
+	checkpointWhen: () => true,
+});
+
 /**
  * No ambient credentials: a model provider resolves only what it stored, never the server's environment variables or
  * files (the Pi's own keys become model providers of their own).
@@ -107,10 +118,7 @@ const NO_AMBIENT: AuthContext = { env: async () => undefined, fileExists: async 
  */
 const RETRY_AFTER_MS = 2 * 60_000;
 
-/**
- * How long a request waits for a refresh this process runs (pi-ai's refresh times out after 15 s, unless its provider
- * ignores the abort) before it fails, on the monotonic clock; and how often it looks.
- */
+/** Bounds waiting for an existing refresh or replacement, and sets how often the waiter checks. */
 const WAIT_MS = 60_000;
 const POLL_MS = 50;
 
@@ -133,6 +141,7 @@ export function serveModelProviderStore(host: FacetHost<P4Principal>): void {
 			const rows = self.table(Rows);
 			const device = self.table(Device);
 			const pendingCredentials = self.table(PendingCredentials);
+			const recovery = self.document(CredentialRecovery);
 			const types = self.registry(ModelProviderTypes);
 			const runtime = self.registry(ServerRuntime);
 			const secrets = self.get(Secrets, {});
@@ -311,7 +320,7 @@ export function serveModelProviderStore(host: FacetHost<P4Principal>): void {
 			 * Holds model provider `thing` for a refresh: waits while another request of this process holds it (one of the
 			 * store's previous object, after a reload), then takes it; `gone` once the model provider is, `cooling` while the
 			 * last refresh failed a moment ago (the one this request waited for, perhaps), `busy` when the one it waited for
-			 * still runs.
+			 * still runs, or `pending` while a replacement owns the credential's next write.
 			 */
 			const lease = async (thing: string, context: Context) => {
 				const until = performance.now() + WAIT_MS;
@@ -321,6 +330,7 @@ export function serveModelProviderStore(host: FacetHost<P4Principal>): void {
 						if (row === undefined) return { kind: "gone" } as const;
 						if (cooling(row.failedAt)) return { kind: "cooling" } as const;
 						if (row.holder === me) return { kind: "held" } as const;
+						if ((await tx.get(pendingCredentials, { thing })) !== undefined) return { kind: "pending" } as const;
 						tx.update(rows, { thing }, { holder: me });
 						return { kind: "leased", row } as const;
 					}, context);
@@ -354,9 +364,13 @@ export function serveModelProviderStore(host: FacetHost<P4Principal>): void {
 					}
 					// Not a failed refresh: the request fails (`authFailed`), the model provider stays as it is.
 					if (leased.kind === "busy") throw new Error("providers: a refresh of this model provider still runs");
+					if (leased.kind === "pending") throw new Error("providers: a credential replacement has not settled");
 					const { row } = leased;
 					try {
 						const { credential: current, revision } = await credentialOf(row, context);
+						// Sign-in can commit a new credential after the lease was taken. Do not rotate a revision
+						// whose rotation this lease could not prepare and save.
+						if (revision !== row.revision) throw new Error("providers: the credential changed");
 						let next: Credential | undefined;
 						try {
 							next = await fn(current);
@@ -434,38 +448,54 @@ export function serveModelProviderStore(host: FacetHost<P4Principal>): void {
 			};
 			self.open(
 				async (ctx) => {
-					for (;;) {
-						const prepared = await self.tx(async (tx): Promise<PendingCredential | null> => {
-							const pending = query(PendingCredentials).orderBy((row) => row.thing, "asc");
-							for await (const row of tx.rows(pendingCredentials, pending)) {
-								return {
-									operation: row.operation,
-									kind: row.signIn ? "signIn" : "refresh",
-									thing: row.thing,
-									expectedRevision: row.expectedRevision,
-									change: row.change,
-								};
-							}
-							return null;
-						}, ctx);
-						if (prepared === null) return;
+					// A reload keeps the host and its background writes alive. Only a new host can assume
+					// that no writer from the previous host can still commit.
+					const { incarnation } = runtime.value.host;
+					if (recovery.value.incarnation === incarnation) return;
+					const pending = query(PendingCredentials).orderBy((row) => row.thing, "asc");
+					let after: string | undefined;
+					do {
+						const {
+							items: [prepared],
+							next,
+						} = await self.tx(
+							(tx) => tx.page(pendingCredentials, pending, 1, after === undefined ? {} : { after }),
+							ctx,
+						);
+						after = next;
+						if (prepared === undefined) break;
 						const row = await read(prepared.thing, ctx);
 						if (row === undefined || row.revision !== prepared.expectedRevision) {
 							await cancelCredential(prepared, ctx);
 							continue;
 						}
-						const revision = await withSecret(
-							secrets,
-							{ thing: row.thing, token: row.token },
-							(_, rev) => rev,
-							ctx,
-						);
+						let revision: string;
+						try {
+							revision = await withSecret(secrets, { thing: row.thing, token: row.token }, (_, rev) => rev, ctx);
+						} catch (error) {
+							ctx.abortSignal?.throwIfAborted();
+							if (
+								!(error instanceof PluginError) ||
+								(error.code !== "secrets.item_missing" &&
+									error.code !== "secrets.key_missing" &&
+									error.code !== "secrets.access_denied" &&
+									error.code !== "secrets.vault_failed")
+							) {
+								throw error;
+							}
+							// No proof of a commit or non-commit. Leave this account fenced and check the next.
+							continue;
+						}
 						if (revision === prepared.expectedRevision) {
 							await cancelCredential(prepared, ctx);
 							continue;
 						}
-						await settleCredential({ ...prepared, revision }, ctx);
-					}
+						const { signIn, ...metadata } = prepared;
+						await settleCredential({ ...metadata, kind: signIn ? "signIn" : "refresh", revision }, ctx);
+					} while (after !== undefined);
+					await recovery.change((draft) => {
+						draft.incarnation = incarnation;
+					}, ctx);
 				},
 				() => {},
 			);
@@ -511,6 +541,7 @@ export function serveModelProviderStore(host: FacetHost<P4Principal>): void {
 						const saved = credential as Credential;
 						const metadata = await signedIn(provider, saved);
 						const { host } = runtime.value;
+						let busyUntil: number | undefined;
 						for (;;) {
 							const row = await read(thing, ctx);
 							if (row?.provider !== provider) {
@@ -526,6 +557,15 @@ export function serveModelProviderStore(host: FacetHost<P4Principal>): void {
 								change: metadata,
 							});
 							if (prepared.kind === "busy") {
+								if (busyUntil === undefined) {
+									// Recovery can leave this row fenced. Surface a vault refusal instead of polling it.
+									await withSecret(secrets, { thing, token: row.token }, () => null, ctx);
+									busyUntil = performance.now() + WAIT_MS;
+								} else if (performance.now() >= busyUntil) {
+									throw new PluginError("providers.credentialBusy", "A credential replacement is unresolved", {
+										message: messages.message("credentialBusy"),
+									});
+								}
 								await sleep(POLL_MS, ctx);
 								continue;
 							}
