@@ -1,8 +1,9 @@
-// The mutation check (testing.md rule 9; `test/mutate.ts`) for the things layer's rules and fixes and the notes kind.
+// The mutation check (testing.md rule 12; `test/mutate.ts`) for the things layer's rules and fixes and the notes kind.
 // Run by hand (through `heavy.sh test`), not by `npm test`:
 //   node --conditions=source --disable-warning=ExperimentalWarning plugins/things/test/mutations.ts [--rule=<rule>...]
 
 import { type Mutation, mutate } from "../../../test/mutate.ts";
+import { MOVES } from "./move-mutations.ts";
 
 const T = "plugins/things";
 
@@ -81,7 +82,7 @@ const APPS: readonly Mutation[] = [
 		find: 'if (asked !== undefined) return { kind: "app", app: asked, root: rootOf(asked, path) };',
 		replace: "",
 		tests: [`${T}/test/app-order.test.ts`],
-		fails: "expected: 'things.admin@-'",
+		fails: "expected: 'admin.app@-'",
 	},
 	{
 		rule: "ERNDL-1409 pickApp: `?view=` means no app",
@@ -145,7 +146,7 @@ const APPS: readonly Mutation[] = [
 		find: "const app = byId(installDefault) ?? apps.firstGlobal;",
 		replace: "const app = byId(installDefault);",
 		tests: [`${T}/test/app-order.test.ts`],
-		fails: "expected: 'things.admin@-'",
+		fails: "expected: 'admin.app@-'",
 	},
 	{
 		rule: "ERNDL-1409 home: the picked app is written into the address in place (in a browser)",
@@ -310,6 +311,44 @@ const APPS: readonly Mutation[] = [
 		replace: "if (route.piece.length > 0)",
 		tests: [`${T}/test/page-view.test.ts`],
 		fails: "location.pathname + location.search ===",
+	},
+	{
+		rule: "ERNDL-1504 the page host: a thing whose kind and interface have no view opens its Settings face (in a browser)",
+		file: `${T}/page-view.ts`,
+		find: 'case "settings":\n\t\t\treturn { kind: "replace", path: targetPath(route.path, target, SETTINGS) };',
+		// What the coding app's focus did: the order's Settings drawn as an empty page.
+		replace:
+			'case "settings":\n\t\t\treturn shown({ kind: "target", target, path, end, face: NONE, area: "main", content: { of: "none" } });',
+		tests: [`${T}/test/page-view.test.ts`],
+		fails: "a kind with no view opens its Settings face, written in place",
+	},
+	{
+		rule: "ERNDL-1504 the page host: a thing's Settings face is drawn, not a blank page (in a browser)",
+		file: `${T}/page-view.tsx`,
+		find: 'case "settings":\n\t\t\treturn target.kind === "workspace" || target.kind === "thing" ? <Settings target={target} /> : null;',
+		// Astra, ERNDL-1504 round 1: the thing's Settings mounted hidden passed a check of the DOM alone.
+		replace:
+			'case "settings":\n\t\t\tif (target.kind === "thing") return <div hidden><Settings target={target} /></div>;\n\t\t\treturn target.kind === "workspace" || target.kind === "thing" ? <Settings target={target} /> : null;',
+		tests: [`${T}/test/page-view.test.ts`],
+		fails: "the thing's Settings shows its General",
+	},
+	{
+		rule: "ERNDL-1504 opening a thing from What is here is one history step (in a browser)",
+		file: `${T}/view-host.ts`,
+		find: "if (at !== -1) {\n\t\t\tnavigate(addressOf(",
+		// Astra, ERNDL-1504 round 1: an extra entry before the step passed the bare-entry and one-Back checks.
+		replace: "if (at !== -1) {\n\t\t\tnavigate(location.pathname + location.search);\n\t\t\tnavigate(addressOf(",
+		tests: [`${T}/test/page-view.test.ts`],
+		fails: "one step to the Settings face, the entries before it kept",
+	},
+	{
+		rule: "ERNDL-1504 the address's resolution is written in place: a cold link leaves no entry behind (in a browser)",
+		file: "src/api/v1/route.ts",
+		find: 'historyOf(window).replace(undefined, (state) => (keyOf(state) === "" ? keyed(state) : undefined));',
+		// Astra, ERNDL-1504 round 1 recheck: the first entry keyed by a push left `…/t/<tag>` behind its Settings.
+		replace: 'if (keyOf(window.history.state) === "") historyOf(window).push(location.href, keyed);',
+		tests: [`${T}/test/page-view.test.ts`],
+		fails: "no entry names no face",
 	},
 	{
 		rule: "ERNDL-1409 DefaultApp: only an owner is granted set",
@@ -1492,6 +1531,41 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${T}/my-marks.ts`,
 		find: `if (reason !== undefined) throw invalid("args", \`things: mark \${mark}: \${reason}\`);`,
 		replace: "",
+		tests: [`${T}/test/my-marks.test.ts`],
+	},
+	{
+		rule: "target §14: a rising mark refuses a value below the stored one (ERNDL-1276)",
+		file: `${T}/my-marks.ts`,
+		find: "if ((value as number) < stored)",
+		replace: "if (false)",
+		tests: [`${T}/test/my-marks.test.ts`],
+	},
+	{
+		rule: "target §14: a rising mark's refusal below carries the message key markBelow (ERNDL-1276)",
+		file: `${T}/my-marks.ts`,
+		find: '{ message: messages.message("markBelow") }',
+		replace: "undefined",
+		tests: [`${T}/test/my-marks.test.ts`],
+	},
+	{
+		rule: "target §14: a rising mark stages nothing for the value stored (ERNDL-1276)",
+		file: `${T}/my-marks.ts`,
+		find: "if (declared.rises && value ===",
+		replace: "if (false && value ===",
+		tests: [`${T}/test/my-marks.test.ts`],
+	},
+	{
+		rule: "target §14: only a rising mark skips an equal set (ERNDL-1276)",
+		file: `${T}/my-marks.ts`,
+		find: "if (declared.rises && value ===",
+		replace: "if (value ===",
+		tests: [`${T}/test/my-marks.test.ts`],
+	},
+	{
+		rule: "target §14: rises only on a number schema (ERNDL-1276)",
+		file: `${T}/marks.ts`,
+		find: 'if (rises && schema.type !== "integer" && schema.type !== "number")',
+		replace: "if (false)",
 		tests: [`${T}/test/my-marks.test.ts`],
 	},
 	{
@@ -3638,7 +3712,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1346 s4: a kind registers on the page without its look",
 		file: `${T}/thing-page.ts`,
-		find: "collect(self, ThingPages, [{ kind: Kind.name, info: Kind.info, views: [] }]);",
+		find: "collect(self, ThingPages, [\n\t\t\t{ kind: Kind.name, info: Kind.info, contract: Kind.contract, follows: NO_FOLLOWS, views: [] },\n\t\t]);",
 		replace: "",
 		tests: [`${T}/test/thing-page.test.ts`],
 	},
@@ -4273,20 +4347,6 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: [`${T}/test/picker.test.ts`],
 	},
 	{
-		rule: "a screen holding its World view alone moves it in place",
-		file: `${T}/world-views.ts`,
-		find: "if (view.observers.size === 1 && !this.#byId.has(key)) {",
-		replace: "if (false) {",
-		tests: [`${T}/test/selection-list.test.ts`],
-	},
-	{
-		rule: "a World view another screen shares never moves",
-		file: `${T}/world-views.ts`,
-		find: "if (view.observers.size === 1 && !this.#byId.has(key)) {",
-		replace: "if (!this.#byId.has(key)) {",
-		tests: [`${T}/test/selection-list.test.ts`],
-	},
-	{
 		rule: "a place key names only the workspaces its viewer is present in",
 		file: `${T}/world-views.ts`,
 		find: "const part = this.#w.seesLine(state, line) ? line.sort : line.workspace;",
@@ -4351,13 +4411,6 @@ const MUTATIONS: readonly Mutation[] = [
 	},
 
 	{
-		rule: "a source re-pointed while it attached resolves at the new key",
-		file: `${T}/selection-list.ts`,
-		find: "if (since !== asked) attached.point(since);",
-		replace: "",
-		tests: [`${T}/test/selection-list.test.ts`],
-	},
-	{
 		rule: "a container's place key is memoized for its viewer",
 		file: `${T}/world-view.ts`,
 		find: "return holds ? this.#w.pathNames(this.state, workspace) : undefined;",
@@ -4372,17 +4425,114 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: [`${T}/test/lists-page.test.ts`],
 	},
 	{
+		rule: "ERNDL-1476: a whole list's hold names its list (in a browser)",
+		file: `${T}/lists-page.ts`,
+		find: "const hold = useThingHold<WholeContract>(Type, params, LIST);",
+		replace: "const hold = useThingHold<WholeContract>(Type, params);",
+		tests: [`${T}/test/lists-page.test.ts`],
+		fails: "its list travelled in its hold",
+	},
+	{
+		rule: "ERNDL-1476: a take's follow set travels in its hold",
+		file: "src/api/v1/held.ts",
+		find: "ref = this.#host.hold(Type, params, BACKGROUND_CONTEXT, follow === undefined ? undefined : { follow });",
+		replace: "ref = this.#host.hold(Type, params, BACKGROUND_CONTEXT);",
+		tests: ["test/held.test.ts"],
+	},
+	{
+		rule: "ERNDL-1476: a held entry follows the union of what its takes named",
+		file: "src/api/v1/held.ts",
+		find: "union = new Set(followed);",
+		replace: "union = new Set();",
+		tests: ["test/held.test.ts"],
+		fails: "the first added name stays with the second",
+	},
+	{
+		rule: "ERNDL-1476: a take within the linger lets go of nothing",
+		file: "src/api/v1/held.ts",
+		find: "\t\tentry.timer = undefined;\n\t\tthis.#lingering.delete(entry);\n\t}",
+		replace:
+			"\t\tentry.timer = undefined;\n\t\tthis.#lingering.delete(entry);\n\t\tentry.lease?.();\n" +
+			"\t\tentry.lease = undefined;\n\t\tentry.followed = undefined;\n\t}",
+		tests: ["test/held.test.ts"],
+	},
+	{
+		rule: "ERNDL-1476: a kind's view holds with its follow (in a browser)",
+		file: `${T}/thing-page.ts`,
+		find: "paramsOf<K>(workspace, thing), { follow });",
+		replace: "paramsOf<K>(workspace, thing));",
+		tests: ["test/open-request-waves.test.ts"],
+	},
+	{
+		rule: "ERNDL-1476: the page host holds the thing view an address names while Locate loads (in a browser)",
+		file: `${T}/page-view.ts`,
+		find: "useHeld<Contract>(early?.contract ?? Workspace, params, { follow: early?.follow });",
+		replace: "",
+		tests: ["test/open-request-waves.test.ts"],
+	},
+	{
+		rule: "ERNDL-1476: a workspace's address holds its Workspace beside Locate (in a browser)",
+		file: `${T}/page-view.ts`,
+		find: "useHeld(Workspace, own ? { workspace: target.workspace } : undefined);",
+		replace: "",
+		tests: ["test/open-request-waves.test.ts"],
+	},
+	{
+		rule: "ERNDL-1476: the group page's hold names its members (in a browser)",
+		file: `${T}/group-view.tsx`,
+		find: "useThingHold(Group, { group }, MEMBERS);",
+		replace: "useThingHold(Group, { group });",
+		tests: [`${T}/test/group-view.test.ts`],
+	},
+	{
+		rule: "ERNDL-1476: a person's details hold Person naming their groups (in a browser)",
+		file: `${T}/person-details.tsx`,
+		find: "usePerson(admitted ? person : undefined, GROUPS);",
+		replace: "usePerson(admitted ? person : undefined);",
+		tests: [`${T}/test/person-view.test.ts`],
+	},
+	{
+		rule: "ERNDL-1476: a path Locate rejects lets go of the address's own objects (in a browser)",
+		file: `${T}/page-view.ts`,
+		find: 'const rejected = rows.kind === "denied" || (rows.kind === "ready" && !real);',
+		replace: "const rejected = false;",
+		tests: [`${T}/test/page-view.test.ts`],
+	},
+	{
+		rule: "ERNDL-1476: a follow naming no followed member is refused also while a holder follows all",
+		file: "src/api/v1/held.ts",
+		find: 'if (follow !== "all") followMembers(entry.ref, follow)();',
+		replace: "",
+		tests: ["test/held.test.ts"],
+	},
+	{
+		rule: "ERNDL-1476: a follow naming no followed member is refused for its taker alone",
+		file: "src/api/v1/held.ts",
+		find: "if (namesNoFollowedMember(error)) return refusedAlone(error);",
+		replace: "",
+		tests: ["test/held.test.ts"],
+		fails: "the refusal was its taker's alone",
+	},
+	{
+		rule: "ERNDL-1476: a thing's row opens the view the order picks from its facts (in a browser)",
+		file: `${T}/use-view-order.ts`,
+		find: 'host.openTarget(target, ordered.kind === "view" ? { kind: "view", view: ordered.entry.view } : SETTINGS);',
+		replace: "host.openTarget(target);",
+		tests: ["test/open-request-waves.test.ts"],
+	},
+	{
+		rule: "ERNDL-1476: a Selection's `since` is its list's param (in a browser)",
+		file: `${T}/lists-page.ts`,
+		find: "since: options.since ?? 0 },",
+		replace: "since: 0 },",
+		tests: [`${T}/test/lists-page.test.ts`],
+		fails: "a.rows.length === 30 && a.moreAfter === false",
+	},
+	{
 		rule: "the picker's agents read a first page at each query (in a browser)",
 		file: `${T}/lists-page.ts`,
 		find: '\t}, [ref, state, query]);\n\tif (hold.kind === "refused")',
 		replace: '\t}, [ref, state]);\n\tif (hold.kind === "refused")',
-		tests: [`${T}/test/lists-page.test.ts`],
-	},
-	{
-		rule: "useSelection sends its since and keep again at a hold live anew (in a browser)",
-		file: `${T}/lists-page.ts`,
-		find: "\t\t\tsent.current = undefined;\n\t\t\treturn;",
-		replace: "\t\t\treturn;",
 		tests: [`${T}/test/lists-page.test.ts`],
 	},
 	{
@@ -4660,6 +4810,7 @@ const MUTATIONS: readonly Mutation[] = [
 	...APPS,
 	...RESHAPED,
 	...PEOPLE_PAGES,
+	...MOVES,
 ];
 
 await mutate(MUTATIONS);

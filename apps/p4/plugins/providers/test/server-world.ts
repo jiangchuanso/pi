@@ -1,9 +1,13 @@
-// The providers plugin's tests' server: the things plugin's test host (`world`) with the providers plugin's server
-// facet, the base's runtime as far as the providers plugin reads it (the host, for holds that outlive a call), and a
-// test plugin that serves `SessionAgent` from the answers a test sets (ERNDL-1250 serves it in a Pi) and adds test
+// The providers plugin's tests' server: the things plugin's test host (`world`) with Providers and Secrets, the
+// base runtime (the host for holds that outlive a call, and the vault's data directory), and a
+// test plugin that serves `SessionAccess` from the answers a test sets (ERNDL-1250 serves it in a Pi) and adds test
 // providers (`ModelProviderTypes`) with their flows; with what the cases set up there: people, workspaces with a
 // session's agent put in, sign-ins run to their attempt, model providers made by a person.
 
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
 	type AuthPrompt,
 	and,
@@ -28,8 +32,12 @@ import {
 	str,
 	until,
 } from "@earendil-works/p4/v1";
-import { ServerRuntime, SessionAgent } from "@earendil-works/p4/v1/server";
+import { OneThing, ServerRuntime, SessionAccess } from "@earendil-works/p4/v1/server";
+import { within } from "../../../test/until.ts";
+import { FileVaultKind } from "../../secrets/contract.ts";
+import secretsFacet from "../../secrets/server.ts";
 import { ThingsStore } from "../../things/contract.server.ts";
+import { Board } from "../../things/test/kinds.ts";
 import { type World, world } from "../../things/test/world.ts";
 import { CredentialFlows, ModelProviderTypes } from "../contract.server.ts";
 import { type Attempt, CredentialSignIn } from "../contract.ts";
@@ -42,7 +50,7 @@ export type Person = Extract<P4Principal, { kind: "person" }>;
 /** Who sets things up in the tests. */
 const BY = { kind: "plugin", plugin: "test" } as const;
 
-/** The test's `SessionAgent` answers: who is let in on a session's agent thing, with which ticks. */
+/** The test's `SessionAccess` answers: who is let in on a session's agent thing, with which ticks. */
 const TestAgents = local("providers-test.agents", {
 	version: 1,
 	params: {},
@@ -70,7 +78,7 @@ export type ProvidersServer = {
 	 * put in (a session's workspace has the session's id); its id.
 	 */
 	workspace(name: string, parent?: string): Promise<string>;
-	/** Lets `principal` in on session `session`'s agent thing (`SessionAgent` answers it), or takes them out. */
+	/** Lets `principal` in on session `session`'s agent thing (`SessionAccess` answers it), or takes them out. */
 	agent(session: string, principal: P4Principal, letIn: boolean): Promise<void>;
 	/** Runs `fn` as `principal` with their `CredentialSignIn`. */
 	signInAs<T>(
@@ -81,6 +89,8 @@ export type ProvidersServer = {
 	signIn(person: Person, flow: string, method: string, answer?: string): Promise<string>;
 	/** `person` makes a model provider of kind `kind` named `name` in `workspace`, signing in first (an API key). */
 	make(person: Person, workspace: string, kind: string, name?: string): Promise<string>;
+	/** An ordinary Thing in Pi, for store tests that don't need a sign-in or provider kind. */
+	thing(): Promise<string>;
 	close(): Promise<void>;
 };
 
@@ -92,30 +102,53 @@ export async function providersServer(
 	providers: readonly TestProvider[] = [],
 	more: readonly PluginFacet<P4Principal>[] = [],
 ): Promise<ProvidersServer> {
-	// The host the runtime hands over, once the world made it (a hold that outlives a call roots there).
-	const runtime: { host?: Host<P4Principal> } = {};
+	// The vault's make can run as the world loads, before the world has returned its host.
+	const root = await mkdtemp(join(tmpdir(), "p4-providers-"));
+	const dataDir = join(root, "data");
+	let w: World | undefined;
+	const close = async () => {
+		try {
+			await w?.close(context);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	};
 	const facets: PluginFacet<P4Principal>[] = [
 		{
 			name: "p4.server",
 			facet: defineFacet((host) =>
 				host.serve(ServerRuntime, {
-					// The things plugin reads its machine; the providers plugin its host.
+					// Things reads the machine, Secrets the data directory, and Providers the host after startup.
 					compose: () =>
 						({
 							machine: { user: "ann", hostname: "test" },
 							get host() {
-								return runtime.host;
+								return w!.host;
 							},
+							dataDir,
 						}) as unknown as ServerRuntime,
 				}),
 			),
 		},
 		{ name: "@earendil-works/p4-providers", facet: providersFacet },
+		{ name: "@earendil-works/p4-secrets", facet: secretsFacet },
 		{ name: "providers-test", facet: testFacet(providers) },
 		...more,
 	];
-	const w = await world(context, facets);
-	runtime.host = w.host;
+	try {
+		await mkdir(dataDir, { mode: 0o700 });
+		w = await world(context, facets, { at: join(dataDir, "store.sqlite") });
+		await w.host.root(
+			async (ctx) => {
+				const vault = await ctx.get(OneThing, { kind: FileVaultKind.name });
+				await until(vault.thing, (thing) => thing !== "", ctx);
+			},
+			within("the providers test's file vault", context),
+		);
+	} catch (error) {
+		await close();
+		throw error;
+	}
 	const { host } = w;
 	const things = await host.get(ThingsStore, {}, context);
 	const pi = (await things.workspaces.children.page({ parent: "" }, 1, context)).items[0]!.workspace;
@@ -176,8 +209,26 @@ export async function providersServer(
 				context,
 			);
 		},
-		close: () => w.close(context),
+		thing: () => things.make({ kind: Board.name, workspace: pi, name: "Secret Thing", input: {}, by: BY }, context),
+		close,
 	};
+}
+
+/** Reads a provider's private persisted row without using its public projection. */
+export function storedProvider(w: World, thing: string) {
+	using db = new DatabaseSync(w.path, { readOnly: true });
+	return db.prepare(`SELECT * FROM "providers.model-providers:providers.model-providers" WHERE thing = ?`).get(thing);
+}
+
+/** How many crash-recovery records remain for model provider `thing`. */
+export function storedPendingCredentialCount(w: World, thing: string): number {
+	using db = new DatabaseSync(w.path, { readOnly: true });
+	const row = db
+		.prepare(
+			`SELECT COUNT(*) AS count FROM "providers.model-providers:providers.pending-credentials" WHERE thing = ?`,
+		)
+		.get(thing) as { count: number };
+	return row.count;
 }
 
 /** Whether `value` is attempt `attempt` waiting for an answer, done, or ended. */
@@ -193,7 +244,7 @@ const Answers = defineTable("providers-test.answers", {
 	key: ["session", "caller"],
 });
 
-/** The test plugin: `SessionAgent` from the answers a test set, and the test providers with their flows. */
+/** The test plugin: `SessionAccess` from the answers a test set, and the test providers with their flows. */
 function testFacet(providers: readonly TestProvider[]) {
 	return defineFacet((host, self) => {
 		host.serve(TestAgents, (_params, object) => {
@@ -220,7 +271,7 @@ function testFacet(providers: readonly TestProvider[]) {
 					}, ctx),
 			};
 		});
-		host.serve(SessionAgent, ({ session, caller }, _principal, object) => {
+		host.serve(SessionAccess, ({ session, caller }, _principal, object) => {
 			const rows = object.liveQuery(object.get(TestAgents, {}).answers.one, { session, caller }, { first: 1 });
 			return {
 				answer: object.derive([rows], ([{ rows: found }]) =>

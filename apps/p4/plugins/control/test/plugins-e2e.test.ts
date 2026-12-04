@@ -36,7 +36,7 @@ import {
 import { type TestServer, testServer } from "@earendil-works/p4/v1/testing";
 import { recording } from "../../../test/observer.ts";
 import { Probe } from "../../../test/plugins/probe/contract.ts";
-import { letIn, PROBE } from "../../../test/support.ts";
+import { AGENTS_PROBE, letIn, PROBE, WITHOUT_SESSIONS } from "../../../test/support.ts";
 import { eventually, within } from "../../../test/until.ts";
 import { ThingsStore } from "../../things/contract.server.ts";
 
@@ -60,7 +60,10 @@ async function serverWith(files: Readonly<Record<string, string>>) {
 		await mkdir(join(userRoot, path, ".."), { recursive: true });
 		await writeFile(join(userRoot, path), text);
 	}
-	running = await testServer({ dataDir, builtIn, plugins: [PROBE] }, context);
+	running = await testServer(
+		{ dataDir, builtIn, plugins: [PROBE, AGENTS_PROBE], leaveOut: WITHOUT_SESSIONS },
+		context,
+	);
 	return { t: running, builtIn, userRoot: await realpath(userRoot) };
 }
 
@@ -571,7 +574,7 @@ export default defineFacet(() => {
 	const linesOf = (view: Reference<typeof ControlPlugins>, session: string) =>
 		view.failures.value.find(({ host }) => isSession(host, session))?.failed.flatMap(({ lines }) => lines) ?? [];
 
-	it("keeps a session's newer worker when a wrap delivers the older one's ready, reload and exit after its ready", async () => {
+	it("keeps a session's newer worker when a wrap delivers the older one's ready and exit after the successor is ready", async () => {
 		const { t } = await serverWith({ "refuses.worker.ts": REFUSES });
 		const view = await ownersView(t);
 		const owner = await ownerOf(t);
@@ -588,8 +591,11 @@ export default defineFacet(() => {
 		};
 		const probe = await (await t.client(owner, context)).get(Probe, { session: "s1" }, context);
 		const old = probe.pid.value;
-		await t.apply(context);
 		const runner = (await t.host.registry(WorkerRunners, context)).value!;
+		await eventually(
+			() => runner.state().s1,
+			(state) => state?.status === "running" && state.pid === old,
+		);
 		await runner.stop("s1");
 		runner.retry("s1");
 		await until(probe.pid, (pid) => pid !== old, within("the next worker", context));
@@ -599,10 +605,11 @@ export default defineFacet(() => {
 			() => linesOf(view, "s1").some((line) => line.endsWith(`refused by ${next}`)),
 			within("the next worker's ready", context),
 		);
-		assert.deepEqual(
-			held.map(({ kind }) => kind),
-			["ready", "reloaded", "exited"],
+		const reports = await eventually(
+			() => held.map(({ kind }) => kind),
+			(kinds) => kinds.length === 2,
 		);
+		assert.deepEqual(reports, ["ready", "exited"]);
 		const observer = recording<unknown>();
 		const attached = await runtime.plugins.failures(observer, context);
 		try {

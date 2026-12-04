@@ -44,8 +44,9 @@ import {
 	type ServerError,
 	serverCoreFacet,
 	startServer,
+	usedRunner,
 } from "../../server.ts";
-import { WORKER_MODULES, workerCoreFacet } from "../../worker.ts";
+import { WORKER_MODULES, workerCoreFacet, workerEnding } from "../../worker.ts";
 import { testSignIns } from "./test-sign-in.ts";
 
 export type { TestedPlugin } from "@earendil-works/chord/plugins";
@@ -87,8 +88,9 @@ export async function testPlugin(
 	facet: TestedFacet,
 	context: Context,
 ): Promise<TestedPlugin<P4Principal>> {
-	// The test's own folder: its directory and its work root inside, so its close removes only what it made.
-	const own = await mkdtemp(join(tmpdir(), "p4-test-plugin-"));
+	// The test's own folder: its directory and its work root inside, so its close removes only what it made. A real
+	// path, as `ServerRuntime.dataDir` promises (on macOS the temporary folder is behind a link).
+	const own = await realpath(await mkdtemp(join(tmpdir(), "p4-test-plugin-")));
 	const dir = join(own, "data");
 	await mkdir(dir, { mode: 0o700 });
 	let server: Host<P4Principal> | undefined;
@@ -173,6 +175,7 @@ function serverStubs(host: Host<P4Principal>, store: ChordStore, dataDir: string
 		context,
 	);
 	const failures = new PluginFailures();
+	const used = usedRunner(host, context);
 	const runtime: ServerRuntime = {
 		dataDir,
 		workRoot,
@@ -187,6 +190,9 @@ function serverStubs(host: Host<P4Principal>, store: ChordStore, dataDir: string
 		apply: () => Promise.reject(new Error("testPlugin: the plugin tier applies nothing")),
 		plugins: idlePluginsView(failures),
 		workerReported: (session, report) => failures.worker(session, report),
+		// The plugin tier starts no session worker: none is current.
+		currentWorker: () => undefined,
+		runner: (ctx) => used.now(ctx),
 		stop: () => {},
 		// The plugin tier opens no link.
 		closeLinks: () => {},
@@ -202,6 +208,8 @@ function workerStubs(
 	dir: string,
 	images: ImageProcessor,
 ) {
+	const close = facet.close ?? (() => {});
+	const ending = workerEnding(facet.session, close);
 	const runtime = {
 		session: facet.session,
 		host,
@@ -211,7 +219,12 @@ function workerStubs(
 		images,
 		// From source and from an install's compiled API alike, pi-codemode finds its own worker file.
 		codemode: { worker: undefined },
-		close: facet.close ?? (() => {}),
+		close,
+		end: ending.end,
+		atEnd: ending.atEnd,
+		get ending() {
+			return ending.ending;
+		},
 	};
 	return [{ name: "p4.worker", facet: workerCoreFacet(runtime) }];
 }
@@ -322,7 +335,8 @@ async function startTestServer(
 	owned: string | undefined,
 	context: Context,
 ): Promise<TestServer> {
-	const root = owned ?? (await mkdtemp(join(tmpdir(), "p4-test-")));
+	// A real path, as the server makes its data directory (on macOS the temporary folder is behind a link).
+	const root = owned ?? (await realpath(await mkdtemp(join(tmpdir(), "p4-test-"))));
 	const dataDir = options.dataDir ?? join(root, "data");
 	const workRoot = join(root, "work");
 	const tested = await mkdtemp(join(tmpdir(), "p4-tested-"));

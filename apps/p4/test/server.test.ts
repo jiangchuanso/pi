@@ -186,11 +186,17 @@ async function server(
 	return { running: await started, ...rest };
 }
 
-/** A copy of the built-in plugins, without their tests, that a case edits and applies; removed after it. */
+/**
+ * A copy of the built-in plugins, without their tests and without the sessions plugin (nor the coding plugin, which
+ * builds on it), that a case edits and applies; removed after it. These cases hold made-up session ids as the server:
+ * the sessions plugin's sweep, run when a case replaces the runner, deletes what a runner keeps of a session with no
+ * agent thing's row, and its worker part stops the worker of a session that is no workspace (target §9).
+ */
 async function builtInCopy(t: TestContext): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), "p4-builtin-"));
 	t.after(() => rm(dir, { recursive: true, force: true }));
-	await cp(PLUGINS, dir, { recursive: true, filter: (path) => basename(path) !== "test" });
+	const left = new Set([join(PLUGINS, "sessions"), join(PLUGINS, "coding")]);
+	await cp(PLUGINS, dir, { recursive: true, filter: (path) => basename(path) !== "test" && !left.has(path) });
 	return dir;
 }
 
@@ -235,8 +241,8 @@ function passing(inner: WorkerRunner, seen: string[]): WorkerRunner {
 		},
 		stop: (id) => inner.stop(id),
 		retry: (id) => inner.retry(id),
-		remove: (id) => inner.remove(id),
-		stored: () => inner.stored(),
+		remove: (id, context) => inner.remove(id, context),
+		stored: (context) => inner.stored(context),
 		state: () => inner.state(),
 		pids: () => inner.pids(),
 		reload: (ctx) => {
@@ -842,7 +848,8 @@ describe("the runner the server uses", () => {
 				return passing(inner, seen);
 			}),
 		);
-		const { running } = await server(t, [{ name: "test.wrap", facet: wrapping }], HELD);
+		// Made-up sessions: without the sessions plugin, which stops the worker of a session that is no workspace.
+		const { running } = await server(t, [{ name: "test.wrap", facet: wrapping }], HELD, await builtInCopy(t));
 		const one = await startOne(running);
 		const two = await startOne(running);
 		await running.runtime.apply(context);
