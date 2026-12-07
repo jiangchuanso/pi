@@ -38,7 +38,7 @@ import {
 const PLUGINS = ["test/plugins/lists-probe", "test/plugins/chrome-kinds"];
 
 /** Who writes the cases' rows. */
-const BY = { kind: "plugin", plugin: ids.plugin("test") } as const;
+const BY = { kind: "plugin", plugin: ids.plugin("test.maker") } as const;
 
 /** A page test on the lists probe as Anna, a member of Team; closed however `fn` ends. */
 async function probing(fn: (w: PageWorld) => Promise<void>) {
@@ -108,7 +108,7 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 			const other = await w.workspace("Other", w.pi);
 			for (let i = 0; i < 60; i += 1) await w.thing(`Note ${String(i).padStart(2, "0")}`, { workspace: w.pi });
 			// Neither shows: a card is no note (`of`), a note of Other's own is not from above (`from`).
-			await w.thing("Card", { kind: ids.kind("chrome-kinds.card"), workspace: w.pi });
+			await w.thing("Card", { kind: ids.kind("p4-test-chrome-kinds.card"), workspace: w.pi });
 			await w.thing("Here", { workspace: ids.workspace(other) });
 			await w.probe("things", { w: other, of: "notes", from: "above" });
 			await shows(w.page, `a.kind === "denied"`);
@@ -131,7 +131,7 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 		await probing(async (w) => {
 			await w.thing("A note");
 			const made = async () =>
-				(await sentHolds(w.page)).filter(({ contract }) => contract === "things.things-list").length;
+				(await sentHolds(w.page)).filter(({ contract }) => contract === "p4.things.things-list").length;
 			await recordFrames(w.page);
 			await w.probe("things");
 			// The note, and This device and Pi's session defaults coming down from Pi (the environments' and the sessions
@@ -154,12 +154,12 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 			await w.tick(w.team, "managePeople");
 			await recordFrames(w.page);
 			const cases = [
-				["things", "things.things-list"],
-				["managed", "things.managed-things-list"],
-				["linkable", "things.linkable-list"],
-				["people", "things.people-list"],
-				["picker", "things.picker-list"],
-				["archived", "things.archived-list"],
+				["things", "p4.things.things-list"],
+				["managed", "p4.things.managed-things-list"],
+				["linkable", "p4.things.linkable-list"],
+				["people", "p4.things.people-list"],
+				["picker", "p4.things.picker-list"],
+				["archived", "p4.things.archived-list"],
 			] as const;
 			for (const [probe, contract] of cases) {
 				await w.probe("other", { next: probe, purpose: "people" });
@@ -198,7 +198,7 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 			);
 			const archived = await w.store(async (s, ctx) => {
 				const gone = await s.makeWorkspace(
-					{ kind: ids.kind("things.plain"), workspace: team, name: "C", input: {}, by: BY },
+					{ kind: ids.kind("p4.things.plain"), workspace: team, name: "C", input: {}, by: BY },
 					ctx,
 				);
 				await s.setArchived({ parent: team, workspace: gone, archived: true }, ctx);
@@ -218,7 +218,7 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 					probe: "archived",
 					params: {},
 					alone: true,
-					row: { workspace: archived, kind: ids.kind("things.plain"), name: "C", sort: "c" },
+					row: { workspace: archived, kind: ids.kind("p4.things.plain"), name: "C", sort: "c" },
 				},
 				{
 					probe: "people",
@@ -267,13 +267,13 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 				const name = `S${String(i).padStart(2, "0")}`;
 				const session = await w.store((s, ctx) =>
 					s.makeWorkspace(
-						{ kind: ids.kind("lists-probe.session"), workspace: team, name, input: {}, by: BY },
+						{ kind: ids.kind("p4-test-lists-probe.session"), workspace: team, name, input: {}, by: BY },
 						ctx,
 					),
 				);
 				await w.store((s, ctx) =>
 					s.setFacts(
-						{ row: session, kind: ids.kind("lists-probe.session"), touchedAt: ids.epochMs(1000 + i) },
+						{ row: session, kind: ids.kind("p4-test-lists-probe.session"), touchedAt: ids.epochMs(1000 + i) },
 						ctx,
 					),
 				);
@@ -304,32 +304,35 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 		});
 	});
 
-	it("useSelection: a Selection's rows from its `since` on, a param its hold sends with its list, paged", async () => {
+	it("useSelection: rows under its workspace, its window from now, the rows in its hold, paged", async () => {
 		await probing(async (w) => {
+			const now = Date.now();
 			for (let i = 0; i < 60; i += 1) {
 				const id = await w.workspace(`W${String(i).padStart(2, "0")}`, w.team);
+				// The first 30 touched two hours ago, the last 30 within the hour.
+				const at = i < 30 ? now - 2 * 60 * 60 * 1000 : now - 60 * 1000;
 				await w.store((s, ctx) =>
-					s.setFacts(
-						{ row: ids.thing(id), kind: ids.kind("things.plain"), touchedAt: ids.epochMs(1000 + i) },
-						ctx,
-					),
+					s.setFacts({ row: ids.thing(id), kind: ids.kind("p4.things.plain"), touchedAt: ids.epochMs(at) }, ctx),
 				);
 			}
-			// Since 1029: the 30 touched after it, in the first answer.
+			// Within the last hour: the 30 touched since, in the first answer.
 			await w.recordFrames();
-			await w.probe("selection", { since: "1029" });
+			await w.probe("selection");
 			await shows(w.page, `a.kind === "ready" && a.rows.length === 30 && a.moreAfter === false`);
 			assert.deepEqual(
 				(await answer(w.page)).rows!.map(({ name }) => name),
 				Array.from({ length: 30 }, (_, i) => `W${String(30 + i).padStart(2, "0")}`),
 			);
 			const frames = await sentFrames(w.page);
-			const hold = frames.find((frame) => frame.kind === "hold" && frame.contract === "things.selection-list");
-			assert.ok(hold?.kind === "hold" && JSON.parse(hold.params).since === 1029);
+			const hold = frames.find((frame) => frame.kind === "hold" && frame.contract === "p4.things.selection-list");
+			assert.ok(hold?.kind === "hold");
+			const params = JSON.parse(hold.params);
+			assert.deepEqual(Object.keys(params).sort(), ["screen", "selection", "workspace"]);
+			assert.equal(params.workspace, w.team);
 			assert.ok(!frames.some((frame) => frame.kind === "follow" && frame.id === hold.id), "its list in its hold");
-			assert.ok(!frames.some((frame) => frame.kind === "call"), "no call: `since` came with the hold");
-			// Without `since` every one (a page of 50), the rest by `more`.
-			await w.probe("selection");
+			assert.ok(!frames.some((frame) => frame.kind === "call"), "no call: the rows came with the hold");
+			// Without a window every one (a page of 50), the rest by `more`.
+			await w.probe("selection", { all: "" });
 			await shows(w.page, `a.kind === "ready" && a.rows.length === 50 && a.moreAfter === true`);
 			await w.page.browser.click("[data-more]");
 			await shows(w.page, `a.kind === "ready" && a.rows.length === 60 && a.moreAfter === false`);
@@ -345,7 +348,7 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 				const container = (name: string) =>
 					w.store((s, ctx) =>
 						s.makeWorkspace(
-							{ kind: ids.kind("lists-probe.alpha"), workspace: w.team, name, input: {}, by: BY },
+							{ kind: ids.kind("p4-test-lists-probe.alpha"), workspace: w.team, name, input: {}, by: BY },
 							ctx,
 						),
 					);
@@ -383,7 +386,7 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 			const { browser } = w.page;
 			// The archived fold's list objects the page held (a hold frame each).
 			const made = async () =>
-				(await sentHolds(w.page)).filter(({ contract }) => contract === "things.archived-list").length;
+				(await sentHolds(w.page)).filter(({ contract }) => contract === "p4.things.archived-list").length;
 			await recordFrames(w.page);
 			await w.probe("archived", { screen: "p4.page" });
 			await shows(w.page, `a.kind === "ready"`);
@@ -499,7 +502,7 @@ describe("the list hooks", { skip: BROWSER_SKIP }, () => {
 				);
 				// A list object each: one hold of the things list from each page, with params (screens) apart.
 				const lists = async (paged: { readonly browser: Browser }) =>
-					(await sentHolds(paged)).filter(({ contract }) => contract === "things.archived-list");
+					(await sentHolds(paged)).filter(({ contract }) => contract === "p4.things.archived-list");
 				const mine = await lists(page);
 				const theirs = await lists({ browser: other });
 				assert.deepEqual([mine.length, theirs.length], [1, 1], "a list each");

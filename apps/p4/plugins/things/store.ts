@@ -68,6 +68,7 @@ import {
 	type WorldFacts,
 } from "./contract.server.ts";
 import { type Attention, asThing, asWorkspace, managedByOf, WORKSPACE_KIND } from "./contract.ts";
+import { SYSTEM_CLOCK } from "./expiries.ts";
 import type { OwnerHistories } from "./interface.ts";
 import { InviteWrites, inviteRefusal, makeCheck, redeemerOf, refusedRedemption } from "./invites.ts";
 import { incarnationOf, untilRegistrationChange } from "./jobs.ts";
@@ -137,7 +138,7 @@ import {
 import { WORKSPACE_ITEM, type WorkspaceKindInfo } from "./workspace.ts";
 import { World } from "./world.ts";
 
-/** The key of the install's default app's one row (`things.home`). */
+/** The key of the install's default app's one row (`p4.things.home`). */
 const HOME = "home";
 
 /** Server code asking, as the rules name it (a report asked with no caller). */
@@ -298,6 +299,7 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 								started();
 								return archivedRows(tx, t, world!.listReads(), source);
 							}, ctx),
+						clock: SYSTEM_CLOCK,
 					},
 					ctx,
 				);
@@ -561,8 +563,8 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 					return { losses, reported, under, archived: await tree.archivedBelow(tx, found.from) };
 				}, ctx);
 				if (read === undefined) return EMPTY_REPORT;
-				// The stored choices, from each plugin that keeps them, in the subtree taken at the report's turn. A failed read
-				// fails the report: one without a plugin's choices is not the report a person confirms.
+				// The stored choices, from each plugin that keeps them, in the subtree taken at the report's turn. A failed
+				// read fails the report: one without a plugin's choices is not the report a person confirms.
 				const counts = await Promise.all(
 					referencesRegistry.value.map((references) => references.references(read.losses.things, read.under, ctx)),
 				);

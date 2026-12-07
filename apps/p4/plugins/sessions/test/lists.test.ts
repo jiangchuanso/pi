@@ -50,7 +50,7 @@ afterEach(() => s.close());
 /** A plain workspace named `name` right below `parent`. */
 function plain(parent: WorkspaceId, name: string): Promise<WorkspaceId> {
 	return s.n.things.makeWorkspace(
-		{ kind: ids.kind("things.plain"), workspace: parent, name, input: {}, by: BY },
+		{ kind: ids.kind("p4.things.plain"), workspace: parent, name, input: {}, by: BY },
 		context,
 	);
 }
@@ -97,13 +97,9 @@ function as<T>(principal: P4Principal, fn: (ctx: Ctx<P4Principal>) => Promise<T>
 	return s.n.host.root(fn, context, { principal });
 }
 
-/** Selection `selection` under `scope` held on screen `screen`, its list followed. */
-async function selection(ctx: Ctx<P4Principal>, selection: Selection, scope: WorkspaceId, screen = "screen") {
-	const ref = await ctx.get(
-		SelectionList,
-		{ screen, selection: selection.name, scope, since: ids.epochMs(0) },
-		{ readyTimeout: 500 },
-	);
+/** Selection `selection` under `workspace` held on screen `screen`, its list followed. */
+async function selection(ctx: Ctx<P4Principal>, selection: Selection, workspace: WorkspaceId, screen = "screen") {
+	const ref = await ctx.get(SelectionList, { screen, selection: selection.name, workspace }, { readyTimeout: 500 });
 	(await ref.list.watch(ctx)).start(async () => {});
 	await until(ref.list, (list) => list !== undefined, within("the first page", ctx));
 	return ref;

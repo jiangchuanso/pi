@@ -15,11 +15,11 @@ import {
 	createHost,
 	defineFacet,
 	type KindName,
-	local,
 	method,
 	openStore,
 	type P4Principal,
 	type Party,
+	plugin,
 	prefix,
 	replacePrefix,
 	Server,
@@ -66,7 +66,10 @@ import {
 } from "../tables.ts";
 import { Plain, WORKSPACE_ITEM, type WorkspaceKind } from "../workspace.ts";
 import { World, type WorldSources } from "../world.ts";
-import { BOARD_PLUGIN, Board } from "./kinds.ts";
+import { FakeClock } from "./fake-clock.ts";
+import { BOARD_PATH, Board } from "./kinds.ts";
+
+const testNames = plugin("test");
 
 /**
  * What a probe World reads: its kinds (over the ticks the store recorded for those it lacks), catalog and marks, and
@@ -91,6 +94,7 @@ function sourcesOf(
 	summaries: Summaries,
 	caches: Caches,
 	archived: WorldSources["archived"],
+	clock: FakeClock,
 ): WorldSources {
 	const lookup = read.lookup((kind) => caches.forms.get({ kind })?.ticks);
 	return {
@@ -100,6 +104,7 @@ function sourcesOf(
 		summaries,
 		selections: () => read.selections,
 		archived,
+		clock,
 	};
 }
 
@@ -114,7 +119,7 @@ function readArchived(self: StoreSelf<P4Principal>, t: Tables, world: () => Worl
 
 /** The probe's kinds: the board, plain workspaces and `more` workspace kinds; `marks` declared. */
 export function probeKinds(more: readonly WorkspaceKind[] = [], marks: readonly Mark[] = []): ProbeKinds {
-	const board = { plugin: BOARD_PLUGIN, value: Board.info };
+	const board = { plugin: BOARD_PATH, value: Board.info };
 	return {
 		lookup: lookupOf(
 			new Map([
@@ -138,9 +143,9 @@ export function probeKinds(more: readonly WorkspaceKind[] = [], marks: readonly 
 }
 
 /** The probe object: its tables' owner (what the reference reads them by). */
-const PROBE_OWNER = "test.world-probe";
+const PROBE_OWNER = testNames.id("world-probe");
 
-const Probe = local(PROBE_OWNER, { version: 1, params: {}, members: { ready: method() } });
+const Probe = testNames.local("world-probe", { version: 1, params: {}, members: { ready: method() } });
 
 /** What the probe opened (one probe host at a time). */
 let probed:
@@ -156,6 +161,9 @@ let probed:
 
 /** The kinds the next probe's World reads. */
 let kinds: ProbeKinds = probeKinds();
+
+/** The clock the next probe's World reads (its time windows). */
+let clock = new FakeClock(0);
 
 const probeFacet = defineFacet((host) => {
 	host.serve(Probe, (_params, self) => {
@@ -177,6 +185,7 @@ const probeFacet = defineFacet((host) => {
 		};
 		const caches = openCaches(self, t);
 		const read = kinds;
+		const time = clock;
 		const summaries = new Summaries(caches.forms);
 		const forms = new FormRecorder(
 			caches.forms,
@@ -201,6 +210,7 @@ const probeFacet = defineFacet((host) => {
 						summaries,
 						caches,
 						readArchived(self, t, () => opened!),
+						time,
 					),
 					ctx,
 				);
@@ -216,9 +226,14 @@ const probeFacet = defineFacet((host) => {
 /** A row's facts as the tree writes a new one's (made at 0). */
 export const NO_FACTS = { touchedAt: ids.epochMs(0), attention: "none", summary: null, summaryVersion: 0 } as const;
 
-/** A probe host with its telemetry recorder: its World, a write helper, row writers, a fresh World's factory. */
-export async function probe(t: TestContext, with_: ProbeKinds = probeKinds()) {
+/**
+ * A probe host with its telemetry recorder: its World, a write helper, row writers, a fresh World's factory, and the
+ * clock its Worlds read (at `now` to start with; the test moves it).
+ */
+export async function probe(t: TestContext, with_: ProbeKinds = probeKinds(), now = 0) {
 	kinds = with_;
+	clock = new FakeClock(now);
+	const time = clock;
 	const dir = await mkdtemp(join(tmpdir(), "p4-world-probe-"));
 	const file = join(dir, "probe.sqlite");
 	const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(file)), context);
@@ -240,7 +255,7 @@ export async function probe(t: TestContext, with_: ProbeKinds = probeKinds()) {
 	await (await host.get(Probe, {}, context)).ready(context);
 	const { self, t: tables, caches, world, summaries, forms } = probed!;
 	const write = (fn: (tx: Tx) => void) => self.tx(async (tx) => fn(tx), context);
-	const by = { kind: "plugin", plugin: ids.plugin("test") } as const;
+	const by = { kind: "plugin", plugin: ids.plugin("test.maker") } as const;
 	const paths = new Map<WorkspaceId, readonly WorkspaceId[]>();
 	const put = {
 		line: (
@@ -261,7 +276,7 @@ export async function probe(t: TestContext, with_: ProbeKinds = probeKinds()) {
 				sort: foldName(workspace),
 				view: ids.view(""),
 				madeBy: by,
-				madeByKey: sourceKey({ kind: "plugin", plugin: ids.plugin("test") }),
+				madeByKey: sourceKey({ kind: "plugin", plugin: ids.plugin("test.maker") }),
 				madeAt: ids.epochMs(0),
 				parent,
 				showsThings: true,
@@ -278,7 +293,7 @@ export async function probe(t: TestContext, with_: ProbeKinds = probeKinds()) {
 				partyKey: partyKey(party),
 				party,
 				source: by,
-				sourceKey: sourceKey({ kind: "plugin", plugin: ids.plugin("test") }),
+				sourceKey: sourceKey({ kind: "plugin", plugin: ids.plugin("test.maker") }),
 			}),
 		board: (tx: Tx, thing: ThingId, workspace: WorkspaceId) => {
 			tx.put(tables.things, {
@@ -287,7 +302,7 @@ export async function probe(t: TestContext, with_: ProbeKinds = probeKinds()) {
 				name: thing,
 				view: ids.view(""),
 				madeBy: by,
-				madeByKey: sourceKey({ kind: "plugin", plugin: ids.plugin("test") }),
+				madeByKey: sourceKey({ kind: "plugin", plugin: ids.plugin("test.maker") }),
 				madeAt: ids.epochMs(0),
 				linkCount: 1,
 				fixed: false,
@@ -304,7 +319,7 @@ export async function probe(t: TestContext, with_: ProbeKinds = probeKinds()) {
 				gives: true,
 				version: Board.contract.version,
 				source: by,
-				sourceKey: sourceKey({ kind: "plugin", plugin: ids.plugin("test") }),
+				sourceKey: sourceKey({ kind: "plugin", plugin: ids.plugin("test.maker") }),
 			});
 		},
 		/** Moves `workspace` to right below `to` as the store's move writes it: its parent, and every path text below. */
@@ -333,6 +348,7 @@ export async function probe(t: TestContext, with_: ProbeKinds = probeKinds()) {
 				summaries,
 				caches,
 				readArchived(self, tables, () => made),
+				time,
 			),
 			context,
 		);
@@ -367,5 +383,6 @@ export async function probe(t: TestContext, with_: ProbeKinds = probeKinds()) {
 		owner: PROBE_OWNER,
 		summaries,
 		forms,
+		clock: time,
 	};
 }

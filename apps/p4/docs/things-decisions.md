@@ -1,6 +1,6 @@
 # Things, workspaces and access: decisions
 
-The decisions behind the target API ([`target-api.md`](target-api.md)), items 1 to 218, newest last, with who decided
+The decisions behind the target API ([`target-api.md`](target-api.md)), items 1 to 225, newest last, with who decided
 and why. Later items win over earlier ones; `target-api.md` states the result and wins where an old item differs. Items marked
 RECOMMENDED or "main session, reversible" were decided without Mario and stand unless he overturns them. References to
 review notes and scratch files of the time are kept as names only; those files are not in the repo.
@@ -92,6 +92,7 @@ not yet agreed; OPEN = undecided. Supersedes the overnight story ((scratch notes
 - Messages: errors carry a message in `details`; a server renders only for what leaves the system, in the
   recipient's language (`LocaleChoice` for the caller; another person's language: OPEN).
 - The prompt's language: a thing setting of the instructions thing; mixed sessions answer in the writer's language.
+  (Amended by 225: instructions have no language.)
 
 ## Late additions (2026-11-24 evening)
 
@@ -569,11 +570,12 @@ problem and recommendation.
 ## Decided by the main session while Mario was away (2026-11-26 afternoon; reversible, for Mario to confirm)
 
 116. Subagents cannot start subagents. A tick withheld mid-call does not fail the running call: it finishes, and the
-    agent's next step no longer has the tool (tiny-things card 6, R11). Instructions default to language "en". The
-    checklist has two ticks, Add and Tick (agents Tick only); notes gets the `order` setting as the reference for
-    settings. A login is not visible to everyone by default (maker, owner, agents). Starting a provider sign-in is the
-    owner's only until slice 2, then by `makes`. A withholding naming one session's agent applies by every route (106).
-    `serveThing`'s `one` may seed any kind. Location names the machine thing's id (no THIS_DEVICE alias).
+    agent's next step no longer has the tool (tiny-things card 6, R11). Instructions default to language "en"
+    (superseded by 225: instructions have no language). The checklist has two ticks, Add and Tick (agents Tick only);
+    notes gets the `order` setting as the reference for settings. A login is not visible to everyone by default (maker,
+    owner, agents). Starting a provider sign-in is the owner's only until slice 2, then by `makes`. A withholding naming
+    one session's agent applies by every route (106). `serveThing`'s `one` may seed any kind. Location names the machine
+    thing's id (no THIS_DEVICE alias).
 
 117. SUPERSEDED by 184 (interfaces replace families). DECIDED (Mario, 2026-11-26 evening): **thing families.** A kind may be a family: one kind (machine, login) whose
      plugin owns a registry of types other plugins contribute (label and icon, a settings form on the page, the
@@ -918,7 +920,8 @@ problem and recommendation.
        config only).
      - **Reference marks and exports:** `useNames` loses *(reference)* (the tutorial teaches it); `/v1/worker` names
        `lazyStream`, which main already exports there (`apps/p3/src/api/v1/worker.ts`).
-170. Its (c) is superseded by 195 (no seeds: people make a project's defaults).
+170. Its (c) is superseded by 195 (no seeds: people make a project's defaults). Its (b) is amended by 225 for
+     instructions: one Read tick for people and agents alike, no Use, no `language`; skills' ticks stay as (b) says.
      DECIDED (Mario, 2026-11-28, approving the main session's recommendations):
      - **(a) No extra make check:** the check added to 168 (in the commit, that the agent would be let in on the new
        thing, else `forbidden`) is dropped, and 168 amended. Why: a thing just made has no grant rows, so no ✕ can apply
@@ -1220,9 +1223,9 @@ problem and recommendation.
      - **Images:** the worker has one image processor (`WorkerRuntime.images`), and the harness fits every tool
        result's image to the conversation model's limits before it is stored (Durable's `fit-images`, after the
        always-installed extensions).
-     - **Testing a part in the real harness:** `plugins/harness/test/world.ts` for the built-in plugins;
-       `testHarness` in `/v1/testing` for third-party ones is
-       [ERNDL-1331 p4: testHarness in /v1/testing for third-party plugins' harness parts](https://linear.app/earendil/issue/ERNDL-1331).
+     - **Testing a part in the real harness:** `plugins/harness/test/world.ts` for the built-in plugins (stand-ins);
+       a plugin's part with an agent: `testHarness` in `/v1/testing`
+       ([ERNDL-1331 p4: testHarness in /v1/testing for third-party plugins' harness parts](https://linear.app/earendil/issue/ERNDL-1331)).
 
 ## T1's polish (ERNDL-1244, 2026-12-01)
 
@@ -1575,7 +1578,8 @@ builds it.
      seeds; fixed things come with their workspace's own make; workspace kinds lose `resolved`, `making`'s `input`
      answer and `made`.**
      Supersedes 153's seeds and `made`, and `resolved` in 172, 183 and 185. Amended by 205: `fixed` becomes `things`
-     (fixed or starter things) and workspace kinds get `made` back. Its open point answered by 215.
+     (fixed or starter things) and workspace kinds get `made` back. Its open point answered by 215. Amended by 225:
+     a project's Project rules are a starter thing, not made by people in Settings.
      - **Seeds go from the design** (none were built): the table `things.seeds` and its keys, `makeThing`'s `seed` and
        its answers, waiting seeds, `info.seeds` and `ChildRow.seeds`, and the reserved key `@one` (a kind's `one` thing
        is found as the one thing of its kind its plugin made). Coding's `making` answers its coding tools and subagents
@@ -1902,7 +1906,8 @@ builds it.
        since })`, `SelectionRow`, `SelectionList`, the registry `Selections`), written with kind tokens and helpers
        (`touchedSince`, `attention`, `unread`, `marked`, `anyOf`, `allOf`; a summary field through `Summary.field`);
        `keep` goes (a screen merges what it has open itself), and with it its 10,000-id bound. A row carries the marks
-       its viewer has stored.
+       its viewer has stored. Amended by 222: `useSelection(Selection, { workspace })`, `touchedWithin` for the
+       screen's `since`, the server a viewer.
 
 ## Apps chosen by the address (ERNDL-1409, 2026-12-02)
 
@@ -2232,7 +2237,7 @@ builds it.
        change) and a defaults row of the app's own (the screen would import the kind). Use inherited unlinks the one
        there (Link, not fixed).
      - **The model picker with nothing to pick** (no providers, or providers whose accounts offer no model) shows the
-       no-models line, or a chosen model marked not available; its chip, and the sheet it owns, go.
+       no-models line, or a chosen model marked not available; its model trigger, and the sheet it owns, go.
      - **Known consequences:** a project's Defaults are fixed, so its screen never offers Use inherited; a session is a
        leaf, so its own defaults change nothing below it; hiding the defaults that apply where a nearer thing of the
        kind dropped the farther ones (decision 75) leaves none applying there.
@@ -2367,3 +2372,153 @@ builds it.
      - **The wire moves with it:** `Workspace` goes to version 2 as an `evolve` of 1 (`putGuestsBack`, given by Manage
        people), so a workspace's tick rows written at 1 keep reading through its history; the store's contract to 5;
        the people lists and `Locate` to 3 (`guests` on a row; a move's report keeps its row without it).
+222. DECIDED (Mario, 2026-12-05: "why does server code not have selections?", "server as selection viewer and
+     sessionindex > selection are a must", "then why not call it workspace and not scope? we should name things after
+     what they are", "i think we want 'only the last 7 days'"; the main session on the plan of [ERNDL-1541 Selections
+     for server code; SessionIndex replaced by a Selection; SelectionList's params named for what they
+     are](https://linear.app/earendil/issue/ERNDL-1541), confirmed by Mario): **server code holds Selections; a time
+     window ages out; `SessionIndex` goes.** Amends 206's Selections (`since` and `useSelection(…, { under, since })`).
+     - **The server is a Selection viewer:** it holds `SelectionList` like a page (one list object per screen of its
+       own naming), for any workspace id (one of no workspace is an empty view), sees every row (lines and things),
+       and has no marks: a `marked`/`unread` condition reads every mark at its fallback. Rejected: a one-shot server
+       query of a spec (two APIs for one question).
+     - **Params named for what they are:** `SelectionList { screen, selection, workspace }` (version 2); `PI_WORKSPACE`
+       names Pi for every holder; `screen` never names the viewer, which is always the hold's principal.
+     - **A time window instead of the screen's `since`:** `touchedWithin(ms, field?)` (`{ op: "within" }`) passes a row
+       while its field is after `now - ms`; the World takes it out when the window ends. Time only turns a window
+       false, so only a held row needs a re-check, at the earliest end of the windows it passes: one indexed heap and
+       one timer per World, entries only for views with a window, nothing stored; the World takes its clock (`now`,
+       `setTimer`). `since` and `touchedSince` go (nothing used them). Rejected: keeping both.
+     - **`SessionIndex` goes:** the backup registers `LiveSessions` (every session line in Pi, id order) and its
+       catch-up walks it as the server a page at a time, holding the list for the run; the list keeps the rows it
+       paged through until the run ends (bounded by the live sessions, about 0.5 KiB a row; Chord has no window that
+       starts after a key). A report's session is checked with `Things.archivedOf`.
+     - **A viewer who sees every line** (an owner, the server) is concerned by no member or switch change: its views
+       are not built again for one (a line made, cut or put back still reaches every viewer).
+
+## Every declared name is `<package>.<name>` (ERNDL-1539, 2026-12-05)
+
+223. DECIDED (Mario, 2026-12-05, on the brief of [ERNDL-1539 Names: every declared name is `<package>.<name>`, checked
+     at registration](https://linear.app/earendil/issue/ERNDL-1539); target §2 "Names"): **every name a plugin
+     declares is its `package.json` name, a dot and a short name, made only through `plugin("<package>")`.** The
+     hand-written prefixes (`notes.store`, `coding.pinned`) were checked by nothing, and a clash behaved three ways:
+     Chord refused the second plugin whole for a served name, a mark, view or app id, component, preference or route
+     went silently to the first plugin by name, message namespaces merged. (Amended by 224: plain plugin names, not the
+     package's; no registration check; no `pathName`.)
+     - **The package name, not a declared namespace:** no second name to manage. A package rename renames its stored
+       data (accepted).
+     - **`plugin()` alone:** `plugin("<package>")` makes every name (`.thing`, `.workspace`, `.interface`, `.local`,
+       `.remote`, `.registry`, `.table`, `.document`, `.job`, `.messages`, `.mark`, `.selection`, `.view`, `.app`,
+       `.route`, `.entry`, `.kindName`, `.columns`, `.hostKind`, `.id`; `/v1/web`'s adds `.component`, a React component
+       `/v1` can't hold; a preference is named by the item that builds preferences); `/v1` exports no raw definer. The
+       base keeps them for its own names, which start with `p4.`, reserved. `.messages(catalog)` names the plugin's
+       catalog by the package; `.messages(catalog, short)` a second catalog of its own, `<package>.<short>`, for texts
+       kept apart (the things layer's page components, live-applied, beside the texts its base files read; the main
+       session, 2026-12-06).
+     - **Each plugin's maker in its own `plugin.ts`,** `export const <plugin>Plugin = plugin("<package>")` (the main
+       session, 2026-12-06): `contract.ts` imports `messages.ts` for its ticks' labels, and both name things, so the
+       maker in either is an import cycle at load. The things layer's `defineThing` and `defineInterface` get Chord's
+       `remote` from `plugin()` (the layer can't import Chord, `/v1` no longer exports it), `/v1` giving the layer its
+       types only.
+     - **A short name is `[a-z0-9][a-z0-9_-]*`** (the main session, 2026-12-06; kebab case since 224): no `.`, `/` or
+       `@`, so a name's
+       package is everything before its last dot, and the check is one function of the registering plugin's name and
+       the declared name (`foreignName(plugin, name)`). Two built-in short names held dots (`things.job.retry`,
+       `secrets.file.provisioner`) and lost them (`job-retry`, `file-provisioner`).
+     - **The check is one fact:** a registration declaring a name refuses one whose package isn't the registering
+       plugin's (a fork keeping the original's package name, a typo in it). Contributing to a name another package
+       declared (a translation catalog, an implementation of a component token, an entry renderer, a registry entry)
+       declares nothing and is not checked. The check lives in p4's registrations: Chord's "served twice" already
+       refuses a served name declared twice. Where it runs (at a facet's setup, or as a registry composes) is Mario's
+       open question.
+     - **Prefixed is every name in a space several plugins share** (the main session, 2026-12-06), through
+       `<plugin>Plugin.id(short)` where no method makes it: `contribute` objects, `ThingReferences` names, page-state
+       and localStorage keys, list screen ids, Durable extension and signal names, store owners (the harness's Durable
+       storage, `harnessPlugin.id("durable")`), telemetry counter names,
+       `PluginError` codes; where the space forbids `/` (Durable signals, an address's segment) written through
+       `pathName` (`/` as `:`). A key composed of a name and other parts joins them with `:` (no name holds one).
+       **Not prefixed:** what one plugin's own object scopes (ticks, members, events, columns, index names, message
+       keys, summary fields, the segments of a view's piece), tool names and code-mode namespaces, which the model sees
+       and model APIs bound (the harness reports their clashes), and `ServerCommands` names, which people type at the
+       command line (the registry reports a duplicate).
+     - **Addresses:** full ids in query values; inside a path segment `/` written `:` (`pathName`, `idOfPath` in
+       `/v1`, the second checking against the brand's schema); a plugin's HTTP routes under `/x/<package>/`.
+       Rejected: short aliases in addresses (they bring the clashes back). The view and app id pattern widens to
+       Chord's name characters, which lose `~` (a Chord change: `[a-z0-9@/._-]`), so a host's `~` delimiter (Super
+       Admin's tab keys) never meets a name, and Chord's published plugin files, which write a name's `/` as `~`,
+       can't collide.
+     - **One step for every built-in:** all built-in names, their plugin-own brands and the names their data stores
+       (things-store rows' kinds, tick rows' `@make:<kind>`, marks, Selection and preference names, Chord tables and
+       documents) changed in place in one change, and the deploy that landed it started from fresh data. Rejected
+       (Mario, 2026-12-05): versioned migrations with tests opening the old store for names.
+
+## Plain plugin names (ERNDL-1542, 2026-12-06)
+
+224. DECIDED (Mario, 2026-12-06, in conversation; [ERNDL-1542 Plain plugin names and Chord's plugin layout (several
+     plugins per repo, shared package.json)](https://linear.app/earendil/issue/ERNDL-1542); target §2 "Names";
+     amends 223): **a plugin's name is plain, declared by its one `plugin("<name>")` call.**
+     - **Characters:** dot-separated kebab-case parts, `[a-z0-9]+(-[a-z0-9]+)*` each (`acme.polls`: dots namespace it,
+       as a domain does), and short names made through `plugin()` kebab case too (Mario, 2026-12-06: agents see a kind's
+       name as a JavaScript identifier, `.` written `__` and `-` written `_` (`p4.environments.this-device` as
+       `p4__environments__this_device`), which converts back only when no name holds `_` or `--`; secrets' error ids
+       became `access-denied`, `item-missing`, `key-missing`, `vault-failed`); the author makes it unique. The npm
+       `name` plays no role (a scoped `@acme/…` one included), and no `package.json` field names a plugin. The built-ins
+       are `plugin("p4.<plugin>")` (`p4.notes`, `p4.things`, `p4.sign-in`); the base keeps `p4.<short>`; no plugin is
+       named `p4`.
+     - **No registration check** (Mario: "entirely unnecessary"): 223's `foreignName` rule goes. Clashes surface where
+       they do harm: Chord's "served twice" for a served name, a registry's duplicate report (the first by plugin
+       wins) for an entry.
+     - **Stored rows keep only declared names:** a plugin source (`madeBy`, `managedBy`, a cleanup's source, a default
+       tick's and `one`'s sources) stores the declared plugin name, taken from the kind's name (`pluginOfName`:
+       everything before its last dot), never Chord's name of the plugin. Two brands: `PluginName` (declared:
+       `plugin().name`, `pluginOfName`; stored sources, kind views, plugin titles) and `PluginPath` (Chord's: its
+       folder's path in its root; the Plugins tab, marks, reports; never stored). `pluginTitle` takes the declared name.
+     - **Diagnostics name a plugin as it declares itself:** a binding refusal (`thingAs`, `useThingAs`) and an
+       interface load report say which plugin to update by its declared name (`pluginOfName` of the kind or interface,
+       server and page alike); Chord's name of the folder appears only where it locates one (a load report's
+       parenthesis, the Plugins tab). The things store's index reaches admissions as the one contribution to
+       `AccessHandles` (server code is trusted: no mark tells it apart).
+     - **Plugin order is Chord's** (Mario, 2026-12-06, withdrawing a declared-name order: the built-ins keep their
+       order, third parties sort alike under both names): orders and picks across plugins (a registry's first
+       contribution winning, the View menu's views, apps and home's first global app, a coding session's parts, move
+       options) follow Chord's plugin order: by `PluginPath`, each plugin's folder path in its root (the built-ins
+       `admin`, `chrome`, ..., a third party's `acme-suite/polls`), not its declared name.
+     - **`pathName` and `idOfPath` go:** no name holds `/`, so a view id goes into a path segment as it is (Super
+       Admin's tab keys read it back after the first `~` against `ViewId`); a Durable signal's name is
+       `<plugin>Plugin.id(short)` as it is. `VIEW_ID_PATTERN` narrows to a plugin name's characters.
+     - **Routes:** a plugin's under `/x/<name>/`; sign-in keeps `/_p4/sign-in/` and `/_p4/sign-out` (base paths).
+     - **Unchanged:** `defineFacet`, `thingServer`, `thingPage`, `thingHarness` (Mario: keep): `plugin()` makes names,
+       facets register with them.
+     - **The built-ins' names changed in place once more,** the deploy starting from fresh data (no migrations for
+       names, as 223); stored data changes bump their version again afterwards (data.md).
+
+## The prompt plugin's instructions built (ERNDL-1528, 2026-12-07)
+
+225. DECIDED (Mario and Armin for no `language`; David for the rest, Mario reviews it on main; built with
+     [ERNDL-1528 Prompt: instructions](https://linear.app/earendil/issue/ERNDL-1528)): **instructions are one text that
+     people and agents read through one tick.** Amends the note "The prompt's language" (under "Not yet written anywhere
+     else") and 116, 170's (b) for instructions (skills' ticks stay), and 195's "people make ... instructions ... (a
+     project's ... Project rules too) in Settings".
+     - **The kind:** `p4.prompt.instructions` (`InstructionsKind`, ids `InstructionsId`), the prompt plugin's
+       (`plugins/prompt`), made by people; state `{ text }` with no length limit (`str()`), the method `set({ text })`,
+       input `{ text? }` (default `""`). No `language` field: the text goes to the agents as written.
+     - **One Read tick for people and agents** (`for: "all"`, gives `text`); Edit is people's only and gives `read` and
+       `set`. Defaults: Everyone here Read, agents Read; guests nothing. Rejected: 170(b)'s Read (people) beside Use
+       (agents), two ticks giving the same one member.
+     - **One prompt section:** instructions stack `all`; the worker gives one section, key `workspace_instructions`
+       (Durable reserves `instructions`): the line "Project specific instructions:", then each non-empty text as
+       `<instructions id="<thing id>" name="<escaped name>">…</instructions>`, nearest last; no section when no text is
+       left. A thing that goes away keeps its last text there until the harness gives the part again without it.
+     - **The page:** a Settings part only (the text; a text area with Save for Edit), no views.
+     - **Starter things (205):** every project comes with an empty "Project rules", `fixed: false`, made in the
+       project's own make commit: people rename, move or delete it as any thing. Coding comes with none: a fresh Pi
+       has no empty instructions; people make instructions above a project in Settings.
+
+## Tool names with `__` (2026-12-07)
+
+226. DECIDED (Mario, 2026-12-07, in conversation: "names and target-api.md can be changed. __ it is."; amends 120's
+     tool names): **a tool is named `<noun>__<verb>`** (`notes__list`, `models__list`, `tally__add`), not
+     `<noun>_<verb>`. Why: code mode reads a `.` as `__`, as it does for a kind's name and MCP's tools
+     (`mcp__github__get_me`), so `tools.notes.list()` reaches `notes__list`; with `_` only `api("notes.list")` found it.
+     The noun stays the plugin's name or what the tool works on, and the tool's code-mode namespace. The coding tools
+     keep Durable's names (`read`, `write`, `edit`, `bash`).

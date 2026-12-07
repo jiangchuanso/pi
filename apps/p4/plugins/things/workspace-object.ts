@@ -21,15 +21,12 @@ import {
 	CallerKey,
 	ChildRowOrder,
 	type Ctx,
-	constant,
 	type FacetHost,
 	invalid,
-	local,
 	NO_TIME,
 	nul,
 	type OrderedValueObserver,
 	type P4Principal,
-	PI_WORKSPACE,
 	type Reference,
 	type ThingId,
 	type TickName,
@@ -41,11 +38,21 @@ import { callerKey } from "@earendil-works/p4/v1/server";
 import { DENIED } from "./admission.ts";
 import type { WorkspaceLine } from "./caches.ts";
 import { actorOfPrincipal, callerOfKey, callerOfPrincipal, sourceOfPrincipal } from "./callers.ts";
-import { AccessHandles, attachToWorld, Gives, INVITE_PATH, OnPath, ThingsStore } from "./contract.server.ts";
+import {
+	AccessHandles,
+	attachToWorld,
+	Gives,
+	heldIdOf,
+	INVITE_PATH,
+	OnPath,
+	PiWorkspace,
+	ThingsStore,
+} from "./contract.server.ts";
 import { NO_KIND } from "./contract.ts";
 import { LineInfo } from "./line-infos.ts";
 import type { Makes } from "./makes.ts";
 import { messages } from "./messages.ts";
+import { thingsPlugin } from "./plugin.ts";
 import { Workspace, type WorkspaceInfo } from "./workspace.ts";
 import type { Ref } from "./world-view.ts";
 import type { ViewHold } from "./world-views.ts";
@@ -54,7 +61,7 @@ import type { ViewHold } from "./world-views.ts";
 type WorkspaceAdmitted = { readonly granted: TickName<typeof Workspace>[]; readonly workspace: WorkspaceId };
 
 /** A workspace's line as `Workspace.info` follows it, from the World's line cache (`line-infos.ts`). */
-const WorkspaceLineInfo = local("things.workspace-line", {
+const WorkspaceLineInfo = thingsPlugin.local("workspace-line", {
 	version: 1,
 	params: { workspace: WorkspaceId },
 	members: { line: union([LineInfo, nul()]) },
@@ -64,7 +71,7 @@ const WorkspaceLineInfo = local("things.workspace-line", {
  * The workspaces right below one as one caller sees them (`Workspace.children`): the World's children view of that
  * workspace and viewer, its rows the cached lines projected for the caller (present or inert).
  */
-const ChildRows = local("things.child-rows", {
+const ChildRows = thingsPlugin.local("child-rows", {
 	version: 1,
 	params: { workspace: WorkspaceId, callerKey: CallerKey },
 	members: { rows: ChildRowOrder },
@@ -180,17 +187,6 @@ export function serveWorkspace(host: FacetHost<P4Principal>): void {
 		},
 		{ admit: admitWorkspace },
 	);
-}
-
-/**
- * Pi's id, for a `Workspace` held as `""`: one object for every holder, the World's (Pi is made before the World first
- * opens and never goes, so its id is fixed for the store's life).
- */
-const PiWorkspace = local("things.pi-workspace", { version: 1, params: {}, members: { pi: WorkspaceId } });
-
-/** The id `Workspace { workspace }` holds: itself, or Pi's for `PI_WORKSPACE` (`useWorkspace()`). */
-function heldIdOf(workspace: WorkspaceId, self: AdmitSelf): Watchable<WorkspaceId> {
-	return workspace === PI_WORKSPACE ? self.get(PiWorkspace, {}).pi : constant(workspace);
 }
 
 /** Nothing to make: one value, so a caller with no Make keeps the same `makes`. */
