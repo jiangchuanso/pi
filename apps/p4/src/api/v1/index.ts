@@ -8,9 +8,9 @@
 // (`Workspace`, the shared types), every built-in kind and interface (`NotesKind`, the environments plugin's
 // `MachineV1`, `ThisDevice` and its picker `Machines`, the secrets plugin's `VaultV1` and `FileVaultKind`, the backup
 // plugin's `BackupKind`, the tools plugin's `CodingToolsKind`, the prompt plugin's `InstructionsKind`), the control
-// plugin's `ControlPlugins` and the files plugin's `Files`; later items add theirs. Their files are base files. Those files import this module in
-// turn: what they use of it at their top level is Chord's (a re-export, evaluated first) or `plugin()` (declarations
-// only at its module's top level), never another name this module defines itself.
+// plugin's `ControlPlugins` and the files plugin's `Files`; later items add theirs. Their files are base files. Those
+// files import this module in turn: what they use of it at their top level is Chord's (a re-export, evaluated first) or
+// `plugin()` (declarations only at its module's top level), never another name this module defines itself.
 
 import type { TableDefinition } from "@earendil-works/chord";
 import {
@@ -507,7 +507,6 @@ export {
 	inputDraft,
 	inputMentions,
 	Location,
-	MAIN_CONVERSATION,
 	ModelChoice,
 	PlacedMention,
 	SentMention,
@@ -515,6 +514,7 @@ export {
 	senderText,
 	THINKING_LEVELS,
 	ThinkingLevel,
+	ToolsAllowlist,
 } from "../../../plugins/harness/contract.ts";
 // The mentions plugin's shared names (target §6, §18): a mention type's declaration, where mentions are looked for and
 // shown, a mention as the composer holds it and as a send carries it, the session worker's `Mentions` (its `check`),
@@ -643,7 +643,7 @@ export {
 	type SummaryFieldRef,
 } from "../../../plugins/things/summary.ts";
 export { ThingPlace } from "../../../plugins/things/thing-place.ts";
-export { Pi, Plain, StarterThing, Workspace, type WorkspaceKind } from "../../../plugins/things/workspace.ts";
+export { Pi, Workspace, type WorkspaceKind } from "../../../plugins/things/workspace.ts";
 export {
 	LINK_PROTOCOL,
 	P4Principal,
@@ -864,12 +864,13 @@ export {
 // The built-in providers' pi-ai ids and names, in `BUILT_IN_MODEL_PROVIDERS`' order, and the one maker of their
 // `ProviderTypeId` (the login import maps a found key's provider to its kind).
 export { BUILT_IN_PROVIDERS, providerTypeOf } from "../../../plugins/providers/kinds.ts";
+
 export { FileVaultKind, VaultV1 } from "../../../plugins/secrets/contract.ts";
-// The sessions plugin's shared names (target §9, §20): the agent thing, the session workspace kind, its summary and
-// its readers' read mark, the session defaults, a conversation's run, where a session starts, the nullable choices,
-// who has a session open now (`SessionPresence`: how many and the first few; `SessionHere`: everyone, a page at a time;
-// with `PresentPerson`), and an agent conversation on the session's worker (`AgentConversation`, "Reaching the worker") with what its members
-// take and answer.
+// The sessions plugin's shared names (target §9, §20): the agent thing, the session workspace kind, its summary and its
+// readers' read mark, the session defaults, a conversation's run, where a session starts, the nullable choices, who has
+// a session open now (`SessionPresence`: how many and the first few; `SessionHere`: everyone, a page at a time; with
+// `PresentPerson`), and an agent conversation on the session's worker (`AgentConversation`, "Reaching the worker") with
+// what its members take and answer.
 export {
 	AgentConversation,
 	AgentKind,
@@ -893,6 +894,7 @@ export {
 	SessionWorkspace,
 	StartLocation,
 } from "../../../plugins/sessions/contract.ts";
+export { type SubagentToolsId, SubagentToolsKind } from "../../../plugins/subagents/contract.ts";
 export { type CodingToolsId, CodingToolsKind } from "../../../plugins/tools/contract.ts";
 // The transcript plugin's session view token.
 export { SessionView } from "../../../plugins/transcript/contract.ts";

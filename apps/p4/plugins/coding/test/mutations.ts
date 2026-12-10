@@ -1,18 +1,18 @@
 // The mutation check (testing.md rule 12; `test/mutate.ts`) for the coding app's rules: the project's fixed Defaults
-// from its make input and the nearest defaults, the machine rule at its make, the main area by focus (a thing with no
-// view its Settings face), the rail kept while the page loads, an archived focus shown in the app, an open dropped at
-// its entry's first departure, an app kept only at the address it drew, the drawer closed on widening, the registry's
-// slot rule and header order, the read mark written by the frame with the rise refusal taken as done, the frame's Quote
-// into its composer and neither a Quote nor a composer without Send, code mode's card with its result, a part
-// contributed twice kept once, the session's area (ERNDL-1314: the placement rule, a drag's last group, the agent's
-// open moving no history, a phone's Back to Chat, a session met archived dropping its stored area, a one-view pane's
-// bar), a picked machine kept when its row goes, the project's make form; and ERNDL-1503 step 4b's ("4b ..."): the
-// rail's model (levels, things, switches, links under Opens with, the menu table, + New and ⚙), the registries'
-// composition, the settings sheet's model (levels, claims, override sections, an unknown section), one-per-place state,
-// the route's section id, the starter pass, the rail's root at home, the sheet's route moves, the rail's holds and its
-// rows' cost; and ERNDL-1438's: a folder picked fills the project's field, This device left out of its input and
-// listed once. Run by hand (through `heavy.sh test`; the page rules with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`), not
-// by `npm test`:
+// from its make input and the nearest defaults (its one thing), the machine rule at its make, the main area by focus (a
+// thing with no view its Settings face), the rail kept while the page loads, an archived focus shown in the app, an
+// open dropped at its entry's first departure, an app kept only at the address it drew, the drawer closed on widening,
+// the registry's slot rule and header order, the read mark written by the frame with the rise refusal taken as done,
+// the frame's Quote into its composer and neither a Quote nor a composer without Send, code mode's card with its
+// result, a part contributed twice kept once, the session's area (ERNDL-1314: the placement rule, a drag's last group,
+// the agent's open moving no history, a phone's Back to Chat, a session met archived dropping its stored area, a
+// one-view pane's one tab, the transcript alone with no band), a picked machine kept when its row goes, the project's
+// make form; and ERNDL-1503 step 4b's ("4b ..."): the rail's model (levels, things, switches, links under Opens with,
+// the menu table, + New and ⚙), the registries' composition, the settings sheet's model (levels, claims, override
+// sections, an unknown section), one-per-place state, the route's section id, the starter pass, the rail's root at
+// home, the sheet's route moves, the rail's holds and its rows' cost; and ERNDL-1438's: a folder picked fills the
+// project's field, This device left out of its input and listed once. Run by hand (through `heavy.sh test`; the page
+// rules with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`), not by `npm test`:
 //   node --conditions=source --disable-warning=ExperimentalWarning plugins/coding/test/mutations.ts
 
 import { type Mutation, mutate } from "../../../test/mutate.ts";
@@ -42,6 +42,16 @@ const MUTATIONS: readonly Mutation[] = [
 		find: "input: { defaults }, fixed: true }",
 		replace: "input: { defaults }, fixed: false }",
 		tests: PROJECT,
+	},
+	{
+		rule: "a new project comes with its Session defaults alone",
+		file: `${C}/project.ts`,
+		find: "input: { defaults }, fixed: true }],",
+		replace:
+			"input: { defaults }, fixed: true }, " +
+			'{ kind: (await import("@earendil-works/p4/v1")).InstructionsKind, name: "Rules", input: {}, fixed: false }],',
+		tests: PROJECT,
+		fails: "a new project comes with its Session defaults alone",
 	},
 	{
 		rule: "the project's Defaults start in its folder",
@@ -108,6 +118,14 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "a place whose ancestor is archived while shown goes up past every place gone with it",
 	},
 	{
+		rule: "a start sent before the place's Defaults have loaded waits for them, never refused",
+		file: `${C}/start-composer.tsx`,
+		find: 'held.kind === "loading" || !known || models === undefined',
+		replace: 'held.kind === "loading"',
+		tests: [`${C}/test/start-composer.test.ts`],
+		fails: "a message sent before the place's Defaults have loaded waits for them",
+	},
+	{
 		rule: "an open is dropped at the first departure from the entry it was asked from",
 		file: "plugins/things/view-host.ts",
 		find: `window.navigation.addEventListener("currententrychange", left, { signal: stop.signal });`,
@@ -147,8 +165,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "no composer of any kind for a reader who may not write",
 		file: `${C}/session-frame.tsx`,
-		find: "{writes ? <SessionComposer",
-		replace: "{true ? <SessionComposer",
+		find: "{writes && shown !== undefined ? (",
+		replace: "{true && shown !== undefined ? (",
 		tests: FRAME,
 	},
 	{
@@ -161,7 +179,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the frame writes the read mark from what the transcript showed",
 		file: `${C}/session-frame.tsx`,
-		find: "onShown={onShown}",
+		find: "onShown={subagent ? undefined : onShown}",
 		replace: "onShown={undefined}",
 		tests: FRAME,
 	},
@@ -329,12 +347,20 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "the shown chip is in view",
 	},
 	{
-		rule: "ERNDL-1314: a pane of one view has its bar, no tab strip",
+		rule: "ERNDL-1314: a pane of one view shows its one tab",
 		file: "plugins/layout/pane-splits.tsx",
-		find: "{group.tabs.length > 1 ? (",
-		replace: "{group.tabs.length > 0 ? (",
+		find: '\tif (group.tabs.length > 1) return true;\n\treturn active !== undefined && (tree.kind !== "group" || active.closable);',
+		replace: "\treturn group.tabs.length > 1;",
 		tests: AREA,
-		fails: "its bar",
+		fails: "its one tab",
+	},
+	{
+		rule: "ERNDL-1314: the transcript alone has no band of tabs",
+		file: "plugins/layout/pane-splits.tsx",
+		find: '(tree.kind !== "group" || active.closable)',
+		replace: "true",
+		tests: AREA,
+		fails: "no band for the transcript alone",
 	},
 	{
 		rule: "4b sessions aren't level places",
@@ -508,7 +534,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b Rename by the row's own tick",
 		file: `${C}/rail-model.ts`,
-		find: "if (own.may.rename)",
+		find: "if (own.may.rename && row.workspaceKind !== Pi.name)",
 		replace: "if (true)",
 		tests: MODEL,
 	},
@@ -653,6 +679,21 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "const view = face === undefined;",
 		tests: [`${C}/test/open-area.test.ts`],
 		fails: "~thing/",
+	},
+	{
+		rule: "a session's area: each conversation's is stored under its own key (ERNDL-1631)",
+		file: `${C}/area-grid.ts`,
+		find: "return conversation === null ? ",
+		replace: "return true ? ",
+		tests: AREA_GRID,
+		fails: "pi.coding.session",
+	},
+	{
+		rule: "the coding app's piece names a subagent's conversation (ERNDL-1631)",
+		file: `${C}/app-route.ts`,
+		find: 'if (inner.length === 0) return { value: { kind: "conversation", conversation }, inner: [] };',
+		replace: "if (inner.length === 0) return undefined;",
+		tests: [`${C}/test/app-route.test.ts`],
 	},
 ];
 

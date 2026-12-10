@@ -14,6 +14,7 @@ import {
 	obj,
 	PartyMention,
 	type SendPart,
+	type SentMention,
 	type Static,
 	str,
 	union,
@@ -22,7 +23,6 @@ import { DescriptionIcon, MentionChip, useMessages } from "@earendil-works/p4/v1
 import { createContext, type ReactNode, use } from "react";
 import styles from "./composer.module.css";
 import type { Quote } from "./contract.web.ts";
-import mentionStyles from "./mention-chip.module.css";
 import { MentionChipView, WithTooltip } from "./mention-chip.tsx";
 import type { Marks } from "./mention-marks.ts";
 import { messages } from "./messages.ts";
@@ -99,6 +99,23 @@ export function partsValue(parts: readonly SendPart[]): Message {
 			? part
 			: { kind: "mention", id: crypto.randomUUID(), label: part.label, type: part.type, subject: part.subject },
 	);
+}
+
+/**
+ * What a sent message said as a composer value again (a queued message taken back to edit): its words, and each mention
+ * whose stored place still holds its words (`@<label>`) as a new chip there; any other stays words.
+ */
+export function saidValue(text: string, mentions: readonly SentMention[]): Message {
+	const value: (string | MessageChip)[] = [];
+	let from = 0;
+	for (const { type, subject, label, at, end } of mentions) {
+		if (at < from || text.slice(at, end) !== `@${label}`) continue;
+		if (at > from) value.push(text.slice(from, at));
+		value.push({ kind: "mention", id: crypto.randomUUID(), label, type, subject });
+		from = end;
+	}
+	if (from < text.length) value.push(text.slice(from));
+	return value;
 }
 
 /** Whether `chip` is a person's or an agent's mention: quick to type again. */
@@ -242,8 +259,8 @@ function tooltipText(text: string): string {
 }
 
 /**
- * Where the composer's chips are, which of its mentions the agent can't read and which the last check covered (by
- * chip id): its mention chips read it to draw themselves.
+ * Where the composer's chips are and which of its mentions the agent can't read (by chip id): its mention chips read it
+ * to draw themselves.
  */
 export type ChipPlace = { readonly where: MentionWhere; readonly marks: Marks };
 
@@ -259,19 +276,14 @@ function ChipView(props: { readonly chip: MessageChip }) {
 			return place === undefined ? (
 				`@${chip.label}`
 			) : (
-				<span
-					className={mentionStyles.inField}
-					data-mention-checked={place.marks.checked.has(chip.id) ? "" : undefined}
-				>
-					<MentionChipView
-						label={chip.label}
-						outcome={place.marks.unavailable.has(chip.id) ? "unavailable" : undefined}
-						place="composer"
-						subject={chip.subject}
-						type={chip.type}
-						where={place.where}
-					/>
-				</span>
+				<MentionChipView
+					label={chip.label}
+					outcome={place.marks.unavailable.has(chip.id) ? "unavailable" : undefined}
+					place="composer"
+					subject={chip.subject}
+					type={chip.type}
+					where={place.where}
+				/>
 			);
 		case "paste":
 			return (

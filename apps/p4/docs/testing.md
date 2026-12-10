@@ -18,7 +18,7 @@ server's start itself.
 | --- | --- |
 | `npm run check` | Biome and TypeScript, `bench/**` included (the root check skips `apps/`) |
 | `node --conditions=source --disable-warning=ExperimentalWarning --test --test-timeout=120000 <file>` | one test file |
-| `npm test` | the whole suite (with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`, its browser tests too): before pushing a change to the base, `/v1*`, the things layer, the harness, Chord or Durable (to confirm) |
+| `npm test` | the whole suite (with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`, its browser tests too): in the background after a change to the base, `/v1*`, the things layer, the harness, Chord or Durable; not a condition for the push ([process.md](process.md) "Check") |
 | `P4_BROWSER_TESTS=1 CHROMIUM_BIN=<chromium> node … --test <file>` | a browser test (skipped without them); `CHROMIUM_BIN` is Chromium or a wrapper that exits only once its Chromium did (`test/browser.test.ts` checks it) |
 | `P4_LOCAL_PI_ENV=1 node … --test plugins/environments/test/*.test.ts` | a suite with This device wholly through pi-env's daemon |
 | `node --conditions=source --disable-warning=ExperimentalWarning plugins/<p>/test/mutations.ts --rule=<rule>` | the mutation check |
@@ -82,8 +82,8 @@ removals).
 | `person`, `workspace`, `thingIn`, `tick`, `holding`, `granted`, `holders`, `count`, `reload`, `giving` | `plugins/things/test/kind-server.ts` | a kind's setup, each with its doc comment |
 | `runTool`, `toolNames`, `refused(promise, code?, key?)` | `kind-server.ts` | a part's tools; a refusal's code and message key |
 | `recorded`, `first`, `pages`, `assertPlans` | `plugins/things/test/plans.ts` | query plans |
-| `testModelProvider`, `TEST_MODEL_PROVIDER` | `/v1/testing` | a faux model provider ([recipes.md](recipes.md)) |
-| `testHarness(server, { plugins }, ctx)`: `held`, `respond`, `harness`, `ask`, `results`, `sections`, `reload`, `restart`, `close` | `/v1/testing` | a part with an agent on a faux model (below, "The part with an agent"; `test/test-harness.test.ts`) |
+| `testModelProvider`, `TEST_MODEL_PROVIDER`, `callAnswer` | `/v1/testing` | a faux model provider, its script's answers texts or tool calls ([recipes.md](recipes.md)) |
+| `testHarness(server, { plugins, settings? }, ctx)`: `held`, `respond`, `harness`, `ask`, `results`, `sections`, `reload`, `restart`, `close` | `/v1/testing` | a part with an agent on a faux model (below, "The part with an agent"; `test/test-harness.test.ts`) |
 | `storeWrites`, `onEveryPage`, frame recorder | `plugins/things/test/page-world.ts` | real data for page tests; the role-by-look matrix; what the page sends |
 | `paging(who, fn, { viewport, chrome, plugins })`, `recordHistory`, `historyMoves`, `at(page, path)` | `plugins/things/test/test-app-page.ts` | a page on the test app's tree (`chrome: true`: the real chrome); history calls; wait for an address |
 
@@ -125,8 +125,8 @@ plugin makes its ids where they come in (the page's address, a command's text), 
 9. **Serial and loaded.** The suite passes with `--test-concurrency=1` and with four `npm test` at once.
 10. **No leaks.** A failed case still closes its sockets, browsers and processes (`afterEach`, `finally`).
 11. **A reviewer's reproduction becomes a test.**
-12. **The mutation check** over the rules you added or changed in the base, the things layer or the harness (to
-    confirm; for a plugin, where a rule is subtle), run beside your other work, never holding up a commit:
+12. **The mutation check** over the rules you added or changed in the base, the things layer or the harness (for a
+    plugin, where a rule is subtle), run beside your other work, never holding up a commit:
     - Add a `Mutation` (`{ rule, file, find, replace, tests, fails, types? }`) to your plugin's `test/mutations.ts`
       (model: `plugins/things/test/mutations.ts`) on the shared runner `test/mutate.ts`. Each `--rule=<rule>` runs in
       its own copy of p4, so several run side by side.
@@ -191,8 +191,14 @@ afterEach(() => n.close());
   wait in the next worker (`durable.submission(id, ctx)`). After an edit, `t.apply`, then `h.reload` ships the new
   worker facet. `close` is for good: a restart after it is refused, and it waits for a restart under way. A failed or
   cancelled `testHarness` leaves no worker and no directory. Teardown closes the harness, then the server in a `finally`
-  (`docs/recipes/rc-tally/test/harness.test.ts`, `test/test-harness.test.ts`). The settings are a fixture with no
-  location: a part needing an environment (`env`) isn't covered.
+  (`docs/recipes/rc-tally/test/harness.test.ts`, `test/test-harness.test.ts`). The settings are a fixture: no location
+  unless `testHarness`'s `location` gives one (`{ machine, folder }`, This device's id and `t.home`), the session's
+  start location and its conversations'; a part needing an environment (`env`) then gets one there with the
+  environments plugin's folder among `plugins` (`test/test-harness.test.ts`, "a location"). With `{ settings: "agent
+  thing" }` the worker follows the session's agent thing instead, as the sessions plugin delivers it (its model set to
+  the faux model at the setup): A's main conversation and each conversation's own choices (model, tools, a subagent's
+  name and archive), for a part that writes A and reads its own writes back on the worker
+  (`plugins/subagents/test/worker.test.ts`).
 - **A kind's agent tools (acting):** through `testHarness` and a script, as the model calls them: the tool's answer as
   the script returns it, a refusal as its error's line (`plugins/notes/test/worker.test.ts`,
   `plugins/sessions/test/tools.test.ts`). Run calls a script makes at once (`Promise.all`) when a tool changes part of a

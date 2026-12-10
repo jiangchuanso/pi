@@ -20,7 +20,6 @@ const PASS = [`${S}/test/start-pass.test.ts`];
 const SESSION = [`${S}/test/session.test.ts`];
 const THING = [`${S}/test/agent-thing.test.ts`];
 const HOLDING = [`${S}/test/holding.test.ts`];
-const MAKE_FORMS = [`${S}/test/session-make.test.ts`];
 const ACCESS = [`${S}/test/session-access.test.ts`];
 const RECENT = [`${S}/test/recent.test.ts`];
 const NAMING = [`${S}/test/naming.test.ts`];
@@ -266,7 +265,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the reporter reports again when the session's settings change (a move)",
 		file: `${S}/reporter.ts`,
-		find: "moved.start(async () => reporter.changed());",
+		find: "followed.start(async () => reporter.sync());",
 		replace: "",
 		tests: [`${S}/test/worker.test.ts`],
 	},
@@ -301,8 +300,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a change of the defaults alone keeps the choices' map",
 		file: `${S}/settings.ts`,
-		find: "if (rows !== chosen) conversations = new Map(",
-		replace: "conversations = new Map(",
+		find: "if (rows !== chosen || fold !== archived) conversations = choicesOf(rows, fold);",
+		replace: "conversations = choicesOf(rows, fold);",
 		tests: [`${S}/test/worker.test.ts`],
 	},
 	{
@@ -556,29 +555,6 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: ["plugins/coding/test/coding-app.test.ts"],
 	},
 	{
-		rule: "the session's make form sends the privacy it shows, never leaves it to the server's nearest defaults",
-		file: `${S}/session-make.tsx`,
-		find: "input: { model: shownModel, shared: !shownPrivate, nameFromFirstMessage: true }",
-		replace:
-			"input: { model: shownModel, ...(priv === undefined ? {} : { shared: !priv }), nameFromFirstMessage: true }",
-		tests: MAKE_FORMS,
-	},
-	{
-		rule: "the session's make form sends the model it shows, never leaves it to the server's nearest defaults",
-		file: `${S}/session-make.tsx`,
-		find: "input: { model: shownModel, shared: !shownPrivate, nameFromFirstMessage: true }",
-		replace:
-			"input: { ...(model === undefined ? {} : { model }), shared: !shownPrivate, nameFromFirstMessage: true }",
-		tests: MAKE_FORMS,
-	},
-	{
-		rule: "the session's make form holds Make until the nearest readable defaults are known",
-		file: `${S}/session-make.tsx`,
-		find: "(): MakeState<SessionInput> =>\n\t\t\tknown\n",
-		replace: "(): MakeState<SessionInput> =>\n\t\t\ttrue\n",
-		tests: MAKE_FORMS,
-	},
-	{
 		rule: "DefaultsMake starts from the thing it overrides",
 		file: `${S}/defaults-form.tsx`,
 		find: "return overrides === undefined ? <FromNearest {...props} /> : <FromThing {...props} thing={overrides} />;",
@@ -680,10 +656,10 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the agent kind serves a holder of version 1 through accepts",
 		file: `${S}/agent-thing.ts`,
-		find: "accepts: { 1: {}, 2: {} },",
+		find: "accepts: { 1: {}, 2: {}, 3: {} },",
 		replace: "",
 		tests: THING,
-		fails: "does not match the served v3",
+		fails: "does not match the served v4",
 	},
 	{
 		rule: "the session defaults' stored definition is not edited in place",
@@ -776,26 +752,10 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1593: a name from a first message never ends in half a surrogate pair",
 		file: `${S}/naming.ts`,
-		find: "? NAME_MAX - 1 : NAME_MAX;",
-		replace: "? NAME_MAX : NAME_MAX;",
+		find: "? FIRST_MESSAGE_NAME_MAX - 1\n\t\t: FIRST_MESSAGE_NAME_MAX;",
+		replace: "? FIRST_MESSAGE_NAME_MAX\n\t\t: FIRST_MESSAGE_NAME_MAX;",
 		tests: NAMING,
 		fails: "no half a pair left at the cut",
-	},
-	{
-		rule: "ERNDL-1593: the session's make form asks its first message to name the session",
-		file: `${S}/session-make.tsx`,
-		find: "input: { model: shownModel, shared: !shownPrivate, nameFromFirstMessage: true }",
-		replace: "input: { model: shownModel, shared: !shownPrivate, nameFromFirstMessage: false as true }",
-		tests: MAKE_FORMS,
-		fails: "the add sheet's session keeps the kind's title as its stand-in",
-	},
-	{
-		rule: "ERNDL-1593: the make step asks no name for a kind whose make names it later",
-		file: `${S}/web.tsx`,
-		find: "namedLater: true,",
-		replace: "",
-		tests: MAKE_FORMS,
-		fails: "no name asked: the first message names the session",
 	},
 	{
 		rule: "ERNDL-1593: the start screen's make names the session from its first message",
@@ -807,11 +767,84 @@ const MUTATIONS: readonly Mutation[] = [
 	},
 	{
 		rule: "ERNDL-1417: the main agent's move moves the session's default too",
-		file: `${S}/session-tools.ts`,
-		find: "if (session) await configure.moveLocation({ location: to.location }, ctx);",
+		file: `${S}/move-work.ts`,
+		find: "if (conversation === configure.main.value) await configure.moveLocation({ location }, context);",
 		replace: "",
 		tests: [`${S}/test/session-tools.test.ts`],
 		fails: "the default and the main conversation",
+	},
+	{
+		rule: "subagents: a subagent's tools are the main agent's to set (people refused)",
+		file: `${S}/agent-thing.ts`,
+		find: 'if (caller.kind !== "agent")\n\t\t\t\t\t\tthrow forbidden(`sessions: only the main agent chooses',
+		replace: "if (false)\n\t\t\t\t\t\tthrow forbidden(`sessions: only the main agent chooses",
+		tests: [`${S}/test/agent-thing.test.ts`],
+		fails: "Missing expected rejection",
+	},
+	{
+		rule: "subagents: the main conversation is never archived",
+		file: `${S}/store.ts`,
+		find: "if (conversation === row.main)",
+		replace: "if (false)",
+		tests: [`${S}/test/store.test.ts`],
+		fails: "Missing expected rejection",
+	},
+	{
+		rule: "subagents: a report keeps a subagent archived",
+		file: `${S}/store.ts`,
+		find: "else tx.update(conversations, { agentThing, conversation }, observed);",
+		replace: "else tx.put(conversations, { agentThing, conversation, ...observed, archived: 0 });",
+		tests: [`${S}/test/store.test.ts`],
+		fails: "a whole report keeps it archived",
+	},
+	{
+		rule: "who is main: a move of the main conversation the agent thing names moves the session's default",
+		file: `${S}/move-work.ts`,
+		find: "if (conversation === configure.main.value)",
+		replace: 'if (conversation === "1")',
+		tests: [`${S}/test/move-work.test.ts`],
+		fails: "the session's default moves with the main conversation",
+	},
+	{
+		rule: "who is main: setMain moves A's main conversation",
+		file: `${S}/store.ts`,
+		find: "tx.update(agents, { agentThing }, { main: conversation })",
+		replace: "undefined",
+		tests: [`${S}/test/store.test.ts`],
+		fails: "the main conversation setMain names",
+	},
+	{
+		rule: "who is main: the reporter follows the main pointer",
+		file: `${S}/reporter.ts`,
+		find: 'this.#follow(harness, main, "main");',
+		replace: 'this.#follow(harness, "1" as ConversationKey, "main");',
+		tests: [`${S}/test/worker.test.ts`],
+		// The report never names the moved main: the case's wait times out.
+		fails: "eventually: nothing passed yet",
+	},
+	{
+		rule: "who is main: the session is named from the main conversation's first input",
+		file: `${S}/naming.ts`,
+		find: "(now) => now?.known !== true || now.main !== main, turn.context",
+		replace: "() => false, turn.context",
+		tests: [`${S}/test/naming.test.ts`],
+		fails: "the session named the main one's",
+	},
+	{
+		rule: "who is main: the session's own fields are the top-level conversations'",
+		file: `${S}/session-tools.ts`,
+		find: "!(await topLevel(api, context))",
+		replace: "false",
+		tests: [`${S}/test/session-tools.test.ts`],
+		fails: "a subagent is refused the session's name",
+	},
+	{
+		rule: "who is main: the session's model and location are the main conversation's (A's main)",
+		file: `${S}/session-tools.ts`,
+		find: "const session = conversation === main;",
+		replace: 'const session = conversation === "1";',
+		tests: [`${S}/test/session-tools.test.ts`],
+		fails: "the session's choice from the moved main",
 	},
 	{
 		rule: "ERNDL-1612: a subagent's edit changes only its own model and location",

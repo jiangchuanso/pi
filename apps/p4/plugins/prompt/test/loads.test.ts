@@ -1,9 +1,10 @@
 // The worker's AGENTS.md loads per location (`loads.ts`), over This device's real environments in a temporary
 // folder (a home of its own there), with a stand-in for the open harness (where each conversation works, and the
 // environment at a location): a second request reads no file; an edit is read at the first request after the watcher
-// reported it; a move warms the new folder (read before any request) and stops the old one's watcher; a subagent's own
-// folder adds a load and its leaving removes it; where the environment can't watch, every request reads; closing stops
-// every watcher and keeps no load; a request with no environment (Work withdrawn) gets only the server's file, the
+// reported it; a CLAUDE.md created in a folder above after the first read is read at the next request; a move warms
+// the new folder (read before any request) and stops the old one's watcher; a subagent's own folder adds a load and its leaving removes it; where the environment can't watch, every request reads; closing stops
+// every watcher and keeps no load; the server's global file is watched once for every load, an edit of it read by each
+// at its next request; a request with no environment (Work withdrawn) gets only the server's file, the
 // folder's watcher stopping, and its next request with one watches and reads again.
 
 import assert from "node:assert/strict";
@@ -18,10 +19,9 @@ import {
 	conversationId,
 	conversationKey,
 	type Location,
-	MAIN_CONVERSATION,
 	MachineV1,
 } from "@earendil-works/p4/v1";
-import { ids } from "@earendil-works/p4/v1/testing";
+import { ids, ROOT_CONVERSATION } from "@earendil-works/p4/v1/testing";
 import { type ExecutionEnv, NodeExecutionEnv, type OpenHarness } from "@earendil-works/p4/v1/worker";
 import { eventually } from "../../../test/until.ts";
 import type { AgentsFilesSwitches } from "../contract.ts";
@@ -29,7 +29,7 @@ import { AgentsLoads } from "../loads.ts";
 
 const ON: AgentsFilesSwitches = { serverGlobal: true, machineGlobal: true, workingFolder: true };
 const MACHINE = ids.thing("this-device", MachineV1);
-const MAIN = conversationId(MAIN_CONVERSATION);
+const MAIN = conversationId(ROOT_CONVERSATION);
 const SUB = conversationKey(conversationId("7" as ConversationKey));
 
 /** The test's folder: the home and the working folders are in it. */
@@ -120,7 +120,7 @@ const readsOf = (location: Location) => reads.get(location.folder) ?? 0;
 describe("the AGENTS.md loads", () => {
 	it("read nothing on a second request with nothing changed", async () => {
 		const work = await workIn("work", "Use npm.");
-		locations = { [MAIN_CONVERSATION]: work };
+		locations = { [ROOT_CONVERSATION]: work };
 		loads.sync(locations);
 		assert.match((await request()) ?? "", /Use npm\./);
 		const before = readsOf(work);
@@ -130,21 +130,30 @@ describe("the AGENTS.md loads", () => {
 
 	it("read an edit at the first request after the watcher reported it", async () => {
 		const work = await workIn("work", "Use npm.");
-		locations = { [MAIN_CONVERSATION]: work };
+		locations = { [ROOT_CONVERSATION]: work };
 		loads.sync(locations);
 		await request();
 		await writeFile(join(work.folder, "AGENTS.md"), "Use pnpm.");
 		await eventually(request, (text) => text?.includes("Use pnpm.") === true);
 	});
 
+	it("read a CLAUDE.md created after the first read at the next request", async () => {
+		const work = await workIn("work/webshop", "Use npm.");
+		locations = { [ROOT_CONVERSATION]: work };
+		loads.sync(locations);
+		await request();
+		await writeFile(join(folder, "work", "CLAUDE.md"), "Run the tests.");
+		await eventually(request, (text) => text.includes("Run the tests."));
+	});
+
 	it("warm the folder a move goes to and stop watching the one it leaves", async () => {
 		const old = await workIn("old", "Old rules.");
 		const moved = await workIn("moved", "New rules.");
-		locations = { [MAIN_CONVERSATION]: old };
+		locations = { [ROOT_CONVERSATION]: old };
 		loads.sync(locations);
 		await request();
 		assert.equal(watching.get(old.folder), 1);
-		locations = { [MAIN_CONVERSATION]: moved };
+		locations = { [ROOT_CONVERSATION]: moved };
 		loads.sync(locations);
 		// Read before any request asks: warmed.
 		await eventually(
@@ -161,14 +170,15 @@ describe("the AGENTS.md loads", () => {
 	it("open a load for a subagent's own folder and close it when it leaves", async () => {
 		const work = await workIn("work", "Main rules.");
 		const own = await workIn("sub", "Sub rules.");
-		locations = { [MAIN_CONVERSATION]: work, [SUB]: own };
+		locations = { [ROOT_CONVERSATION]: work, [SUB]: own };
 		loads.sync(locations);
 		await eventually(
 			() => watching.get(own.folder),
 			(count) => count === 1,
 		);
 		assert.match((await request(conversationId(SUB))) ?? "", /Sub rules\./);
-		locations = { [MAIN_CONVERSATION]: work };
+		assert.equal(watching.get("server"), 1, "the server's global file watched once for both loads");
+		locations = { [ROOT_CONVERSATION]: work };
 		loads.sync(locations);
 		await eventually(
 			() => watching.get(own.folder),
@@ -176,10 +186,28 @@ describe("the AGENTS.md loads", () => {
 		);
 	});
 
+	it("watch the server's global file once for every load, each reading its edit at its next request", async () => {
+		const work = await workIn("work", "Main rules.");
+		const own = await workIn("sub", "Sub rules.");
+		locations = { [ROOT_CONVERSATION]: work, [SUB]: own };
+		loads.sync(locations);
+		await request();
+		await request(conversationId(SUB));
+		assert.equal(watching.get("server"), 1, "one watcher of the server's file");
+		// Read by each load at its next request (here the locations' own watchers see the folder too: one machine).
+		await mkdir(join(folder, "home", ".pi", "p4"), { recursive: true });
+		await writeFile(join(folder, "home", ".pi", "p4", "AGENTS.md"), "Global rules.");
+		await eventually(request, (text) => text.includes("Global rules."));
+		await eventually(
+			() => request(conversationId(SUB)),
+			(text) => text.includes("Global rules."),
+		);
+	});
+
 	it("read at every request where the environment can't watch", async () => {
 		cannotWatch = true;
 		const work = await workIn("work", "Use npm.");
-		locations = { [MAIN_CONVERSATION]: work };
+		locations = { [ROOT_CONVERSATION]: work };
 		loads.sync(locations);
 		await request();
 		const before = readsOf(work);
@@ -189,7 +217,7 @@ describe("the AGENTS.md loads", () => {
 
 	it("stop every watcher and keep no load once closed", async () => {
 		const work = await workIn("work", "Use npm.");
-		locations = { [MAIN_CONVERSATION]: work };
+		locations = { [ROOT_CONVERSATION]: work };
 		loads.sync(locations);
 		await request();
 		await loads.close();
@@ -209,7 +237,7 @@ describe("the AGENTS.md loads", () => {
 
 	it("give a request without an environment only the server's file, letting the folder go; bind again when it has one", async () => {
 		const work = await workIn("work", "Use npm.");
-		locations = { [MAIN_CONVERSATION]: work };
+		locations = { [ROOT_CONVERSATION]: work };
 		loads.sync(locations);
 		await loads.ready(context);
 		assert.match(await request(), /Use npm\./);

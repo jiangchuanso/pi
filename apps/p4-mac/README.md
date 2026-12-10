@@ -19,7 +19,8 @@ open build/dd/Build/Products/Debug/Pi.app
 
 Or `open Pi.xcodeproj` and run. The app shows the default Pi (`~/.pi/p4/default`); another one with `-PiDataDirectory
 <path>` (the data directory `p4 --dir` names) as a launch argument or `defaults write com.earendil.pi.dev
-PiDataDirectory <path>`. It never starts or stops a Pi: while none answers, it waits.
+PiDataDirectory <path>`. A Debug build carries no runtime and starts no Pi: while none answers, it waits, and its
+window says to start one with `p4`. The packaged app starts its own ("Starting the Pi", below).
 
 ## Test
 
@@ -92,9 +93,11 @@ scripts/dmg.sh build/Pi.app  # build/dist/Pi.dmg from the signed app, at most 10
 
 It needs the checkout installed (at the root: `npm ci --ignore-scripts`, then `npm run hydrate:model-data`), Xcode,
 perl, the npm registry and nodejs.org (Node's archive, kept in `build/cache/`), and in `packages/env/bin/` the daemons
-of the pi-env release `scripts/pi-env-daemons.txt` pins (the version p4 depends on, every file by sha256), which
-`release:p4:local` requires and ships: `npm pack @earendil-works/pi-env@<version>`, then the tarball's `package/bin/`
-into `packages/env/bin/`, each file mode 0755. `payload.sh` and `sign-app.sh` refuse any other daemon.
+of the pi-env release `scripts/pi-env-daemons.txt` pins (every file by sha256), which `release:p4:local` requires and
+ships: `npm pack @earendil-works/pi-env@<version>`, then the tarball's `package/bin/` into `packages/env/bin/`, each
+file mode 0755. `payload.sh` and `sign-app.sh` refuse any other daemon. The pinned release need not be the checkout's
+pi-env version: every release bumps that before its daemons are on npm, and the daemons speak a versioned protocol. The
+pins move by hand, when the app should get newer daemons (the list's header says how).
 
 Signed ad hoc by default. A release signature (ERNDL-1326) comes from two settings with Xcode's names, the Team ID and
 the kind of certificate, which CI's signing environment sets (ERNDL-1089) and a developer puts into `apps/p4-mac/.env`
@@ -114,7 +117,7 @@ release; Xcode's own builds stay ad hoc without the hardened runtime (ERNDL-1326
 (`scripts/node.entitlements`) are V8's JIT. Notarizing and stapling are CI's (ERNDL-1089).
 
 The app carries its own Node and this commit's p4 (ERNDL-1375) in `Contents/Resources/runtime/`. `package-app.sh` runs
-four scripts, one per step of CI's jobs (ERNDL-1089):
+four scripts, one per step of CI's jobs (ERNDL-1089), then `scripts/start-test.sh` ("Starting the Pi", below):
 
 - `scripts/payload.sh` builds the payload: Node v26.13.1, the official build checked against its pinned sha256
   (`scripts/node.env`); the `node_modules` of `npm run release:p4:local`'s isolated install, built by that Node (p4, its
@@ -138,18 +141,58 @@ Apple's placement rules (code in `Contents/MacOS` or `Contents/Helpers`), each s
 (owner, ERNDL-1326 decision 5): CI's first notarization is the test, moving them to `Contents/Helpers/` the fallback.
 A Debug build carries no payload and shows the checkout's p4, as before.
 
+## Starting the Pi
+
+The packaged app starts the Pi it shows when none runs (ERNDL-1198, part A), as an explicit table of its own
+(`LocalPiState.swift`, run by `LocalPi.swift`) beside the window's, which it leaves as it is: that table is shared with
+the Windows app, and a start is the Pi's, which all its windows share.
+
+- **Where the app runs** is the app's own step at launch, before the start (`AppMove.swift`, `AppLocation.swift`). From
+  a read-only volume (its mounted disk image, or a path macOS translocated it to) it first offers to move itself to
+  Applications (`/Applications`, else `~/Applications`) and relaunch from there (owner, 2026-12-05): from the DMG the
+  runtime is copied across volumes, file by file with every hash checked, where from Applications it is one APFS clone
+  (the figures: `AppLocation.swift`). The move copies the app with `ditto`, takes the quarantine off every file (else
+  macOS translocates it again), renames it into place (an older app there goes to the Trash, unless it runs, asked
+  again once the copy is ready), starts it once this one quit and ejects the disk image. Not Now, or a move that
+  failed, goes on with the start from where the app is.
+- **When.** At launch, and when the person asks (the cover's Start Pi or Try Again); never by itself later (owner,
+  2026-12-09: over the socket a stop looks like a crash, and a stop must stay a stop). One at a time.
+- **How.** A running Pi is used as it is. Otherwise the app copies its own payload (`copyRuntime` into
+  `~/Library/Application Support/Pi/Runtime/<key>/`, reused while the build is the same; `Current`, backups and
+  pruning are the updater's, ERNDL-1385), runs the copy's Node once (macOS checks a new executable at its first run),
+  and runs the copy's `p4 start`: without `--dir` for the default Pi, as a person's `p4` starts it, with it for a
+  `PiDataDirectory`. It runs in the login shell's environment (`LoginEnvironment.swift`: the agent's tools find what
+  the person's Terminal finds), read while the runtime is copied, from the home folder; its output, which carries an
+  owner link, is never read. `p4 start` waits for a Pi that is starting and leaves a supervisor that runs in charge.
+  The supervisor has a session of its own, so the Pi outlives the app's quit. Every program it runs is bounded, in a
+  process group of its own that a deadline ends whole (`ChildProcess.swift`).
+- **What the window shows.** While it waits for the Pi, its cover says the step (moving, setting up, starting); a failed
+  start says why (the app's own reasons in its words, details in its log; p4's last line as p4 said it), with Try
+  Again, and Show Log for the log p4's line names (the app hardcodes no path of the Pi's files); a Pi that does not
+  answer gets Start Pi. A start that ended ends the windows' wait for the Pi at once (that wait's second counts no
+  more).
+
+`scripts/start-test.sh <Pi.app>` checks it end to end on the packaged app (`package-app.sh` runs it; it takes the
+screen, as the UI tests do): launched through Launch Services, as a person launches it, on a new data directory, the
+app copies its runtime, starts p4 from it and shows the page; the Pi outlives its quit; the next launch uses it (its log
+says it attached). It prints how long each step took. On every way out its `clean` quits what it launched, stops the Pi
+and removes the runtime's copy it made once the Pi stopped (`StartTestScriptTests`). A window off screen (another app
+in full screen) shows no page: WebKit draws nothing there, so the run waits until it comes on screen.
+
 ## CI
 
-`.github/workflows/p4-mac.yml` (ERNDL-1089) runs these scripts in jobs of their own. Pull requests and pushes to main
-that touch the app, p4 or the packages get PiKit's tests, the unsigned build (`payload.sh` with the pinned pi-env
-release's daemons, `build-app.sh`) and that app signed ad hoc, smoke-tested and packed (`dmg.sh`), without any key.
-Every night, and when started by hand on main, the newest commit on main whose CI passed (or the one the dispatch's
-`sha` names, if its CI passed) is built the same way, then its release job, the only one with keys (the certificate and
-the notary key), signs it (`sign-app.sh`), notarizes and staples it (`notarize.sh`), and packs it into a DMG that is
-signed (`dmg.sh`), notarized and stapled in turn. It runs nothing of the app. A last job without keys checks both as
-Gatekeeper sees them (`verify-release.sh`) and runs the smoke test with the expected team. The app moves between the
-jobs as `scripts/app-zip.sh`'s zip, checked by its sha256 and entry by entry before it is unpacked; the signing keychain
-is `scripts/keychain.sh`'s. The signed run's `Pi.dmg` and `Pi.zip` (the stapled app) are the run's artifacts.
+`.github/workflows/p4-mac.yml` (ERNDL-1089) runs these scripts in jobs of their own. Its automatic runs (pull requests,
+pushes, the nightly) are paused until the Mac app's CI is fully working and robust; a dispatch still runs it. Pull
+requests and pushes to main that touch the app, p4 or the packages get PiKit's tests, the unsigned build (`payload.sh`
+with the pinned pi-env release's daemons, `build-app.sh`) and that app signed ad hoc, smoke-tested and packed
+(`dmg.sh`), without any key. Every night, and when started by hand on main, the newest commit on main whose CI passed
+(or the one the dispatch's `sha` names, if its CI passed) is built the same way, then its release job, the only one with
+keys (the certificate and the notary key), signs it (`sign-app.sh`), notarizes and staples it (`notarize.sh`), and packs
+it into a DMG that is signed (`dmg.sh`), notarized and stapled in turn. It runs nothing of the app. A last job without
+keys checks both as Gatekeeper sees them (`verify-release.sh`) and runs the smoke test with the expected team. The app
+moves between the jobs as `scripts/app-zip.sh`'s zip, checked by its sha256 and entry by entry before it is unpacked;
+the signing keychain is `scripts/keychain.sh`'s. The signed run's `Pi.dmg` and `Pi.zip` (the stapled app) are the run's
+artifacts.
 
 ## Known limits
 
@@ -186,8 +229,10 @@ is `scripts/keychain.sh`'s. The signed run's `Pi.dmg` and `Pi.zip` (the stapled 
   `apps/p4/plugins/host-bridge/spec/fixture/`; origins compared as a browser serializes them in `Origin.swift`), window
   dragging (`TitlebarDrag.swift`, on `EventMonitor.swift`; the pointer as the page hears of it in `PagePointer.swift`),
   the full-screen bar's two modes and the Debug menu (`FullScreenBar.swift`, `FullScreenClickForwarder.swift`), links
-  (`PageNavigation.swift`), dialogs (`PageDialogs.swift`), the keyboard held from a covered page (`PageKeyboard.swift`)
-  and the copy of the payload the Pi runs from (`Runtime.swift`).
+  (`PageNavigation.swift`), dialogs (`PageDialogs.swift`), the keyboard held from a covered page (`PageKeyboard.swift`),
+  the copy of the payload the Pi runs from (`Runtime.swift`), and the start of the Pi (`LocalPiState.swift`,
+  `LocalPi.swift`, `LoginEnvironment.swift`, `AppMove.swift`, `AppLocation.swift`, `ChildProcess.swift`,
+  `PiAppDelegate.swift`).
 - `Pi.xcodeproj`: a thin project with the app target (`App/`: the entry point, the icon and the asset catalog) and the
   UI tests (`UITests/`). Swift Package Manager alone builds no app bundle and runs no UI tests. Its build settings are
   all in `Config/*.xcconfig`, its folders are synchronized with the disk, so adding a file never changes the project

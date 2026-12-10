@@ -177,7 +177,8 @@ the function itself, which stays the same while the link base does, so they draw
   [Diagram](https://radius.earendil.com/artifact/01m8rjp4b7eqrrnm1sn17gk1na),
   [Text reveal](https://radius.earendil.com/artifact/01m8rftzv7f6y8d4qr0y7sg74s),
   [Ticker](https://radius.earendil.com/artifact/01m8rx7vrqfsrsr1tawmy7khx1),
-  [Marker](https://radius.earendil.com/artifact/01m8s6qjdhfmcrpvreeg5vrz51), and for views and panes,
+  [Marker](https://radius.earendil.com/artifact/01m8s6qjdhfmcrpvreeg5vrz51),
+  [Transcript](https://radius.earendil.com/artifact/01m987bf1afxj88zqbbexn6k25), and for views and panes,
   [Views and the pane grid](https://radius.earendil.com/artifact/01m8mankstfk3txxsta8x0175c).
 
 ## Phone and desktop
@@ -267,6 +268,11 @@ const sheet = useSheet();
   link under the host's link base too; a click with a modifier key or another button, a link with a `target` or
   `download`, a fragment of this page and an address the router doesn't read (`/x/…`, `/_p4/…`) stay the browser's.
   A button that goes somewhere (not a link) calls `navigate(path)`.
+- An address elsewhere (a provider's sign-in, a site's page) is `<a href={url} target="_blank" rel="noopener">`
+  (`rel="noreferrer noopener"` to send no referrer), not a button calling `window.open`: a link can be copied and
+  opened as the person likes, and opens in the browser in every host (`plugins/providers/sign-in-form.tsx`,
+  `StepLink`). The Mac app opens no `window.open` for a new window: SwiftUI's `WebPage` gives it no hook for one, so
+  WebKit drops the call and the page gets `null`.
 - Steps: opening or focusing a tab, switching view or app, the first sheet. Replaced: closing a tab or pane. No step:
   a navigation to the address shown (the entry renewed in place, a new screen; an open sheet closes instead). A
   replace that would repeat the entry below goes back to it, so no two entries in a row show one screen; a place gone

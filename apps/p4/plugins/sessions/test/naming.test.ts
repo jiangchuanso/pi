@@ -5,12 +5,13 @@
 // many entries, oldest first, also when it was committed before the worker started (a crash before the naming); a
 // reload of the harness while it waits fails nothing; a session named at its make is never renamed. In a browser
 // (skipped without `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`): the coding start screen's first message names the session
-// it makes (the add sheet's session form: `session-make.test.ts`).
+// it makes.
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
 	BACKGROUND_CONTEXT as context,
+	conversationKey,
 	defineFacet,
 	INPUT_ENTRY,
 	type InputAuthor,
@@ -19,8 +20,8 @@ import {
 	until,
 	Workspace,
 } from "@earendil-works/p4/v1";
-import { BROWSER_SKIP, DESKTOP, ids, testModelProvider } from "@earendil-works/p4/v1/testing";
-import { fauxAssistantMessage, type OpenHarness } from "@earendil-works/p4/v1/worker";
+import { BROWSER_SKIP, DESKTOP, ids, ROOT_CONVERSATION, testModelProvider } from "@earendil-works/p4/v1/testing";
+import { fauxAssistantMessage, type OpenHarness, SessionSettings } from "@earendil-works/p4/v1/worker";
 import { eventually, within } from "../../../test/until.ts";
 import { codingWorld } from "../../coding/test/world.ts";
 import {
@@ -34,7 +35,7 @@ import {
 	SETTINGS,
 } from "../../harness/test/world.ts";
 import { serveAgentConversation } from "../agent-conversation.ts";
-import { NAME_MAX, nameFrom, serveNaming } from "../naming.ts";
+import { FIRST_MESSAGE_NAME_MAX, nameFrom, serveNaming } from "../naming.ts";
 import { type SessionsServer, sessionsServer } from "./sessions.ts";
 
 /** The sessions plugin's worker facet as far as this file tests it: the naming, and the follow it shares. */
@@ -186,6 +187,29 @@ describe("the first input", () => {
 		assert.deepEqual(w.errors, []);
 	});
 
+	it("is the main conversation's first input: moved while it waits, the new main's, the root's naming nothing", async () => {
+		const session = await s.session("Session", { nameFromFirstMessage: true });
+		w = await worker(session);
+		const harness = await w.harness(context);
+		// A branch of the session's tree made main while the naming waits on the root, as a switch will.
+		const branch = await harness.durable.createConversation({ ownership: { kind: "ownerless" } }, context);
+		const moved = conversationKey(branch.id);
+		w.settle({ ...SETTINGS, main: moved });
+		await until(
+			await w.host.registry(SessionSettings, context),
+			(now) => now?.known === true && now.main === moved,
+			within("the moved main", context),
+		);
+		await harness.submit(
+			ROOT_CONVERSATION,
+			{ text: "the root's", requestId: crypto.randomUUID(), author: ANN },
+			context,
+		);
+		await send(harness, "the main one's");
+		await named(session, "the main one's");
+		assert.deepEqual(w.errors, []);
+	});
+
 	it("never renames a session named at its make", async () => {
 		const session = await s.session("Robot");
 		w = await worker(session);
@@ -205,11 +229,14 @@ describe("the name a said text gives", () => {
 	});
 
 	it("keeps its first 100 characters, never half a surrogate pair", () => {
-		assert.equal(nameFrom("x".repeat(150)), "x".repeat(NAME_MAX), "its first 100 characters");
+		assert.equal(nameFrom("x".repeat(150)), "x".repeat(FIRST_MESSAGE_NAME_MAX), "its first 100 characters");
 		// A pair across the cut: the whole pair goes.
-		const cut = nameFrom(`${"x".repeat(NAME_MAX - 1)}😀 more`);
-		assert.equal(cut, "x".repeat(NAME_MAX - 1), "no half a pair left at the cut");
-		assert.equal(nameFrom(`${"x".repeat(NAME_MAX - 2)}😀 more`), `${"x".repeat(NAME_MAX - 2)}😀`);
+		const cut = nameFrom(`${"x".repeat(FIRST_MESSAGE_NAME_MAX - 1)}😀 more`);
+		assert.equal(cut, "x".repeat(FIRST_MESSAGE_NAME_MAX - 1), "no half a pair left at the cut");
+		assert.equal(
+			nameFrom(`${"x".repeat(FIRST_MESSAGE_NAME_MAX - 2)}😀 more`),
+			`${"x".repeat(FIRST_MESSAGE_NAME_MAX - 2)}😀`,
+		);
 	});
 });
 
