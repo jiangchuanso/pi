@@ -12,15 +12,11 @@
 // labelled `thinking <level>`. Neither is opened by cmd+K (`purpose: "open"`: nothing found) nor by a click on its chip,
 // which is the generic one.
 
-import { type FacetSelf, THINKING_LEVELS } from "@earendil-works/p4/v1";
-import {
-	AutoAwesomeIcon,
-	mentionType,
-	rankLabel,
-	type SourceItem,
-	type SourceProps,
-	StepsIcon,
-} from "@earendil-works/p4/v1/web";
+import type { FacetSelf } from "@earendil-works/p4/v1";
+import { THINKING_LEVELS } from "@earendil-works/p4/v1/harness";
+import { rankLabel } from "@earendil-works/p4/v1/mentions";
+import { AutoAwesomeIcon, StepsIcon } from "@earendil-works/p4/v1/web";
+import { mentionType, type SourceItem, type SourceProps } from "@earendil-works/p4/v1/web/mentions";
 import { useEffect } from "react";
 import type { ProviderRows } from "./contract.ts";
 import { useSessionModels } from "./contract.web.ts";
@@ -47,7 +43,7 @@ export function modelMentionPage(self: FacetSelf): void {
 /** The lowest score a typed query lists: a substring (`rankLabel`'s 50), a word or a prefix; not letters in order. */
 const MATCH_MIN = 50;
 
-/** How many items a source reports at most: the mentions plugin's bound per source (its `topItems`, not in `/v1/web`). */
+/** How many items a source reports at most: the mentions plugin's bound per source (its `topItems`, not in its contract). */
 const ITEMS_MAX = 20;
 
 /** A model's key in the list: its provider's thing and its id (two providers may offer one model id). */

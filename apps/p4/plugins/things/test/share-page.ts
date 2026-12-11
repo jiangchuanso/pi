@@ -4,7 +4,7 @@
 // page fits a phone's width.
 
 import type { Party, PersonId, ThingOrWorkspaceId } from "@earendil-works/p4/v1";
-import { partyKey } from "../contract.ts";
+import { partyKey } from "../../../src/things/contract.ts";
 import type { Paged, PageWorld } from "./page-world.ts";
 
 /** `party`'s role rows, each as `<where> <role>` (`team`, `pi`, `thing`, else the id). */
@@ -103,9 +103,7 @@ export async function openInvite(w: PageWorld): Promise<void> {
 /** Makes the link as the sheet stands and answers its secret (the URL's fragment). */
 export async function makeLink(w: PageWorld): Promise<string> {
 	await press(w, "[data-things-invite-go]");
-	await w.page.browser.wait(
-		`document.querySelector("[data-things-invite-url]")?.value.includes("/_p4/sign-in/invite/#")`,
-	);
+	await w.page.browser.wait(`document.querySelector("[data-things-invite-url]")?.value.includes("/_p4/invite/#")`);
 	const url = await w.page.browser.evaluate<string>(`document.querySelector("[data-things-invite-url]").value`);
 	return url.slice(url.indexOf("#") + 1);
 }

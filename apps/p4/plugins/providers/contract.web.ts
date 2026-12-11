@@ -1,34 +1,36 @@
-// The providers plugin's page contract (target §14, §18; `/v1/web` re-exports it): the model picker's token (its
-// component is the web facet's, `model-picker.tsx`, so a live apply changes it on every open page), the sign-in form's
-// (`sign-in-form.tsx`: another plugin's sign-in shows it, an MCP server's), the hooks that feed the picker, and whether
-// a model can answer (`modelOffer`, which the picker draws by) with what a host says above its field when none can
-// (`useModelNotice`). `useSessionModels(workspace, agents)` holds the provider list of some agents in a workspace (a
-// session's own, or a new session's there) and each listed provider's `ModelProviderModels` through the page's held
-// objects (one hold per provider for the page, shared across sessions and components), and answers the rows in the
-// list's order, `undefined` while loading or denied.
+// The providers plugin's page contract (`@earendil-works/p4/v1/web/providers`, target §14, §18): the model picker's
+// token (its component is the web facet's, `model-picker.tsx`, so a live apply changes it on every open page), the
+// sign-in form's (`sign-in-form.tsx`: another plugin's sign-in shows it, an MCP server's), the hooks that feed the
+// picker, and whether a model can answer (`modelOffer`, which the picker draws by) with what a host says above its
+// field when none can (`useModelNotice`). `useSessionModels(workspace, agents)` holds the provider list of some agents
+// in a workspace (a session's own, or a new session's there) and each listed provider's `ModelProviderModels` through
+// the page's held objects (one hold per provider for the page, shared across sessions and components), and answers the
+// rows in the list's order, `undefined` while loading or denied.
 
-import type { Context, ModelChoice, Reference, ThingId, Watchable } from "@earendil-works/p4/v1";
+import type { Context, Reference, ThingId, Watchable } from "@earendil-works/p4/v1";
 import { BACKGROUND_CONTEXT, type WorkspaceId, withCancel } from "@earendil-works/p4/v1";
+import type { ModelChoice } from "@earendil-works/p4/v1/harness";
 import { plugin, useHeld, useHeldAll, useMessages, useWatch } from "@earendil-works/p4/v1/web";
 import { type Ref as ReactRef, useEffect, useMemo, useRef, useState } from "react";
 import {
 	type AttemptId,
 	type FlowName,
 	type ModelInfo,
-	ModelProviderModels,
 	type ProviderId,
 	type ProviderRows,
 	SessionModels,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { modelOffer } from "./model-offer.ts";
+import { ModelProviderModels } from "./own.ts";
 
 /** The plugin's names on the page: its component tokens. */
 const providersWeb = plugin("pi.providers");
 
 /**
  * The model picker's look: `"field"`, Elanor's field triggers in a group, for a form; `"ghost"`, compact ghost triggers
- * as the toolbar's own parts (no group: the toolbar, a flex row such as the composer's footer, lays them out); `"rows"`,
- * settings rows ("Model" and "Thinking", each a row of a `RowList` whose press opens its list).
+ * as the toolbar's own parts (no group: the toolbar, a flex row such as the composer's footer, lays them out);
+ * `"rows"`, settings rows ("Model" and "Thinking", each a row of a `RowList` whose press opens its list).
  */
 export type ModelPickerVariant = "field" | "ghost" | "rows";
 
@@ -106,28 +108,6 @@ export type SignInForThing = {
  * again (the credential stays on the server).
  */
 export const SignInForm = providersWeb.component<SignInFormProps>("sign-in-form");
-
-/** The model a choice names among the rows, with its provider's name. */
-export type OfferedModel = { readonly providerName: string; readonly model: ModelInfo };
-
-/** The model `choice` names among `models`, with its provider's name; `undefined`: not offered there. */
-export function offeredModel(models: readonly ProviderRows[], choice: ModelChoice): OfferedModel | undefined {
-	const row = models.find(({ provider }) => provider === choice.provider);
-	const model = row?.models.find((info) => info.model === choice.model);
-	return row === undefined || model === undefined ? undefined : { providerName: row.providerName, model };
-}
-
-/**
- * Whether the choice is offered: `"offered"` (the choice is offered, or nothing is chosen and some model is there to
- * choose), `"gone"` (the choice is no longer offered), `"none"` (nothing chosen, and no model offered at all).
- */
-export type ModelOffer = "offered" | "gone" | "none";
-
-/** Whether `choice` is offered among `models` (see `ModelOffer`). */
-export function modelOffer(models: readonly ProviderRows[], choice: ModelChoice | null): ModelOffer {
-	if (choice === null) return models.some((row) => row.models.length !== 0) ? "offered" : "none";
-	return offeredModel(models, choice) === undefined ? "gone" : "offered";
-}
 
 /**
  * What a host says above its field when `choice` can't answer among `models` (Max's Composer spec: a notice about a

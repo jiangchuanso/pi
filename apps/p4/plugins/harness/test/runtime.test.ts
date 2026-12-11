@@ -13,17 +13,10 @@ import { createContextKey, withContextValue } from "@earendil-works/chord/contex
 import {
 	bool,
 	type Context,
-	type ConversationKey,
 	BACKGROUND_CONTEXT as context,
 	contribute,
-	conversationKey,
 	defineFacet,
-	type ExpandedMention,
-	INPUT_ENTRY,
 	isChordError,
-	MachineV1,
-	type MentionTypeName,
-	ModelProviderV1,
 	obj,
 	type P4Principal,
 	type PluginFacet,
@@ -35,10 +28,12 @@ import {
 	type Writable,
 	withCancel,
 } from "@earendil-works/p4/v1";
+import { MachineV1 } from "@earendil-works/p4/v1/environments";
+import type { MentionTypeName } from "@earendil-works/p4/v1/mentions";
+import { ModelProviderV1 } from "@earendil-works/p4/v1/providers";
 import { ids, ROOT_CONVERSATION } from "@earendil-works/p4/v1/testing";
 import {
 	AgentDoc,
-	againWhen,
 	type Conversation,
 	type ConversationId,
 	chord,
@@ -46,41 +41,42 @@ import {
 	defineExtension,
 	defineSignal,
 	defineTask,
-	defineTool,
 	type Extension,
 	fauxAssistantMessage,
 	fauxProvider,
 	fauxText,
 	fauxToolCall,
-	type HarnessPart,
-	HarnessPlugins,
-	HarnessSettings,
-	type HeldThing,
-	HeldThings,
 	hold,
 	hook,
-	interfaceSlot,
-	type KnownSettings,
 	LiveDoc,
-	type OpenHarness,
 	ROOT_CONVERSATION_ID,
-	type RunSettings,
-	SessionHarness,
-	type SessionObjects,
-	SessionSettings,
 	type SubmissionId,
 	ToolTask,
 	type Tx,
-	thingHarness,
-	thingTools,
 	WorkerBusy,
 	WorkerRuntime,
 } from "@earendil-works/p4/v1/worker";
 import { collected, eventually, within } from "../../../test/until.ts";
 import runnerWorker from "../../runner/worker.ts";
+import { againWhen } from "../again-when.ts";
+import { type ConversationKey, conversationKey, type ExpandedMention, INPUT_ENTRY } from "../contract.ts";
+import {
+	HarnessPlugins,
+	HarnessSettings,
+	HeldThings,
+	type KnownSettings,
+	type OpenHarness,
+	type RunSettings,
+	SessionHarness,
+	SessionSettings,
+} from "../contract.worker.ts";
+import type { HarnessPart, HeldThing, SessionObjects } from "../harness-part.ts";
+import { defineTool } from "../harness-part.ts";
 import { AppliedHolding, LOADING_MS } from "../pair.ts";
 import { READY_MS } from "../runtime.ts";
 import { ConversationSettings } from "../settings.ts";
+import { interfaceSlot, thingHarness } from "../thing-harness.ts";
+import { thingTools } from "../thing-tools.ts";
 import {
 	CHOICE,
 	FAUX,
@@ -499,7 +495,7 @@ describe("the always-installed extensions", () => {
 			[
 				"codemode",
 				"pi.harness.inputs",
-				"pi.things.agent",
+				"pi.harness.things",
 				"test.first",
 				"test.later",
 				"pi.harness.replies",

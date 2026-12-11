@@ -14,15 +14,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import {
-	type ConversationKey,
-	BACKGROUND_CONTEXT as context,
-	type InputAuthor,
-	ReadAt,
-	type SessionId,
-	until,
-	Workspace,
-} from "@earendil-works/p4/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, Workspace } from "@earendil-works/p4/v1";
+import type { ConversationKey, InputAuthor } from "@earendil-works/p4/v1/harness";
+import { ReadAt } from "@earendil-works/p4/v1/sessions";
 import {
 	BROWSER_SKIP,
 	callAnswer,

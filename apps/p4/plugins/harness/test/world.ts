@@ -24,8 +24,6 @@ import {
 	type Facet,
 	type Host,
 	type HostError,
-	type InputAuthor,
-	ModelProviderV1,
 	memoryLinkPair,
 	obj,
 	openStore,
@@ -40,30 +38,30 @@ import {
 	Workspace,
 	type Writable,
 } from "@earendil-works/p4/v1";
+import { ModelProviderV1 } from "@earendil-works/p4/v1/providers";
 import { callerKey } from "@earendil-works/p4/v1/server";
+import { AgentKind } from "@earendil-works/p4/v1/sessions";
 import { ids } from "@earendil-works/p4/v1/testing";
+import { fauxProvider, WorkerBusy, WorkerRuntime } from "@earendil-works/p4/v1/worker";
+import type { Extension } from "@earendil-works/pi-durable";
+import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
+import type { TelemetryContext } from "@earendil-works/pi-telemetry";
+import { workerRuntime } from "../../../src/worker.ts";
+import { AgentThings } from "../../sessions/own.ts";
+import { type SessionsServer, sessionsServer } from "../../sessions/test/sessions.ts";
+import type { InputAuthor } from "../contract.ts";
 import {
-	type ExactPart,
-	fauxProvider,
-	type HarnessPart,
-	type HeldThing,
+	HarnessPlugins,
 	HeldThings,
 	type Holding,
 	type KnownSettings,
 	type OpenHarness,
 	SessionHarness,
-	type SessionObjects,
 	SessionSettings,
-	thingHarness,
-	WorkerBusy,
-	WorkerRuntime,
-} from "@earendil-works/p4/v1/worker";
-import { createNodePiImages } from "@earendil-works/pi-durable/images/pi-images/node";
-import type { TelemetryContext } from "@earendil-works/pi-telemetry";
-import { workerRuntime } from "../../../src/worker.ts";
-import { AgentKind, AgentThings } from "../../sessions/contract.ts";
-import { type SessionsServer, sessionsServer } from "../../sessions/test/sessions.ts";
-import thingsWorker from "../../things/worker.ts";
+} from "../contract.worker.ts";
+import type { HarnessPart, HeldThing, SessionObjects } from "../harness-part.ts";
+import { harnessPlugin } from "../plugin.ts";
+import { type ExactPart, thingHarness } from "../thing-harness.ts";
 import harnessWorker from "../worker.ts";
 
 const testNames = plugin("test");
@@ -269,7 +267,6 @@ export async function harnessWorld(context: Context, options: WorldOptions = {})
 	});
 	let facets: readonly PluginFacet<P4Principal>[] = [
 		{ name: "pi.worker", facet: base },
-		{ name: "pi.things", facet: thingsWorker },
 		HARNESS,
 		{ name: "test.session", facet: session },
 		...(options.facets ?? []),
@@ -343,6 +340,11 @@ export async function harnessWorld(context: Context, options: WorldOptions = {})
 			}
 		},
 	};
+}
+
+/** The agents' things extension (`pi.harness.things`) as `host`'s `HarnessPlugins` holds it. */
+export async function thingsExtension(host: Host<P4Principal>, context: Context): Promise<Extension> {
+	return (await host.registry(HarnessPlugins, context)).value.get(harnessPlugin.id("things"))!.value;
 }
 
 /**

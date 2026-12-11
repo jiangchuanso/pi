@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, MENTIONS_MAX, PartyMention } from "@earendil-works/p4/v1";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/p4/v1";
 import { BROWSER_SKIP } from "@earendil-works/p4/v1/testing";
 import { PlanMention } from "../../../test/plugins/mention-probe/contract.ts";
 import {
@@ -28,6 +28,7 @@ import {
 	mentionsWorld,
 	pick,
 } from "../../transcript/test/mentions-world.ts";
+import { MENTIONS_MAX, PartyMention } from "../contract.ts";
 
 /** The groups the suggestions show, in order. */
 const groups = (w: MentionsWorld) =>
@@ -344,7 +345,7 @@ async function writeLate(root: string, generation: string): Promise<void> {
 	await writeFile(
 		join(root, "late", "web.tsx"),
 		`import { defineFacet, plugin, Translations } from "@earendil-works/p4/v1";
-import { composerPart, type TextSourceProps } from "@earendil-works/p4/v1/web";
+import { composerPart, type TextSourceProps } from "@earendil-works/p4/v1/web/transcript";
 import { useEffect } from "react";
 
 const late = plugin("p4-test-late");

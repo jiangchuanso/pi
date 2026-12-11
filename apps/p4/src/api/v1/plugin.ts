@@ -1,7 +1,9 @@
 // `plugin(name)`, the one way a plugin makes a name (target §2, "Names"): every name a plugin declares is its plugin
 // name, a dot and a short name (`acme.polls.poll`). The plugin's name is its author's to make unique (dots namespace it:
 // `acme.polls`); the short name holds no `.`, so a name's plugin is everything before its last dot. The built-ins are
-// `pi.<plugin>`; the base's own names are `pi.<short>`, declared with the raw definers, which `/v1` doesn't export.
+// `pi.<plugin>`; the base's own names are `pi.<short>`, declared with the raw definers, which `/v1` doesn't export. One
+// plugin name has two code owners: the things layer, base code, keeps its stored `pi.things.<short>` names through
+// `plugin("pi.things")`, and the things plugin (its pages) declares through it only `pi.things.page`, its catalog.
 //
 // The things layer's modules call `plugin()` at their top level while `/v1` (which re-exports this module) is still
 // loading, so this module's top level is declarations only: no constant a call reads before the module ran.
@@ -29,27 +31,39 @@ import {
 } from "@earendil-works/chord";
 import type { JsonValue } from "@earendil-works/chord/json";
 import { defineEntry, type Entry } from "@earendil-works/pi-durable";
-import type { Preference } from "../../../plugins/preferences/contract.ts";
-import type { THING_PARAMS, ThingAdmission } from "../../../plugins/things/contract.ts";
-import type { ChordTicks, Events, Methods, States } from "../../../plugins/things/declaration.ts";
+import { pluginOfName, type THING_PARAMS, type ThingAdmission } from "../../things/contract.ts";
+import type { ChordTicks, Events, Methods, States } from "../../things/declaration.ts";
 import {
 	type InterfaceContract,
 	type InterfaceDeclaration,
 	type ThingInterface,
 	defineInterface as thingsInterface,
-} from "../../../plugins/things/interface.ts";
+} from "../../things/interface.ts";
 import {
 	type Declaration,
 	type MergedContract,
 	type ThingKind,
 	defineThing as thingsKind,
 	type ViewIds,
-} from "../../../plugins/things/kind.ts";
-import { defineMark, type Mark, type MarkOptions, type MarkValue } from "../../../plugins/things/marks.ts";
-import { type PluginRole, pluginRole } from "../../../plugins/things/rungs.ts";
-import { defineSelection, type Selection, type SelectionDefinition } from "../../../plugins/things/selection-spec.ts";
-import { defineWorkspace, type WorkspaceDeclaration, type WorkspaceKind } from "../../../plugins/things/workspace.ts";
+} from "../../things/kind.ts";
+import { defineMark, type Mark, type MarkOptions, type MarkValue } from "../../things/marks.ts";
+import { type PluginRole, pluginRole } from "../../things/rungs.ts";
+import { defineSelection, type Selection, type SelectionDefinition } from "../../things/selection-spec.ts";
+import { defineThingValue, type ThingValue, type ThingValueOptions } from "../../things/thing-value.ts";
+import { defineWorkspace, type WorkspaceDeclaration, type WorkspaceKind } from "../../things/workspace.ts";
 import { type PluginName, VIEW_ID_PATTERN, type ViewId } from "./ids.ts";
+
+/**
+ * A personal preference's schema, default and stored-value migration (target §16): what `plugin(...).preference`
+ * declares; the preferences plugin stores and serves the values.
+ */
+export type Preference<T extends JsonValue = JsonValue> = {
+	readonly name: string;
+	readonly version: number;
+	readonly schema: Schema<T>;
+	readonly default: T;
+	readonly migrate?: (old: unknown, from: number) => T;
+};
 
 /** Chord's params of a contract (any host kind's params). */
 type Params = NonNullable<KindShape["~params"]>;
@@ -81,6 +95,15 @@ export type Plugin<P extends string> = {
 		short: S,
 		declaration: Declaration<`${P}.${S}`, V, St, M, E, T, I, F, W>,
 	): ThingKind<MergedContract<`${P}.${S}`, V, St, M, E, T, F>, Static<I>, F, W>;
+	/**
+	 * A value per thing of `Kind`, one of the plugin's own kinds (target §4, "A value per thing"): stored, versioned and
+	 * retired with its thing by the base; `thingServer(host, Kind, { values })` serves it.
+	 */
+	thingValue<K extends ThingKind, T extends JsonValue>(
+		Kind: K,
+		short: string,
+		options: ThingValueOptions<T>,
+	): ThingValue<K, T>;
 	/** A workspace kind (target §8). */
 	workspace<const I extends Schema, const W extends readonly ViewId[] = readonly []>(
 		short: string,
@@ -189,6 +212,12 @@ export function plugin<const P extends string>(name: P): Plugin<P> {
 		name: name as string as PluginName,
 		id,
 		thing: (short, declaration) => thingsKind(id(short), declaration, remote),
+		thingValue: (Kind, short, options) => {
+			// Declaration policy: another plugin's kind is another bundle's object, which this plugin never serves.
+			if (pluginOfName(Kind.name) !== (name as string))
+				throw new Error(`plugin "${name}": thing value "${short}" is of kind ${Kind.name}, another plugin's`);
+			return defineThingValue(id(short), Kind, options, { local, document: defineDocument });
+		},
 		workspace: (short, declaration) => defineWorkspace(id(short), declaration),
 		interface: (short, declaration) => thingsInterface(id(short), declaration, remote),
 		// The declaration is `local`'s (`remote`'s) own for the full name, which TypeScript can't infer again through the
@@ -228,6 +257,12 @@ export function plugin<const P extends string>(name: P): Plugin<P> {
  * a kind's or an interface's contract with it (`/v1` exports no `remote` the things layer could import).
  */
 export type Remote = typeof remote;
+
+/** Chord's `local` as a type: what `plugin()` hands `defineThingValue` to make a value's owner with. */
+export type Local = typeof local;
+
+/** Chord's `defineDocument` as a type: what `plugin()` hands `defineThingValue` to make a value's document with. */
+export type DocumentDefiner = typeof defineDocument;
 
 /** The declaration Chord's `remote` takes for a kind or an interface of these members (the things layer's params). */
 export type ThingRemoteInput<

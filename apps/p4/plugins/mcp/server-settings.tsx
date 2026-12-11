@@ -9,7 +9,7 @@
 // A reader without Edit sees the status, the problem and the tools. One column, desktop and phone alike.
 
 import { Button, CodeSnippet, Collapsible, CopyButton, Stack, Text } from "@earendil-works/elanor-react";
-import { type Context, type WithTicks, withTicks } from "@earendil-works/p4/v1";
+import { type Context, type Problem, type WithTicks, withTicks } from "@earendil-works/p4/v1";
 import {
 	ActionRow,
 	ErrorLine,
@@ -19,7 +19,6 @@ import {
 	RowList,
 	RowNote,
 	SheetFrame,
-	SignInForm,
 	type ThingSettingsProps,
 	useAction,
 	useMessages,
@@ -28,17 +27,11 @@ import {
 	useWatch,
 	ValueRow,
 } from "@earendil-works/p4/v1/web";
+import { SignInForm } from "@earendil-works/p4/v1/web/providers";
 import { useMemo, useState } from "react";
-import {
-	MCP_FLOW,
-	type McpServerKind,
-	type McpTool,
-	type McpTransport,
-	type Problem,
-	sameTransport,
-	statusProblem,
-} from "./contract.ts";
+import type { McpServerKind, McpTool, McpTransport } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { MCP_FLOW, sameTransport, statusProblem } from "./own.ts";
 import styles from "./server-settings.module.css";
 import { checkedTransport, draftOf, nameOf } from "./transport-draft.ts";
 import { TransportFields, TransportRows } from "./transport-fields.tsx";

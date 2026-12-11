@@ -14,42 +14,44 @@ import {
 	type Context,
 	BACKGROUND_CONTEXT as context,
 	contribute,
-	conversationKey,
 	defineFacet,
 	type Link,
-	MachineV1,
-	ModelProviderV1,
 	memoryLinkPair,
 	obj,
 	type P4Principal,
 	plugin,
-	ReadAt,
 	type RefState,
 	type SessionId,
 	until,
 	untilAborted,
 } from "@earendil-works/p4/v1";
+import { MachineV1 } from "@earendil-works/p4/v1/environments";
+import { conversationKey } from "@earendil-works/p4/v1/harness";
+import { ModelProviderV1 } from "@earendil-works/p4/v1/providers";
 import { OneThing, Things } from "@earendil-works/p4/v1/server";
 import { ids, ROOT_CONVERSATION } from "@earendil-works/p4/v1/testing";
 import {
 	defineExtension,
 	defineTask,
-	defineTool,
 	fauxAssistantMessage,
 	fauxText,
 	fauxToolCall,
 	Harness,
+	ROOT_CONVERSATION_ID,
+	WorkerBusy,
+	WorkerRuntime,
+} from "@earendil-works/p4/v1/worker";
+import {
+	defineTool,
 	type HarnessPart,
 	HarnessPlugins,
 	HeldThings,
 	interfaceSlot,
-	ROOT_CONVERSATION_ID,
 	SessionHarness,
 	SessionSettings,
 	thingHarness,
-	WorkerBusy,
-	WorkerRuntime,
-} from "@earendil-works/p4/v1/worker";
+} from "@earendil-works/p4/v1/worker/harness";
+import { DEVICES, Device, Local } from "../../../test/things/devices.ts";
 import { eventually, within } from "../../../test/until.ts";
 import { AgentParts } from "../../harness/agent-parts.ts";
 import {
@@ -65,8 +67,8 @@ import {
 	type WorldOptions,
 } from "../../harness/test/world.ts";
 import runnerWorker from "../../runner/worker.ts";
-import { DEVICES, Device, Local } from "../../things/test/devices.ts";
-import { OwnAgent, type Report, SessionStart, type SessionSummary } from "../contract.ts";
+import { ReadAt, SessionStart, type SessionSummary } from "../contract.ts";
+import { OwnAgent, type Report } from "../own.ts";
 import { serveReporter } from "../reporter.ts";
 import { markOf } from "../status.ts";
 import sessionsWorker from "../worker.ts";

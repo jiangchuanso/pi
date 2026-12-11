@@ -20,13 +20,9 @@ import {
 	awaitWithContext,
 	BACKGROUND_CONTEXT,
 	type Context,
-	type ConversationKey,
-	conversationId,
-	type ExpandedMention,
 	epochNow,
 	epochPlus,
 	forbidden,
-	inputDraft,
 	invalid,
 	type P4Principal,
 	type RegistryValue,
@@ -41,24 +37,13 @@ import {
 	type Conversation,
 	createFitImagesExtension,
 	createRegistry,
-	type Deadline,
 	type Extension,
 	fitImages,
 	Harness,
-	HarnessPlugins,
-	HarnessSettings,
-	HeldThings,
 	hold,
 	type ImageProcessor,
-	InterfaceHarnessParts,
 	imageLimits,
-	KindTools,
-	type OpenHarness,
-	type RunSettings,
-	SessionHarness,
-	SessionSettings,
 	StoreStorage,
-	ThingHarnessParts,
 	type Wake,
 	WorkerBusy,
 	WorkerRuntime,
@@ -66,6 +51,17 @@ import {
 } from "@earendil-works/p4/v1/worker";
 import { AgentParts, type Owners, type Plugins, type Tables } from "./agent-parts.ts";
 import { sessionCodemode, workerSandbox } from "./codemode.ts";
+import { type ConversationKey, conversationId, type ExpandedMention, inputDraft } from "./contract.ts";
+import {
+	type Deadline,
+	HarnessPlugins,
+	HarnessSettings,
+	HeldThings,
+	type OpenHarness,
+	type RunSettings,
+	SessionHarness,
+	SessionSettings,
+} from "./contract.worker.ts";
 import { effectsOf } from "./effects.ts";
 import { follow } from "./follow.ts";
 import { messages } from "./messages.ts";
@@ -74,6 +70,8 @@ import { harnessPlugin } from "./plugin.ts";
 import { REPLIES } from "./reply.ts";
 import { SENDERS } from "./senders.ts";
 import { ConversationSettings, locationsOf, type Pins } from "./settings.ts";
+import { InterfaceHarnessParts, ThingHarnessParts } from "./thing-harness.ts";
+import { KindTools } from "./thing-tools.ts";
 import { Wakeups } from "./wakeups.ts";
 
 /**
