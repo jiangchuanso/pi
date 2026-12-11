@@ -8,8 +8,8 @@ server and worker side.
 | Host | Sessions plugin (`plugins/sessions/`) | Transcript plugin (`plugins/transcript/`) |
 | --- | --- | --- |
 | server | `session.ts` the workspace kind; `agent-thing.ts` the agent thing over `store.ts`/`tables.ts`; `session-access.ts` (`SessionAccess`); `own-agent.ts` (the worker's object), `first-message-name.ts` (its naming); `facts.ts` (row facts); `start-pass.ts`, `sweep.ts`; `defaults.ts`; `presence.ts` (`SessionPresence`, `SessionHere`: who is here) | – |
-| worker | `holding.ts` (what the agent holds, and the session's objects: its `Workspace` and agent thing, held as its worker; a list published only while both are live), `tools.ts` (the agents' tools on session defaults: make, read and edit), `session-tools.ts` (on the session: make, read, edit, its `location` moving the agents from their next run), `settings.ts` (what it follows), `reporter.ts` (what it reports), `naming.ts` (the session's name from its first input), `start.ts`; `agent-conversation.ts`: `AgentConversation`, one follow per conversation | – |
-| page | `web.tsx`, `session-mark.tsx`, `status.ts` (`markOf`); the folder picker `location-picker.tsx` (`LocationPicker`, the start screen's pill `StartLocationPicker`), its choices `location-sheet.tsx` (Browse… the files plugin's `FolderPicker`), its words `location-words.tsx`; `session-location.tsx` (`SessionLocation`); `defaults-form.tsx` (the session defaults' rows) | `Transcript`, `SessionComposer`, `Composer`, `SenderLine`, `toolCard`, `entryRenderer`, `composerPart` (`ComposerParts`); the view `pi.transcript.session` |
+| worker | `holding.ts` (what the agent holds, and the session's objects: its `Workspace` and agent thing, held as its worker; a list published only while both are live), `tools.ts` (the agents' tools on session defaults: make, read and edit), `session-tools.ts` (on the session: make, read, edit, its `location` moving the agents from their next run), `settings.ts` (what it follows), `reporter.ts` (what it reports), `naming.ts` (the session's name from its first input), `start.ts`, `stop.ts` (a Stop counted, then aborted); `agent-conversation.ts`: `AgentConversation`, one follow per conversation | – |
+| page | `web.tsx`, `session-mark.tsx`, `status.ts` (`markOf`); the folder picker `location-picker.tsx` (`LocationPicker`, the start screen's pill `StartLocationPicker`), its choices `location-sheet.tsx` (Browse… the files plugin's `FolderPicker`), its words `location-words.tsx`; `session-location.tsx` (`SessionLocation`); `defaults-form.tsx` (the session defaults' rows) | `Transcript`, `SessionComposer`, `Composer`, `SenderLine`, `AttachDrop`, `toolCard`, `entryRenderer`, `composerPart` (`ComposerParts`); the view `pi.transcript.session` |
 
 The shared names come through `/v1`: `SessionWorkspace`, `AgentKind`, `ReadAt`, `SessionSummary`, `AgentConversation`,
 `conversationKey`, `useMainConversation` and `useSessionAgent` (`/v1/web`); server code gets `SessionStart` from
@@ -93,7 +93,8 @@ two changes at once the last wins; `model` takes what a model mention (`pi.provi
 
 ### Subagents on A
 
-A subagent is a row of A's: its choices row (`pi.sessions.settings`: `name`, unique per session, `forkedAt`, `reply`,
+A subagent is a row of A's: its choices row (`pi.sessions.settings`: `name`, unique among the session's subagents not
+archived (`addAgent` and a restore through `archiveAgent` refuse a name one of those holds), `forkedAt`, `reply`,
 `tools`, beside model and location: the session's registry, which the worker follows in `SessionSettings` and the
 reporter follows) written by `addAgent` (agents only) at the spawn, and its conversations row (`archived`, written by
 `archiveAgent` alone, which A's `conversations` and `archivedConversations` split by and the worker follows through
@@ -107,6 +108,11 @@ coding app's frame), read from A as the page holds it (`useSessionAgent`; the ar
 (`~c/<conversation>`: in the coding app its header, its own area and its composer; header items and side entries get
 the `conversation`) and gives what it shows its opener (`OpenConversationProvider`, `useOpenConversation`);
 `SessionLocation` takes the subagent's `conversation`.
+
+A Stop as p4 makes it (`stop.ts`, `stopConversation`): a commit counting it in the conversation's `pi.sessions.stops`
+(`StopsDoc`), then Durable's abort. A person's Stop (`AgentConversation.abort`) and an archive's (the subagents'
+follower) go through it, so the subagents' carriers report a stop that ended several inputs once (target §9,
+"Subagents"); the main agent's own `stop` of a subagent aborts directly, quieted.
 
 ### Reaching the worker
 
@@ -167,7 +173,8 @@ change, never per token; the streaming answer and queued
 inputs are a live tail. Another plugin draws its own entry kind with `entryRenderer(self, Entry, Render)` and its tool's
 card with `toolCard(self, name, card)`.
 
-**The rows** (`rows.ts`): an answer's text is an `answer` row (Markdown, its foot once final); a run of the agent's work
+**The rows** (`rows.ts`): an answer's text is an `answer` row (Markdown, its foot once final; the files, people and
+things it names drawn as their chips, target-api §18 "An answer's mentions"); a run of the agent's work
 between two texts, its tool calls and every answer's thinking, is one `activity` row, the run's line on Elanor's
 `Ticker` (`rows/activity-row.tsx`, p3's activity wheel): while the agent works each step rolls in as it happens, the
 newest in the present tense from its card (`running`, else `describe`), the newest thought below the line
@@ -226,7 +233,16 @@ press and a release once there.
 - `Composer`: the field alone, its parts from `ComposerParts` (buttons beside Send and below, completions at their
   triggers; target §18). Its `draft` key (`<session>/<conversation>`) keeps the draft per person and device across page
   loads; a stored draft the chips' schema refuses (an older shape) is dropped. `state` (`{ text, live }`) is a warning
-  without a × above the field while it is given; `notice` an event with a ×.
+  without a × above the field while it is given; `notice` an event with a ×. Files from the browser (pasted, dropped,
+  picked with Attach) go in through the first `attach` part (`attachers.tsx`; the files plugin's uploads into the
+  session's uploads folder on the conversation's machine): each an upload chip at the caret at once, uploading at once
+  (`uploads.ts`, one store per draft in page state beside it, so an upload goes on while the composer is away and lands
+  into the draft), its mention in place once landed; files over 25 MB left out and failures said above the field
+  (`upload-notices.tsx`); a send holding a failed upload sends nothing, one holding uploads under way leaves the field
+  and goes once they landed. Upload chips are never stored (`draft.ts`), so a page load drops them.
+- `AttachDrop { to, children }`: the conversation's view (transcript and composer) as a drop zone for files, its scrim
+  shown while files are dragged over and the composer `to` names can attach; the session's own view and the coding
+  app's frame wrap their conversation in it (`attach-drop.tsx`).
 
 **The folder picker** (`LocationPicker`, target §18; its words `LocationWords`): one component wherever a machine and
 folder are chosen, the start screen (`StartLocationPicker`, a pill), a project's make step, the session defaults' rows
@@ -234,7 +250,7 @@ and where backups go (settings rows). It reads the machines through `useMachines
 greying an offline one), the home through a held `Files { workspace, machine }` (its `home()`, asked once per reference
 and shared by every caller on the page), Recent through `RecentFolders { machine }` (held only while the choices show).
 Browse… is the files plugin's `FolderPicker` drawn inline (`frame: "inline"`), its engine Files' (paging, links,
-hidden folders, the machine rule, stale answers dropped); without the files plugin there is no Browse…. Browsing is
+the machine rule, stale answers dropped); without the files plugin there is no Browse…. Browsing is
 state of the choices, not of the history: the page's Back closes the sheet. `SessionLocation` reads the session's
 location as the composer's hold of A gives it and draws it in the same words.
 
@@ -279,7 +295,8 @@ session: holding it is being here. It answers `{ count, first }`, the people hol
 and the first `FIRST_HERE` (4) by name, so a join sends its holders a number, and a face only when the first ones
 change. Nothing is stored or timed: a closed tab, a dropped link or a lost `SessionAccess` takes the person out.
 Everyone by name is **`SessionHere { session }`**, a paged live list held only while someone looks at it (the coding
-app's Here now). Both come through `/v1`; the coding app draws them in `plugins/coding/session-here.tsx`.
+app's Share sheet, which reads it to its end and gives `Share` who is here: their rows first and marked). Both come
+through `/v1`; the coding app draws them in `plugins/coding/session-here.tsx`.
 
 ### Read marks
 

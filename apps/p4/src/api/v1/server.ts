@@ -259,8 +259,12 @@ export { SessionAccess } from "./session-access.ts";
 
 /** The server's process values, for plugins: what only the base has. */
 export type ServerRuntime = {
-	/** The Pi's data directory (a real path, private). */
+	/** The Pi's data directory (a real path, private): its stores, sign-ins and sockets. */
 	readonly dataDir: string;
+	/** The Pi's state directory (a real path, private): the background server's log. */
+	readonly stateDir: string;
+	/** The Pi's cache directory (a real path, private): what can be made again, such as Node's compile cache. */
+	readonly cacheDir: string;
 	/**
 	 * This device's home folder (the server option `home`, `os.homedir()` unless given), a real path: the folder `~`
 	 * names on This device, where a new session works unless it names another.
@@ -397,8 +401,8 @@ export type WorkerPluginsReport =
 	| { readonly kind: "exited"; readonly incarnation: WorkerIncarnation };
 
 /** The server's process values (`ServerRuntime`), served by the base. */
-// 2: `home` replaced `workRoot`.
-export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 2 });
+// 2: `home` replaced `workRoot`. 3: `stateDir` and `cacheDir`.
+export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 3 });
 
 /**
  * A started session worker as the route gets it: the link to its host, and what to do when the route does not take that
@@ -521,9 +525,13 @@ export const SignedOutPageScripts = defineRegistry<SignedOutPageScript, string>(
  * A command the owner's `p4` runs on the server over the data directory's socket (`server.sock`: the control plugin's
  * `stop` and `apply`, the sign-in plugin's `owner-link`). Only the owner's OS user can reach that socket (the directory
  * is private; POSIX only, Windows: ERNDL-1059): a command runs for the owner, without a sign-in, for every process of
- * that user (an agent's tools included). Its answer is sent as JSON.
+ * that user (an agent's tools included). `args` are what the command line passed, as JSON (wire input: a command
+ * checks them); its answer is sent as JSON.
  */
-export type ServerCommand = { readonly name: string; run(context: Context): Promise<JsonValue> };
+export type ServerCommand = {
+	readonly name: string;
+	run(context: Context, args?: JsonValue): Promise<JsonValue>;
+};
 
 /** The server's commands by name: the first contribution of a name by plugin name; a second is reported. */
 export const ServerCommands = defineRegistry<ServerCommand, ReadonlyMap<string, ServerCommand>>("pi.server-commands", {

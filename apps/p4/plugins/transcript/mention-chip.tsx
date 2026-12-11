@@ -70,6 +70,11 @@ export function ChipsProvider({ children }: { readonly children: ReactNode }) {
 	);
 }
 
+/** The mention types the chips of this list read (`ChipsProvider`'s one read); none outside one, or while loading. */
+export function useMentionTypes(): ChipsShared["types"] {
+	return use(ChipsContext)?.types;
+}
+
 /** A mention's chip (see the file's head); inside a `ChipsProvider`, else its words. */
 export function MentionChipView(props: MentionChipViewProps) {
 	const entry = use(ChipsContext)?.types?.get(props.type)?.value;
@@ -91,7 +96,7 @@ function Known(
 	const Own = entry.page.Chip;
 	const chip: ChipProps<JsonValue> = { subject, label, where, place, outcome, WithTooltip };
 	const drawn = Own === undefined ? <GenericChip {...chip} entry={entry} /> : <Own {...chip} />;
-	const at = place === "transcript" ? entry.page.open?.(subject, where) : undefined;
+	const at = place === "transcript" ? entry.page.open?.(subject, label, where) : undefined;
 	// A side entry opens only where the session shows with a side pane.
 	if (at === undefined || (at.kind === "side" && side === undefined)) return drawn;
 	const what = text(entry.page.describe?.(subject) ?? entry.page.title);

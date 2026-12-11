@@ -2164,7 +2164,9 @@ builds it.
        run, each call's slot, queued inputs, a failure, compactions); a value marks only the slices whose object
        changed, and listeners hear once per animation frame. A token re-renders the streaming row alone.
      - **Markdown by block:** settled blocks are lexed once and drawn once (memoized by their source); only the open
-       last block is lexed again as text arrives.
+       blocks are lexed again as text arrives: the last, and the one before it while the last one's first line is
+       incomplete (`#` alone is a heading, `#12959` continues the paragraph above). A reference link whose definition
+       comes later resolves once the answer is committed.
      - **Only rows near the viewport:** those within 1.5 viewports each way, between two spacers; a row's height
        measured in the commit that draws it, before the rows are placed again (a row far taller than its estimate
        drawn above the viewport moves the scroll position by the difference, the browser's anchoring: placed against
@@ -2353,7 +2355,7 @@ builds it.
      - **The trust boundary is the invite route:** the posted name must be a text, 1 to 200 characters once trimmed,
        else 400 and nothing written; the store's schema bounds it again.
      - **The link page stays plain HTML** (it runs before any sign-in, without the page's bundle; the CSP allows
-       stylesheets from the origin only): its name form links the page's own stylesheets (Inter, the brand's tokens)
+       stylesheets from the origin only): its name form links the page's own stylesheets (Niphra Sans, the brand's tokens)
        and a stylesheet the sign-in plugin serves beside each provider's page (`link.css`), setting it in Elanor's
        tokens as Elanor's Field, Input and primary Button do. Rejected: drawing the link page through the React page
        (a base change for one form).

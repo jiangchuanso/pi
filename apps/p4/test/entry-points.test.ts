@@ -16,7 +16,8 @@
 // to `/v1/web`; ERNDL-1550 takes `DescendantsList` with its row and order from `/v1` and
 // `useDescendants` from `/v1/web`, replaces `keepsApp` with `appOfMove` (where a move from an app goes) and adds
 // `AppCannotShow`; ERNDL-1631 the subagents' bar and breadcrumb (`SubagentsBar`, `SubagentTitle`), the host's conversation
-// opener (`OpenConversationProvider`, `useOpenConversation`) and the Files pane's token (`FilesPane`) to `/v1/web`.
+// opener (`OpenConversationProvider`, `useOpenConversation`) to `/v1/web`, and a Stop as p4 makes it (`stopConversation`,
+// `StopsDoc`) to `/v1/worker`.
 // `api.test.ts` pins the module graphs (`/v1` holds no Node module, a worker never reaches `/v1/server`); the bases'
 // file lists (`bases.test.ts`, with the base change detection) pin each base's files.
 
@@ -155,7 +156,6 @@ describe("the entry points", () => {
 			"MySignIns",
 			"NOT_ASKED",
 			"NO_TIME",
-			"NewSessionModels",
 			"NotesKind",
 			"NotesView",
 			"OpensWith",
@@ -468,6 +468,7 @@ describe("the entry points", () => {
 			"RemoteExecutionEnv",
 			"SessionHarness",
 			"SessionSettings",
+			"StopsDoc",
 			"StoreStorage",
 			"SubmissionSettled",
 			"ThingHarnessParts",
@@ -521,6 +522,7 @@ describe("the entry points", () => {
 			"section",
 			"shownText",
 			"sshConnection",
+			"stopConversation",
 			"thingHarness",
 			"thingMention",
 			"thingTools",
@@ -550,6 +552,7 @@ describe("the entry points", () => {
 				"AppSwitcher",
 				"AppTiles",
 				"Apps",
+				"AttachDrop",
 				"CheckRow",
 				"ChoiceList",
 				"ChoiceRow",
@@ -566,8 +569,10 @@ describe("the entry points", () => {
 				"EntryRenderers",
 				"ErrorLine",
 				"FileLink",
+				"FilePane",
 				"FilePicker",
-				"FilesPane",
+				"FilePreview",
+				"FileViewers",
 				"FirstLogin",
 				"FolderBrowse",
 				"FolderPicker",
@@ -656,6 +661,7 @@ describe("the entry points", () => {
 				"composerPart",
 				"createPortal",
 				"entryRenderer",
+				"fileViewer",
 				"followLinks",
 				"groupOf",
 				"groupView",
@@ -736,7 +742,6 @@ describe("the entry points", () => {
 				"useNames",
 				"useNarrowViewport",
 				"useNearestDefaults",
-				"useNewSessionModels",
 				"useOpenConversation",
 				"useOpenWorkspace",
 				"useOverriddenStart",
