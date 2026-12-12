@@ -138,5 +138,15 @@ export const catalog = {
 		remoteSigningIn: "Anmeldung…",
 		remoteSignInFailed:
 			"Radius konnte dich nicht bei diesem Pi anmelden. Lade die Seite neu, um es erneut zu versuchen.",
+		forwardsSignedOut:
+			"Dieses Pi ist nicht bei Radius angemeldet: Ein Eigentümer meldet es in den Einstellungen des Radius-Dings in Global an, um Ports weiterzuleiten.",
+		forwardsRemoteOff:
+			"Der Fernzugriff ist aus: Ein Eigentümer schaltet unter Fernzugriff in den Einstellungen des Radius-Dings „Dieses Pi bei Radius registrieren“ ein, um Ports dieses Geräts weiterzuleiten.",
+		noForward: "Diese Portweiterleitung gibt es nicht mehr.",
+		tooManyForwards: (count: number) => `Dieses Gerät hat schon ${count} Portweiterleitungen: Schließe zuerst eine.`,
+		ownPort: (port: number) => `Port ${port} gehört diesem Pi selbst: Er wird nie weitergeleitet.`,
+		forwardsFailed: "Die Portweiterleitungen des Rechners waren nicht erreichbar: Die Details sagen, was schiefging.",
+		machineNoForwards:
+			"Der Radius-Agent (pi-env) dieses Rechners ist zu alt, um Ports weiterzuleiten: Aktualisiere ihn auf dem Rechner.",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;

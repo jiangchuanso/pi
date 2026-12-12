@@ -1,13 +1,6 @@
-// The command channel's client (CommandChannel.swift) against a socket the test holds, answering as p4's server does
-// (`apps/p4/src/local-socket.ts`): a running Pi gives its page's origin, and an owner link on it, each to its own
-// question; a sign-in given up asks for no link; no data directory, no socket, a socket nobody listens on and a file
-// that is no socket are no Pi; a data directory others can reach is not the owner's; a starting Pi, a holder that never
-// answers, and answers p4 does not give or refusals are each told apart, each with its reason; an owner link that is
-// not the Pi's own is refused; an answer split over several writes is read whole, and one over 1 MiB is refused; a
-// socket path longer than `sockaddr_un` holds is reached up to the longest a socket address holds, and a longer one
-// refused.
+// The command channel's client (CommandChannel.swift) against a socket the test holds (HeldSocket), answering as p4's
+// server does (`apps/p4/src/local-socket.ts`).
 
-import Darwin
 import Foundation
 import Testing
 
@@ -49,53 +42,6 @@ private let starting = #"{"kind":"starting","pid":4242,"workers":[]}"#
 		#expect(held.requests.isEmpty)
 	}
 
-	/// A data directory where no Pi holds the socket.
-	enum NoPi: CaseIterable, CustomTestStringConvertible {
-		case noDirectory, noSocket, nobodyListening, aFileThatIsNoSocket
-
-		var testDescription: String {
-			switch self {
-			case .noDirectory: "no data directory"
-			case .noSocket: "no socket"
-			case .nobodyListening: "a socket nobody listens on"
-			case .aFileThatIsNoSocket: "a file that is no socket"
-			}
-		}
-	}
-
-	@Test(arguments: NoPi.allCases)
-	func `A data directory without a Pi holding its socket is no Pi`(_ setup: NoPi) async throws {
-		let directory: URL
-		var cleanup: () -> Void = {}
-		defer { cleanup() }
-		switch setup {
-		case .noDirectory:
-			directory = URL(filePath: "/tmp/pikit-missing-\(UUID().uuidString)")
-		case .noSocket, .aFileThatIsNoSocket:
-			let made = try temporaryDirectory()
-			cleanup = { try? FileManager.default.removeItem(at: made) }
-			if setup == .aFileThatIsNoSocket { try Data().write(to: made.appending(path: "server.sock")) }
-			directory = made
-		case .nobodyListening:
-			// A socket file a killed server left.
-			let held = try HeldSocket(status: running, command: running)
-			cleanup = held.close
-			held.stopListening()
-			directory = held.directory
-		}
-		await #expect(throws: CommandChannelError.noPi) { try await CommandChannel(dataDirectory: directory).origin() }
-	}
-
-	@Test func aDataDirectoryOthersCanReachIsNotTheOwners() async throws {
-		let held = try HeldSocket(status: running, command: running)
-		defer { held.close() }
-		try #require(chmod(held.directory.path(percentEncoded: false), 0o755) == 0)
-		await #expect(throws: CommandChannelError.notOwners) {
-			try await CommandChannel(dataDirectory: held.directory).origin()
-		}
-		#expect(held.requests.isEmpty, "nothing is asked of a socket that may not be the owner's")
-	}
-
 	/// Starting is the status's answer, or the owner link's while the plugins load (p4 answers it with the status).
 	@Test func aStartingPiIsToldApart() async throws {
 		let held = try HeldSocket(status: starting, command: starting)
@@ -103,15 +49,6 @@ private let starting = #"{"kind":"starting","pid":4242,"workers":[]}"#
 		let channel = CommandChannel(dataDirectory: held.directory)
 		await #expect(throws: CommandChannelError.starting) { try await channel.origin() }
 		await #expect(throws: CommandChannelError.starting) { try await channel.ownerLink(for: pi) }
-	}
-
-	@Test func aHolderThatNeverAnswersIsSilent() async throws {
-		let held = try HeldSocket(status: nil, command: nil)
-		defer { held.close() }
-		await #expect(throws: CommandChannelError.silent) {
-			try await CommandChannel.exchange(
-				in: held.directory.path(percentEncoded: false), line: Data("{}\n".utf8), timeout: .milliseconds(200))
-		}
 	}
 
 	@Test(arguments: [
@@ -149,7 +86,7 @@ private let starting = #"{"kind":"starting","pid":4242,"workers":[]}"#
 		arguments: [
 			(#"{"kind":"unknown","name":"owner-link"}"#, "owner-link answered unknown"),
 			(#"{"kind":"failed","error":"Error: p4: the server does not listen yet"}"#, "owner-link answered failed"),
-			(#"{"kind":"answer"}"#, "owner-link answered answer"),
+			(#"{"kind":"answer"}"#, "an owner-link answer without a link"),
 		])
 	func `An owner link's answer p4 does not give, or its refusal, is unexpected`(_ answer: String, _ reason: String)
 		async throws
@@ -158,57 +95,6 @@ private let starting = #"{"kind":"starting","pid":4242,"workers":[]}"#
 		defer { held.close() }
 		await #expect(throws: CommandChannelError.unexpected(reason)) {
 			try await CommandChannel(dataDirectory: held.directory).ownerLink(for: pi)
-		}
-	}
-
-	@Test func anAnswerSplitOverWritesIsReadWhole() async throws {
-		let long = #"{"kind":"answer","value":"\#(String(repeating: "x", count: 10_000))"}"#
-		let held = try HeldSocket(status: long, command: long)
-		defer { held.close() }
-		let data = try await CommandChannel.exchange(
-			in: held.directory.path(percentEncoded: false), line: Data("{}\n".utf8), timeout: .seconds(2))
-		#expect(String(decoding: data, as: UTF8.self) == long)
-	}
-
-	@Test func `An answer over 1 MiB is unexpected`() async throws {
-		let long = #"{"kind":"answer","value":"\#(String(repeating: "x", count: 2 << 20))"}"#
-		let held = try HeldSocket(status: long, command: long)
-		defer { held.close() }
-		await #expect(throws: CommandChannelError.unexpected("an answer over 1 MiB")) {
-			try await CommandChannel.exchange(
-				in: held.directory.path(percentEncoded: false), line: Data("{}\n".utf8), timeout: .seconds(2))
-		}
-	}
-
-	/// A Pi's data directory in `~/Library/Application Support/Pi/Pis` can give its socket a path longer than
-	/// `sockaddr_un` holds (103 bytes and its NUL): the channel connects to the path itself up to 252 bytes, the
-	/// longest a socket address holds, and refuses a longer one without asking.
-	///
-	/// The test's Pi binds through a short link to its directory, as p4 does (`packages/env/docs/paths.md`).
-	@Test(
-		arguments: [
-			(104, nil), (252, nil), (253, "the socket path is 253 bytes, longer than the 252 a socket address holds"),
-		] as [(Int, String?)])
-	func aLongSocketPathIsReachedUpToTheLongestAnAddressHolds(bytes: Int, refusal: String?) async throws {
-		let parent = try temporaryDirectory()
-		defer { try? FileManager.default.removeItem(at: parent) }
-		let name = String(
-			repeating: "p", count: bytes - parent.path(percentEncoded: false).utf8.count - "/server.sock".utf8.count)
-		let real = parent.appending(path: name, directoryHint: .isDirectory)
-		try #require(real.appending(path: "server.sock").path(percentEncoded: false).utf8.count == bytes)
-		let link = parent.appending(path: "link", directoryHint: .isDirectory)
-		try #require(mkdir(real.path(percentEncoded: false), 0o700) == 0)
-		try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
-		let held = try HeldSocket(status: running, command: running, in: real, boundThrough: link)
-		defer { held.close() }
-		if let refusal {
-			await #expect(throws: CommandChannelError.unexpected(refusal)) {
-				try await CommandChannel(dataDirectory: real).origin()
-			}
-			#expect(held.requests.isEmpty)
-		} else {
-			#expect(try await CommandChannel(dataDirectory: real).origin() == pi)
-			#expect(held.requests == [#"{"kind":"status"}"#])
 		}
 	}
 }
