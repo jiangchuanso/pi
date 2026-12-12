@@ -2,8 +2,8 @@
 // repository in a folder of the case's own. Pins: where skills are looked for, in pi's order (project ones first); a
 // folder holding a `SKILL.md` is a skill and nothing below it is looked at; dot entries and `node_modules` skipped; a
 // loose `.md` file counts right in a `.pi` skills folder and below the top of an `.agents` one, only with a
-// description; the folder's name when the frontmatter gives none; a `SKILL.md` without a description skipped; a name
-// taken by a skill found before skipped, naming that skill's file; the walk stops at the git root; the home's
+// description; the folder's name when the frontmatter gives none; a `SKILL.md` without a description skipped; a project
+// and a user skill of one name both listed, the project's first; the walk stops at the git root; the home's
 // `.agents/skills` counted once; a machine that fails a look otherwise than with an absence fails it whole.
 
 import assert from "node:assert/strict";
@@ -13,7 +13,8 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { type Context, BACKGROUND_CONTEXT as context } from "@earendil-works/p4/v1";
 import { FileError, NodeExecutionEnv } from "@earendil-works/p4/v1/server";
-import { foundSkills, type SkillsWhere } from "../skills-found.ts";
+import type { Where } from "../machine-paths.ts";
+import { foundSkills } from "../skills-found.ts";
 import type { FoundSkills } from "../skills-list.ts";
 
 /** An environment whose `listDir` fails as a lost connection does, for every path. */
@@ -52,22 +53,19 @@ function skill(fields: { readonly name?: string; readonly description?: string }
 }
 
 /** Where the case looks: its home, and its working folder (`repo/app` unless given). */
-function where(working = "repo/app", env = new NodeExecutionEnv({ cwd: "/" })): SkillsWhere {
+function where(working = "repo/app", env = new NodeExecutionEnv({ cwd: "/" })): Where {
 	return { env, home: join(folder, "home"), folder: join(folder, working) };
 }
 
 /** What a look found, as `[name, source, path relative to the case's folder]`. */
-async function listed(at: SkillsWhere = where()) {
+async function listed(at: Where = where()) {
 	const found = await foundSkills(at, context);
 	return found.skills.map((one) => [one.name, one.source, one.path.slice(folder.length + 1)] as const);
 }
 
-/** What a look left out, as `[path relative to the case's folder, reason]`. */
+/** The files a look left out for having no description, each relative to the case's folder. */
 function skippedOf(found: FoundSkills) {
-	return found.skipped.map(({ path, reason }) => [
-		path.slice(folder.length + 1),
-		reason.kind === "name-taken" ? `name taken by ${reason.by.slice(folder.length + 1)}` : reason.kind,
-	]);
+	return found.skipped.map(({ path }) => path.slice(folder.length + 1));
 }
 
 describe("where skills are found", () => {
@@ -149,20 +147,21 @@ describe("what counts as a skill", () => {
 		await put("repo/app/.pi/skills/notes.md", "# Notes\n");
 		const found = await foundSkills(where(), context);
 		assert.deepEqual(found.skills, []);
-		assert.deepEqual(skippedOf(found), [["repo/app/.pi/skills/bare/SKILL.md", "no-description"]]);
+		assert.deepEqual(skippedOf(found), ["repo/app/.pi/skills/bare/SKILL.md"]);
 	});
 
-	it("a project skill takes a name before a user one: the user's is left out, naming the project's", async () => {
+	it("lists a project and a user skill of one name both, the project's first", async () => {
 		const project = await put("repo/app/.pi/skills/commit/SKILL.md", skill({ description: "the project's" }));
-		await put("home/.pi/p4/skills/commit/SKILL.md", skill({ description: "the user's" }));
+		const user = await put("home/.pi/p4/skills/commit/SKILL.md", skill({ description: "the user's" }));
 		const found = await foundSkills(where(), context);
 		assert.deepEqual(
 			found.skills.map(({ description, path }) => [description, path]),
-			[["the project's", project]],
+			[
+				["the project's", project],
+				["the user's", user],
+			],
 		);
-		assert.deepEqual(skippedOf(found), [
-			["home/.pi/p4/skills/commit/SKILL.md", "name taken by repo/app/.pi/skills/commit/SKILL.md"],
-		]);
+		assert.deepEqual(found.skipped, []);
 	});
 
 	it("tells which skills the model may not invoke", async () => {

@@ -24,9 +24,8 @@ import { Project } from "@earendil-works/p4/v1/coding";
 import { type MachineId, ThisDevice } from "@earendil-works/p4/v1/environments";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/p4/v1/server";
 import { SessionWorkspace } from "@earendil-works/p4/v1/sessions";
-import { ids, owner, person, type TestServer, testServer } from "@earendil-works/p4/v1/testing";
+import { ids, owner, person, type TestServer, testServer, within } from "@earendil-works/p4/v1/testing";
 import { BY } from "../../../test/things/kind-server.ts";
-import { within } from "../../../test/until.ts";
 import { HOME_FOLDER } from "../listed-location.ts";
 import { type FoundSkills, SkillsList } from "../skills-list.ts";
 
@@ -138,7 +137,7 @@ describe("the skills a location gives", () => {
 		await mkdir(dirname(bare), { recursive: true });
 		await writeFile(bare, "# No frontmatter\n");
 		const found = await listed(held(), (value) => value.skipped.length > 0, "the file left out");
-		assert.deepEqual(found.skipped, [{ path: bare, source: "project", reason: { kind: "no-description" } }]);
+		assert.deepEqual(found.skipped, [{ path: bare, source: "project" }]);
 	});
 
 	it("shows a skill created later", async () => {

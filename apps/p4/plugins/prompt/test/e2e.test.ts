@@ -26,20 +26,20 @@ import { fileURLToPath } from "node:url";
 import { collectedByKey, BACKGROUND_CONTEXT as context, defineFacet, ThingsList } from "@earendil-works/p4/v1";
 import { MachineV1, ThisDevice } from "@earendil-works/p4/v1/environments";
 import {
+	builtInPlugin,
 	ids,
+	pluginFacet,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
 	testHarness,
 	testServer,
+	thingsStore,
 } from "@earendil-works/p4/v1/testing";
 import { fauxAssistantMessage, ROOT_CONVERSATION_ID } from "@earendil-works/p4/v1/worker";
 import type { OpenHarness } from "@earendil-works/p4/v1/worker/harness";
 import { type HeldThing, interfaceSlot } from "@earendil-works/p4/v1/worker/harness";
-import { type MentionExpanderEntry, MentionExpanders } from "@earendil-works/p4/v1/worker/mentions";
-import { ThingsStore } from "../../../src/things/contract.server.ts";
-import { eventually } from "../../../test/until.ts";
-import environmentsWorker from "../../environments/worker.ts";
+import { type MentionExpanderEntry, MentionExpanders, SlashRewrites } from "@earendil-works/p4/v1/worker/mentions";
 import {
 	FAUX,
 	type HarnessWorld,
@@ -49,14 +49,18 @@ import {
 	PROVIDER,
 	SENDER,
 	SETTINGS,
-} from "../../harness/test/world.ts";
+} from "../../../test/harness-world.ts";
+import { eventually } from "../../../test/until.ts";
 import { AgentsFilesKind, InstructionsKind } from "../contract.ts";
 import promptWorker from "../worker.ts";
 
 /** The prompt plugin's worker facet. */
 const PROMPT_WORKER = { name: "pi.prompt", facet: promptWorker };
 
-/** A stand-in for the mentions plugin's worker facet: the registry the skill mention's expander joins, served. */
+/**
+ * A stand-in for the mentions plugin's worker facet: the registries the prompt plugin's worker joins (the skill
+ * mention's expander, the templates' slash rewrite), served.
+ */
 const MENTIONS_WORKER = {
 	name: "pi.mentions",
 	facet: defineFacet((host) => {
@@ -64,6 +68,7 @@ const MENTIONS_WORKER = {
 			compose: (table, { report }) =>
 				collectedByKey<MentionExpanderEntry>(table, (entry) => entry.type.name, report),
 		});
+		host.serve(SlashRewrites, { compose: (table) => table[0]?.value ?? null });
 	}),
 };
 
@@ -114,8 +119,8 @@ const DEVICE_HELD = {
 	granted: new Set(["work"]),
 } as unknown as HeldThing;
 
-/** The machine part's slot: where the sessions plugin's holding lists the machines for the environments plugin's part. */
-const MACHINES_SLOT = interfaceSlot(MachineV1.name, "pi.environments");
+/** The machine part's slot: the holding's machines for the environments plugin's part, named as a Pi names it. */
+const MACHINES_SLOT = interfaceSlot(MachineV1.name, "environments");
 
 let world: HarnessWorld | undefined;
 /** The AGENTS.md files case's folder: the machine's home and the working folder are in it. */
@@ -210,7 +215,7 @@ describe("AGENTS.md files in the harness", () => {
 		await writeFile(join(work, "AGENTS.md"), "Use npm.");
 		world = await harnessWorld(context, {
 			settings: { ...SETTINGS, location: { machine: DEVICE, folder: ids.folder(work) } },
-			facets: [{ name: "pi.environments", facet: environmentsWorker }, PROMPT_WORKER, MENTIONS_WORKER],
+			facets: [await pluginFacet(builtInPlugin("environments"), "worker", context), PROMPT_WORKER, MENTIONS_WORKER],
 		});
 		const holding = (agentsFiles: readonly HeldThing[]) =>
 			holdingOf({
@@ -285,7 +290,7 @@ describe("AGENTS.md files in the harness", () => {
 		await writeFile(join(deep, "AGENTS.md"), "Use pnpm.");
 		world = await harnessWorld(context, {
 			settings: { ...SETTINGS, location: { machine: DEVICE, folder: ids.folder(deep) } },
-			facets: [{ name: "pi.environments", facet: environmentsWorker }, PROMPT_WORKER, MENTIONS_WORKER],
+			facets: [await pluginFacet(builtInPlugin("environments"), "worker", context), PROMPT_WORKER, MENTIONS_WORKER],
 		});
 		world.hold(
 			holdingOf({
@@ -324,7 +329,7 @@ describe("AGENTS.md files in the harness", () => {
 		const at = (path: string) => ({ ...SETTINGS, location: { machine: DEVICE, folder: ids.folder(path) } });
 		world = await harnessWorld(context, {
 			settings: at(work),
-			facets: [{ name: "pi.environments", facet: environmentsWorker }, PROMPT_WORKER, MENTIONS_WORKER],
+			facets: [await pluginFacet(builtInPlugin("environments"), "worker", context), PROMPT_WORKER, MENTIONS_WORKER],
 		});
 		world.hold(
 			holdingOf({
@@ -405,9 +410,9 @@ describe("AGENTS.md files hidden in a session", () => {
 	};
 
 	it("says no file applies while Pi's are hidden in the session, and reads the global file once shown again", async () => {
-		const store = await t!.host.get(ThingsStore, {}, context);
+		const store = await thingsStore(t!.host, context);
 		const pis = await t!.host.root(async (ctx) => {
-			const pi = (await store.workspaces.one.page({ workspace: h!.workspace }, 1, ctx)).items[0]!.parent;
+			const pi = (await store.workspace(h!.workspace, ctx))!.parent;
 			const things = await ctx.get(ThingsList, { workspace: pi, kind: AgentsFilesKind.name, from: "here" });
 			// The list is sent only while followed: one look, then let go.
 			const listed = await things.list.watch(ctx);
