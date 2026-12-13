@@ -16,7 +16,8 @@ server's start itself.
 
 | Command (in `apps/p4`) | What |
 | --- | --- |
-| `npm run check` | Biome and TypeScript, `bench/**` included (the root check skips `apps/`) |
+| `npm run check` | Biome and TypeScript, `bench/**` included (the root check skips `apps/`), then `check:stored` |
+| `npm run check:stored`; `npm run check:stored -- --write` | the base's, every built-in plugin's and every recipe's stored definitions against their `stored.json` (`scripts/check-stored.ts`, as `p4 stored` checks a repository: [data.md](data.md) "The repo check"); `--write` adds the versions a file lacks |
 | `npm run check:doc-imports` | every name the docs' code imports from `@earendil-works/p4/v1…` type-checked against the entry points and contracts, each miss with its doc and line (`scripts/check-doc-imports.sh`; prose mentions such as "`X` (`/v1/web`)" are grepped by hand) |
 | `node --conditions=source --disable-warning=ExperimentalWarning --test --test-timeout=120000 <file>` | one test file |
 | `npm test` | the whole suite (with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`, its browser tests too): in the background after a change to the base, `/v1*`, the things layer, the harness, Chord or Durable; not a condition for the push ([process.md](process.md) "Check") |
@@ -347,7 +348,8 @@ menu's direction and the phone's real drawer; `notes-view.test.ts` the renders i
   test that reads it checks for text only it wrote (a look's own, `plugins/transcript/test/transcript-view.test.ts`
   "Copy on an answer").
 - **Every look:** `PHONE`, `DESKTOP`, light and dark; each case ends with `page.browser.errors` and
-  `page.server.errors` empty. `onEveryPage` runs a component on its probe without the chrome;
+  `page.server.errors` empty. A test server's `errors` holds its failures only: an apply's note that it still waits
+  (every minute it goes on, as under load) is no failure and goes to `waiting`. `onEveryPage` runs a component on its probe without the chrome;
   an app loops over `LOOKS` (`test/page-tools.ts`) with `openPage`.
 - **Visibility, not existence.** `querySelector(...) !== null` passes on a page rendered hidden or blank, and
   `x?.closest(...) !== null` passes when `x` is missing. Wait for the element itself, then assert
