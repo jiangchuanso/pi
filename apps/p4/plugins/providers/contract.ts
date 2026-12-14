@@ -1,18 +1,21 @@
 // The providers plugin's contract (`@earendil-works/p4/v1/providers`, target §7, §14): the model provider interface
-// (`pi.providers.model-provider`, `ModelProviderV1`) with one kind per pi-ai built-in provider (`pi.providers.<id>`), a
-// model's summary as pickers show it, and `SessionModels`, which model providers some agents in a workspace may Use: a
-// session's own agents, or a new session's agents there. A finished sign-in's credential stays on the server; only its
-// attempt id reaches a make. One model provider's model rows are the plugin's own (`own.ts`).
+// (`pi.providers.model-provider`, `ModelProviderV2`, its first version `ModelProviderV1`) with one kind per pi-ai
+// built-in provider (`pi.providers.<id>`), a model's summary as pickers show it, and `SessionModels`, which model
+// providers some agents in a workspace may Use: a session's own agents, or a new session's agents there. A finished
+// sign-in's credential stays on the server; only its attempt id reaches a make. One model provider's model rows are the
+// plugin's own (`own.ts`).
 
 import {
 	arr,
 	type Brand,
 	bool,
 	editor,
+	evolveInterface,
 	type IdOf,
 	int,
 	listOf,
 	lit,
+	MessageSchema,
 	map,
 	method,
 	nul,
@@ -88,18 +91,34 @@ export const ModelInfo = obj({
 export type ModelInfo = Static<typeof ModelInfo>;
 
 /**
- * What everyone let in on a model provider sees: its pi-ai provider (`providerType` its id, `providerName` its name,
- * "Anthropic"), how it signed in, whether its credential needs sign-in again (`signInAgain`), and its account's models.
+ * Whether a model provider's models can be listed now: `listed` (its `models` list says which), or `failed` with why
+ * (its provider's module won't load, say: `message` in the reader's words, `details` the error's own text), its
+ * `models` list empty while so. A failure is told as data, never as a list that doesn't answer: a session's list
+ * doesn't wait for such a provider.
+ */
+export const ModelCatalog = union([
+	obj({ kind: lit("listed") }),
+	obj({ kind: lit("failed"), message: MessageSchema, details: str() }),
+]);
+
+/** Whether a model provider's models can be listed now (see `ModelCatalog`). */
+export type ModelCatalog = Static<typeof ModelCatalog>;
+
+/**
+ * What everyone let in on a model provider sees of its login: its pi-ai provider (`providerType` its id,
+ * `providerName` its name, "Anthropic"), how it signed in, whether its credential needs sign-in again (`signInAgain`),
+ * and whether its models can be listed now (`catalog`). Its account's models are a list of their own
+ * (`ModelProviderV2`'s `models`).
  */
 export const ModelProviderInfo = obj({
 	providerType: ProviderTypeId,
 	providerName: str(),
 	method: SignInMethod,
 	status: oneOf("signedIn", "signInAgain"),
-	models: arr(ModelInfo),
+	catalog: ModelCatalog,
 });
 
-/** What everyone let in on a model provider sees (see `ModelProviderInfo`). */
+/** What everyone let in on a model provider sees of its login (see `ModelProviderInfo`). */
 export type ModelProviderInfo = Static<typeof ModelProviderInfo>;
 
 /** One model request's auth (pi-ai's `AuthResult`): its key, headers and address, the provider's settings, a label. */
@@ -112,16 +131,23 @@ export const RequestAuth = obj({
 /** One model request's auth (see `RequestAuth`). */
 export type RequestAuth = Static<typeof RequestAuth>;
 
+/** Version 1's `info`: also its account's models, one value. Kept for its history. */
+const ModelProviderInfoV1 = obj({
+	providerType: ProviderTypeId,
+	providerName: str(),
+	method: SignInMethod,
+	status: oneOf("signedIn", "signInAgain"),
+	models: arr(ModelInfo),
+});
+
 /**
- * A model provider (`pi.providers.model-provider`): `info` for everyone let in on it; Read, for people (Viewer), lets
- * them in (no member: a settings section shows the login that applies to them); Use, for agents (Viewer), gives
- * `authorize` (one request's auth, refreshed on the server when it expired); Manage, for people (Admin's: its maker),
- * gives Read and `signInAgain` (the caller's finished sign-in replaces the credential).
+ * Version 1 of the model provider interface: `info` with its account's models in it. A kind born on it starts its
+ * chain here (`implements: ModelProviderV1`) and moves on with `evolve(…, { implements: ModelProviderV2 })`.
  */
 export const ModelProviderV1 = providersPlugin.interface("model-provider", {
 	version: 1,
 	// Plain: everyone let in sees it.
-	state: { info: ModelProviderInfo },
+	state: { info: ModelProviderInfoV1 },
 	methods: {
 		/** One request's auth, as the provider's credential gives it now (refreshed here when it expired). */
 		authorize: method(obj({}), RequestAuth),
@@ -137,8 +163,38 @@ export const ModelProviderV1 = providersPlugin.interface("model-provider", {
 	},
 });
 
+/**
+ * A model provider (`pi.providers.model-provider`): `info` (its login) and `models` (its account's models, a list by
+ * name then id, an unchanged model keeping its row) for everyone let in on it; Read, for people (Viewer), lets them in
+ * (no member: a settings section shows the login that applies to them); Use, for agents (Viewer), gives `authorize`
+ * (one request's auth, refreshed on the server when it expired); Manage, for people (Admin's: its maker), gives Read
+ * and `signInAgain` (the caller's finished sign-in replaces the credential). Version 2 took the models out of `info`
+ * into their own list (each change sent as the rows it changes, the status line no longer drawn again for a model)
+ * and says whether they can be listed now (`info.catalog`):
+ * a holder of a kind version implementing version 1 (a page from before) sees no models until it reloads.
+ */
+export const ModelProviderV2 = evolveInterface(
+	ModelProviderV1,
+	// Plain, both: everyone let in sees them.
+	(e) => e.state("info", ModelProviderInfo).addState("models", listOf(ModelInfo)),
+	// Version 1's `info` carried the models and no catalog; a mapping sees only `info`, so an old holder gets none.
+	{
+		1: {
+			state: {
+				info: ({ providerType, providerName, method, status }: ModelProviderInfo) => ({
+					providerType,
+					providerName,
+					method,
+					status,
+					models: [],
+				}),
+			},
+		},
+	},
+);
+
 /** A model provider's id: a thing of any kind implementing `pi.providers.model-provider`. */
-export type ProviderId = IdOf<typeof ModelProviderV1>;
+export type ProviderId = IdOf<typeof ModelProviderV2>;
 export const ProviderId = str<ProviderId>();
 
 /** A make's input: a person's finished sign-in, never a secret. */
@@ -151,7 +207,9 @@ const ModelProviderInputV3 = obj({ attempt: opt(AttemptId), source: opt(lit("rad
  * The kind of pi-ai's built-in provider `providerType`, `<plugin>.<id>`: a model provider people make by signing in.
  * Version 2 adds `source` (where its credential comes from, `LoginSourceInfo`), plain: everyone let in sees it, as
  * `info`. Version 3 added the Radius plugin's link (a source and a make input); version 4 drops it again (the Radius
- * plugin's models are its own kind's). Older pages reload.
+ * plugin's models are its own kind's; version 3's holders are refused, a page from before reloads); version 5
+ * implements `ModelProviderV2` (its models a list of their own: a holder of an older version sees none until it
+ * reloads).
  */
 function builtInModelProvider(providerType: string) {
 	return providersPlugin
@@ -166,7 +224,8 @@ function builtInModelProvider(providerType: string) {
 		})
 		.evolve((e) => e.addState("source", LoginSourceInfo))
 		.evolve((e) => e.state("source", LoginSourceInfoV3), { input: ModelProviderInputV3 })
-		.evolve((e) => e.state("source", LoginSourceInfo), { input: ModelProviderInput });
+		.evolve((e) => e.state("source", LoginSourceInfo), { input: ModelProviderInput })
+		.evolve((e) => e, { implements: ModelProviderV2 });
 }
 
 /** One kind per pi-ai built-in provider, in `BUILT_IN_PROVIDERS`' order (pinned to pi-ai by a test). */

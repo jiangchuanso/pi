@@ -1,15 +1,17 @@
 // Radius's models in Pi on their Settings face: the status line under the name (signed in through Global → Radius, or
 // that Global → Radius needs a sign-in: the provider has no sign-in of its own), and the Settings part: its models
-// ("Models 16 ›", the providers plugin's `ModelsRow`) and, for a reader who may open it, "Open Global → Radius", where
-// an owner signs the Pi in. Everyone let in on the provider sees the same.
+// ("Models 16 ›", the providers plugin's `ModelsRow`; why they can't be listed while so) and, for a reader who may open
+// it, "Open Global → Radius", where an owner signs the Pi in. Everyone let in on the provider sees the same.
 
-import { Text } from "@earendil-works/elanor-react";
+import { Stack, Text } from "@earendil-works/elanor-react";
 import { PI_WORKSPACE, type WorkspaceId } from "@earendil-works/p4/v1";
 import {
+	ErrorLine,
 	RowList,
 	type ThingSettingsProps,
 	useLinks,
 	useMessages,
+	useMessageText,
 	useThings,
 	useWorkspace,
 	ValueRow,
@@ -20,11 +22,14 @@ import { messages } from "./messages.ts";
 import { SETTINGS } from "./own.ts";
 import styles from "./settings.module.css";
 
-/** What the status line and the Settings part read: the provider's `info`, plain. */
-export const MODELS_READ = ["info"] as const;
+/** What the status line reads: the provider's `info`, plain (never drawn again for a model). */
+export const STATUS_READ = ["info"] as const;
+
+/** What the Settings part reads: also its models. */
+export const SETTINGS_READ = ["info", "models"] as const;
 
 /** The status line: see the file's head. */
-export function RadiusModelsStatus({ held }: ThingSettingsProps<typeof RadiusModels, typeof MODELS_READ>) {
+export function RadiusModelsStatus({ held }: ThingSettingsProps<typeof RadiusModels, typeof STATUS_READ>) {
 	const { t } = useMessages(messages);
 	const { status } = held.data.info;
 	return (
@@ -36,13 +41,17 @@ export function RadiusModelsStatus({ held }: ThingSettingsProps<typeof RadiusMod
 }
 
 /** The Settings part: see the file's head. */
-export function RadiusModelsSettings({ held }: ThingSettingsProps<typeof RadiusModels, typeof MODELS_READ>) {
-	const { models, providerName } = held.data.info;
+export function RadiusModelsSettings({ held }: ThingSettingsProps<typeof RadiusModels, typeof SETTINGS_READ>) {
+	const { info, models } = held.data;
+	const text = useMessageText();
 	return (
-		<RowList data={{ "data-radius-models-settings": "" }}>
-			<ModelsRow models={models} providerName={providerName} />
-			<GlobalRadius />
-		</RowList>
+		<Stack gap="xxSmall">
+			<RowList data={{ "data-radius-models-settings": "" }}>
+				<ModelsRow models={models.rows} providerName={info.providerName} />
+				<GlobalRadius />
+			</RowList>
+			{info.catalog.kind === "failed" ? <ErrorLine text={text(info.catalog.message)} /> : null}
+		</Stack>
 	);
 }
 

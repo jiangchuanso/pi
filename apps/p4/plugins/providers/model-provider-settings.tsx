@@ -1,10 +1,11 @@
 // A model provider's Settings part (each built-in kind's, on its Settings face): its models, "Models 16 ›" opening the
-// list in a sheet (with a search field when the list is long), and, with Manage, Sign in again: the sign-in form in a
-// sheet, its finished attempt handed to `signInAgain`; and its status line under the name (`modelProviderStatus`:
-// "Signed in · subscription", "Signed in · From environment variable OPENAI_API_KEY", with "· changes aren't picked up
-// until Pi restarts" while the server can't follow that variable, or that it needs signing in again). Readers without
-// Manage, and every reader where the part is shown read-only, see the same without Sign in again. "Models 16 ›" with
-// its sheet is also any model provider kind's (`ModelsRow`, `/v1/web/providers`).
+// list in a sheet (with a search field when the list is long), why they can't be listed while so (`info.catalog`), and,
+// with Manage, Sign in again: the sign-in form in a sheet, its finished attempt handed to `signInAgain`; and its status
+// line under the name (`modelProviderStatus`: "Signed in · subscription", "Signed in · From environment variable
+// OPENAI_API_KEY", with "· changes aren't picked up until Pi restarts" while the server can't follow that variable, or
+// that it needs signing in again). Readers without Manage, and every reader where the part is shown read-only, see the
+// same without Sign in again. "Models 16 ›" with its sheet is also any model provider kind's (`ModelsRow`,
+// `/v1/web/providers`).
 
 import { Search, Stack, Text } from "@earendil-works/elanor-react";
 import type { FlowName } from "@earendil-works/p4/v1/auth";
@@ -17,6 +18,7 @@ import {
 	type ThingSettingsProps,
 	useAction,
 	useMessages,
+	useMessageText,
 	useSheet,
 	ValueRow,
 } from "@earendil-works/p4/v1/web";
@@ -38,8 +40,8 @@ const SIGN_IN_SHEET = "sign-in-again";
 /** The models' list's sheet. */
 const MODELS_SHEET = "models";
 
-/** The Settings part shows the provider's models and Sign in again. */
-export const SETTINGS_READ = ["info"] as const;
+/** The Settings part shows the provider's models and Sign in again (its provider's name: the sheet's). */
+export const SETTINGS_READ = ["info", "models"] as const;
 
 /** The status line shows its sign-in status and where its sign-in comes from. */
 export const STATUS_READ = ["info", "source"] as const;
@@ -94,14 +96,15 @@ function ModelProviderSettings({
 	readonly readOnly: boolean;
 }) {
 	const { t } = useMessages(messages);
-	const { info } = held.data;
+	const { info, models } = held.data;
+	const text = useMessageText();
 	const sheet = useSheet();
 	const action = useAction(held);
 	const again = readOnly ? undefined : held.can.manage?.signInAgain;
 	return (
 		<Stack data-providers-settings gap="xxSmall">
 			<RowList>
-				<ModelsRowView models={info.models} providerName={info.providerName} />
+				<ModelsRowView models={models.rows} providerName={info.providerName} />
 				{again === undefined ? null : (
 					<ActionRow
 						data={{ "data-providers-sign-in-again": "" }}
@@ -111,6 +114,7 @@ function ModelProviderSettings({
 					/>
 				)}
 			</RowList>
+			{info.catalog.kind === "failed" ? <ErrorLine text={text(info.catalog.message)} /> : null}
 			{again !== undefined && sheet.isOpen(SIGN_IN_SHEET) ? (
 				<SheetFrame onClose={sheet.close} title={t("signInAgain")}>
 					<SignInForm

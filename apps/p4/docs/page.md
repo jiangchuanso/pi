@@ -445,34 +445,18 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
 - Styles: a CSS module beside the component, Elanor's tokens only (`var(--semantic-color-text-secondary)`,
   `var(--semantic-dimension-space-gap-small)`, `--semantic-font-family-ui`/`-prose`), never a fixed colour or size.
   Safe areas with a fallback: `var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))`.
-- **Selection is off by default, as in a native app** (`src/web/reset.css`): a drag or a long press never catches the
-  chrome (bars, tabs, labels, row labels), whose text shows the arrow. Selectable already: fields (inputs that take
-  text, `textarea`, an editable element, read-only ones too, a `[role="textbox"]`) and code (`pre`, `code`, `samp`,
-  but not inside a link, a button, a label, a `summary`, a menu's item, an option or a tab: there it is the control's
-  label). Content opts in in its own CSS module, on the class that already styles it (a class added where it has none),
-  a region rather than each text (a message's text, a note's body, a call's card), with both properties, as Safari
-  (macOS and iOS) reads only the prefixed one and Chord's build adds no prefixes:
+- **Selection is off by default** (`src/web/reset.css`); fields and code (`pre`, `code`, `samp`, but not inside a link or
+  a button) are selectable there. Content opts in in its own CSS module with both properties, as Safari (macOS and
+  iOS) reads only the prefixed one. The cursor stays the page's arrow over content; only fields show the text cursor:
   ```css
   .body {
-  	cursor: auto;
   	-webkit-user-select: text;
   	user-select: text;
   }
   ```
-  Content is what a person would copy: what was said and answered, a thought, a call's card, a note, an error
-  (`ErrorLine`'s line opts in; a failure line of your own opts in too), a read-only row's value (`ValueRow`,
-  `TextRow`), a path, an address, an id, a fact found. A screen's title, a row's label, a button's words and a picture
-  are chrome. **New content text opts in in the change that adds it**; a review checks for it, and a browser test of
-  the view pins one case per kind of content (`plugins/transcript/test/transcript-view.test.ts`, "selects what was
-  said and answered…").
-  Inside an opted-in region, a control follows the region unless it sets its own selection. Elanor's `Button`,
-  `IconButton` (`CopyButton` among them), `Menu.Item`, `SideNavigation`'s trigger, `Notice`'s action and close,
-  `FileTree`'s item and `Ticker`'s line set none (`ContextMenu`'s trigger on touch screens); its `Chip`,
-  `Collapsible.Trigger`, `Timeline.Trigger`, `ImageViewer.Trigger`, `Tabs`, `Link` and `Message`'s Show more don't, nor
-  does a plain `button`. A mention's chip follows its message on purpose: a copy leaves out what can't be selected, and
-  its words are part of the said text. A control or a picture in content that must not be caught turns selection off
-  in its own module (the transcript's picture grid, `rows/images.module.css`; a command's `$` in its code block,
-  `plugins/tools/code-block.module.css`); elsewhere it is off already.
+  A control inside content that must not be copied turns selection off in its own module (the transcript's picture
+  grid, a command's `$`). **New content text opts in in the change that adds it** (pinned by "selects what was said and
+  answered…" in `plugins/transcript/test/transcript-view.test.ts`).
 - Design desktop and phone before building; Max's specs are the target:
   [Message](https://radius.earendil.com/artifact/01m8eyjht2e1d8anth59tfaf6c),
   [Chip](https://radius.earendil.com/artifact/01m8965m20evav64f0kaxyznek),
@@ -525,6 +509,25 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   document's scrolling: on every page whose document scrolled before (all but a session's transcript, which scrolls in
   its own scroller), the browser's toolbar no longer shrinks as the page scrolls, and a tap on the status bar no longer
   scrolls to the top.
+- **Back keeps your own scrollers too** (`plugins/chrome/scrollers.ts`): every element inside the main area that scrolls
+  (a pane's `overflow: auto`, an app's screen below its header, a list) keeps its position per history entry as the main
+  area does, also over a reload, though the screen Back returns to is drawn anew. You do nothing for it: the chrome
+  hears every scroll inside the main area and knows the element by its place in the tree (from the main area down, each
+  element's tag, its `class` and its index among siblings with both), puts it back once an element at that place is
+  drawn, however late its screen draws it (until the person acts on the main area or the page moves on), and again as
+  its content grows, by the main area's rules above (500 ms of quiet, the person's act or another scroll ends it). So
+  draw the same tree at the same entry: a scroller whose ancestors' classes changed (a state class on a wrapper) or that
+  sits among a varying number of like siblings is not found and starts at its start. Keep state in data attributes, not
+  classes, on a scroller's ancestors. A scroller left at its content's end is put at its end, where it is then. A
+  scroller in a sheet or a popup (a portal outside the main area) is not kept: Back closes it.
+- **A list keeps its reader's row, not the pixel**: rows whose heights may come out otherwise when the list is drawn
+  again (a virtual list's rows, estimated until drawn; rows loaded anew) carry `data-scroll-anchor="<a key stable for
+  the row>"`. The chrome keeps the rows the scroller showed with their offsets, and on Back puts the first of them drawn
+  at its offset again, at the pixel position until one is drawn, however the rows above it measure now (the transcript's
+  rows: `plugins/transcript/list/virtual-list.tsx`). A list that places itself as it mounts (follows its end, jumps to
+  the chosen row) must yield while the chrome puts it back: the scroller carries `data-restoring` meanwhile (`"end"`
+  while it goes to its end, which such a list follows anyway), so a scroll then is the reader's place, not one to undo
+  (the transcript: a restore away from the end stops its following).
 - Sheets draw in `SheetFrame { title: string, onClose, children }` (modal from 48rem, drawer below); every dismissal
   calls `onClose`, which is your `sheet.close()`, and its close button is `[data-sheet-close]`
   (`plugins/things/sheet-frame.tsx`). A question before an act is the one confirm, `ConfirmSheet { title, text, act,

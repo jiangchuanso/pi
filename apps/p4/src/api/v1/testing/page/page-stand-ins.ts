@@ -153,6 +153,14 @@ export type StandInBehavior = {
 	/** A Selection's rows under a workspace, in its order (a row left out: aged out). */
 	setRows(selection: { readonly name: string }, workspace: WorkspaceId, rows: readonly ThingOrWorkspaceId[]): void;
 	setPreference(preference: Preference, value: JsonValue): void;
+	/**
+	 * Makes the page's new acquisitions of `Type` (by its contract's name: each plugin bundles its own copy) fail with
+	 * `words` (`null`: acquired as usual again): such a hold answers `failed`, `error` the words, as a hold the host
+	 * refused does; the held store's report of it is the test's own, never one of `errors`. Only a new acquisition
+	 * fails: a reference held already, or lingering (a reader mounted again within the linger takes it back), stays as
+	 * it is; and a refusal its readers share lasts until its last reader leaves.
+	 */
+	failHolds(Type: { readonly name: string }, words: string | null): void;
 	/** The viewport (its media queries tell the page when they cross), and the colour scheme. */
 	setViewport(viewport: Viewport, colorScheme?: "light" | "dark"): void;
 	setLanguage(language: string): void;
@@ -197,8 +205,11 @@ export type PageStandIns = {
 	 * read: each render's key (`null` without one), in the order React rendered them.
 	 */
 	rendered(name: string): readonly (string | null)[];
-	/** The person's Back and Forward. */
-	back(): void;
+	/**
+	 * The person's Back and Forward; `told: "popstate"` tells Back by `popstate` alone, as WebKit tells a cross-origin
+	 * frame (no `currententrychange`).
+	 */
+	back(told?: "popstate"): void;
 	forward(): void;
 	/**
 	 * Unmounts the page and lets go of every reference it held, then closes its hosts, its history (a traversal under
@@ -272,7 +283,7 @@ export async function pageStandIns(options: PageStandInsOptions, context: Contex
 			},
 			screen: getQueriesForElement(dom.window.document.body),
 			user: userEvent.setup({ document: dom.window.document }),
-			behavior: behaviorOf(model, language),
+			behavior: behaviorOf(model, language, failingHolds(host)),
 			log: { moves: recorded.moves, calls: calls.log },
 			frames,
 			history: historyOf(recorded),
@@ -283,7 +294,7 @@ export async function pageStandIns(options: PageStandInsOptions, context: Contex
 				renders.delete(name);
 				return keys;
 			},
-			back: () => recorded.traverse(-1),
+			back: (told) => recorded.traverse(-1, told ?? "both"),
 			forward: () => recorded.traverse(1),
 			close: (ctx) => {
 				// The history ends first: nothing the close does (a sheet released at the unmount, a facet's close that
@@ -336,6 +347,8 @@ function pageWindow(
 		sizes,
 	);
 	opened.dom = dom;
+	// A traversal's `popstate` on the page's window, right after its entry change, as a browser fires it.
+	recorded.addEventListener("popstate", () => dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate")));
 	closers.push(() => dom.window.close());
 	closers.push(() => recorded.end());
 	// The page's start, as its entry makes it: the sheets' coordinator, the entry keyed (`useScreenId`). The window is
@@ -486,9 +499,14 @@ function Holds(): ReactNode {
 	);
 }
 
-/** The setters of `model`, and the device's (its viewport, its language through `language`). */
-function behaviorOf(model: StandInModel, language: { setDevice(preferred: readonly string[]): void }): StandInBehavior {
+/** The setters of `model`, the device's (its viewport, its language through `language`) and the page's holds'. */
+function behaviorOf(
+	model: StandInModel,
+	language: { setDevice(preferred: readonly string[]): void },
+	failHolds: StandInBehavior["failHolds"],
+): StandInBehavior {
 	return {
+		failHolds,
 		setFacts: (row, facts) => model.setFacts(row, facts),
 		setMark: (row, mark, value) => model.setMark(row, mark, value),
 		setTicks: (row, ticks) => model.setTicks(row, ticks),
@@ -505,6 +523,37 @@ function behaviorOf(model: StandInModel, language: { setDevice(preferred: readon
 }
 
 /**
+ * `failHolds` over the page's host `host`: its `hold` wrapped once, throwing for a contract named failing, as a host
+ * refusing the hold throws (its params refused, its contract unknown).
+ */
+function failingHolds(host: Host<P4Principal>): StandInBehavior["failHolds"] {
+	const failing = new Map<string, string>();
+	const hold = host.hold.bind(host);
+	Object.assign(host, {
+		hold: (...args: Parameters<typeof hold>) => {
+			const words = failing.get(args[0].name);
+			if (words !== undefined) throw new HoldFailure(words);
+			return hold(...args);
+		},
+	});
+	return (Type, words) => {
+		if (words === null) failing.delete(Type.name);
+		else failing.set(Type.name, words);
+	};
+}
+
+/** The error a hold `failHolds` fails throws: its words, under a name no page code's error has. */
+class HoldFailure extends Error {
+	constructor(words: string) {
+		super(words);
+		this.name = HOLD_FAILURE;
+	}
+}
+
+/** `HoldFailure`'s name: a `console.error` line holding it (the held store's report of it) is the test's, no error. */
+const HOLD_FAILURE = "StandInHoldFailure";
+
+/**
  * Records into `errors` every `console.error`, into `warnings` every line `reportWarning` writes (each an error too
  * unless `allowed` says why not; all still printed), and into `renders` React's renders (`renders.ts`); answers how to
  * stop, which throws naming the warnings not allowed (one written as the page closes too: a component unmounting
@@ -518,6 +567,8 @@ function recording(
 ): (context: Context) => Promise<void> {
 	const original = { error: console.error, warn: console.warn };
 	console.error = (...args: unknown[]) => {
+		// A hold the test failed (`failHolds`) is reported as the held store reports any refused hold: asked for.
+		if (args.some((arg) => typeof arg === "string" && arg.includes(HOLD_FAILURE))) return;
 		errors.push(args.length === 1 ? args[0] : args);
 		original.error(...args);
 	};

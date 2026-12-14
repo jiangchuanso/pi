@@ -24,14 +24,15 @@ import { AttemptId, FlowName } from "@earendil-works/p4/v1/auth";
 import {
 	ListedProvider,
 	LoginSource,
+	ModelCatalog,
 	ModelId,
-	ModelInfo,
 	ProviderId,
 	ProviderRows,
 	ProviderTypeId,
 	RequestAuth,
 	SignInMethod,
 } from "./contract.ts";
+import { ModelRows } from "./model-rows.ts";
 import { providersPlugin } from "./plugin.ts";
 import { CredentialChange } from "./stored-credential.ts";
 
@@ -119,17 +120,20 @@ export const ModelProviderStore = providersPlugin.local("model-providers", {
 
 /**
  * Model provider `provider`'s account at pi-ai's provider `providerType` (its kind's), the same for every holder: its
- * pi-ai provider, its provider's name, its account's models as pi-ai's definitions (plain JSON) and as summaries;
- * `null` while it has no row of that provider (or its provider is gone). Live once its provider is loaded.
+ * account's models as summaries (`rows`, the rows its `models` list reads; none while it has no row of that provider,
+ * its provider is gone or can't be loaded), whether they can be listed (`catalog`: failed while its provider's module
+ * won't load), and one of them as pi-ai's definition (plain JSON; `null`: it has no such model). Live once its
+ * provider's load settled.
  */
 export const ModelProviderAccount = providersPlugin.local("model-provider-account", {
-	version: 1,
+	// 2: the models an ordered member and a definition by id (they were two parallel arrays, rebuilt at each change),
+	// and a provider that can't be loaded told as data (`catalog`).
+	version: 2,
 	params: { provider: ProviderId, providerType: ProviderTypeId },
 	members: {
-		account: union([
-			nul(),
-			obj({ providerType: ProviderTypeId, providerName: str(), models: arr(unknown()), infos: arr(ModelInfo) }),
-		]),
+		rows: ModelRows,
+		catalog: ModelCatalog,
+		definition: method(obj({ model: ModelId }), unknown()),
 	},
 });
 
