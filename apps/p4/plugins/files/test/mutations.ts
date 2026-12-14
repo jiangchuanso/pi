@@ -36,9 +36,9 @@ const MENTION_PAGE = [`${F}/test/file-mention-web.test.ts`];
 const OPEN = [`${F}/test/file-open.test.ts`];
 const COMPLETE = [`${F}/test/complete.test.ts`];
 const PATHS = [`${F}/test/path-completion.test.ts`];
-// The path completion's rules on page stand-ins (ERNDL-1768: `path-completion.test.tsx`; the list's keys, a real
+// The path completion's rules on page stand-ins (ERNDL-1768: `path-completion.stand-ins.test.tsx`; the list's keys, a real
 // press and a step's entries per width stay in `path-completion.test.ts`).
-const PATHS_STAND_INS = [`${F}/test/path-completion.test.tsx`];
+const PATHS_STAND_INS = [`${F}/test/path-completion.stand-ins.test.tsx`];
 const SOURCE = [`${F}/test/file-source.test.ts`];
 const VIEWERS = [`${F}/test/viewer-pick.test.ts`];
 
@@ -336,8 +336,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1438: a start is resolved before it is shown and picked",
 		file: `${F}/picker.tsx`,
-		find: 'if (resolved.kind === "directory") onGo(resolved.path);',
-		replace: 'if (resolved.kind === "directory") onGo(path);',
+		find: 'else if (resolved.value.kind === "directory") onGo(resolved.value.path);',
+		replace: 'else if (resolved.value.kind === "directory") onGo(path);',
 		tests: PICKER,
 		fails: "the folder shown is resolved",
 	},
@@ -418,8 +418,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1598: an upload's bytes go through sendFile",
 		file: `${F}/uploads.ts`,
-		find: "await sendFile(",
-		replace: "await Promise.resolve(",
+		find: "\t\t\t\tsendFile(\n",
+		replace: "\t\t\t\t((..._: unknown[]) => Promise.resolve(LANDED))(\n",
 		tests: PANE,
 		fails: "picked.txt",
 	},
@@ -734,6 +734,39 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "...typedAs(step.typed, label),",
 		tests: [`${F}/test/file-source.test.ts`],
 		fails: "\\\\server\\share",
+	},
+	{
+		rule: "ERNDL-1789: a PUT the browser aborted resolves 0, never rejects",
+		file: "plugins/files/send.ts",
+		find: "request.onabort = () => (signal.aborted ? reject(signal.reason) : resolve(0));",
+		replace: "request.onabort = () => reject(signal.reason);",
+		tests: ["plugins/files/test/send.test.ts"],
+		fails: "a PUT the browser aborted resolves 0",
+	},
+	{
+		rule: "ERNDL-1789: a PUT that couldn't be sent resolves 0, never rejects",
+		file: "plugins/files/send.ts",
+		find: '\t\t\treportError("files: an upload could not be sent", error);\n\t\t\tresolve(0);',
+		replace: "\t\t\treject(error);",
+		tests: ["plugins/files/test/send.test.ts"],
+		fails: "a PUT that couldn't be sent resolves 0",
+	},
+	{
+		rule: "ERNDL-1789: an answer's paths are read together (overlap, never busy)",
+		file: "plugins/files/file-mention-web.tsx",
+		find: "\tconst run = useRef(action.overlap);\n\tuseLayoutEffect(() => {\n\t\trun.current = action.overlap;\n\t});\n\tuseEffect(\n\t\t() =>\n\t\t\treport(",
+		replace:
+			"\tconst run = useRef(action.run);\n\tuseLayoutEffect(() => {\n\t\trun.current = action.run;\n\t});\n\tuseEffect(\n\t\t() =>\n\t\t\treport(",
+		tests: ["plugins/files/test/file-mention-web.stand-ins.test.tsx"],
+		fails: "both paths name their files",
+	},
+	{
+		rule: "ERNDL-1789: a viewer's next file loads while the one before is out (overlap, never busy)",
+		file: "plugins/files/viewer-load.ts",
+		find: "const ask = useEffectEvent(action.overlap);",
+		replace: "const ask = useEffectEvent(action.run);",
+		tests: ["plugins/files/test/viewer-load.test.tsx"],
+		fails: "reading 'release'",
 	},
 ];
 

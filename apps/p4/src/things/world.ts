@@ -77,9 +77,12 @@ import { locatedOf, type PlaceSource, placedOf } from "./located.ts";
 import type { Kinds } from "./lookup.ts";
 import { type MakeCatalog, type MakeRefusal, sameCatalog } from "./makes.ts";
 import type { Mark } from "./marks.ts";
+import type { InviteId } from "./people.ts";
 import { type AgentsSource, agentsPage, type PickCursor, type Picked, type PickerSource } from "./picker.ts";
 import { thingsPlugin } from "./plugin.ts";
 import { type PathAsker, PresencePaths } from "./presence-paths.ts";
+import { partyInherited } from "./previews.ts";
+import { type MovePulseSource, Pulses } from "./pulses.ts";
 import type { RoleAnswer } from "./role-at.ts";
 import { type RolePlacesChange, type RolePlacesSource, RolePlacesView } from "./role-places.ts";
 import { type Answer, GONE, sameAnswer, thingAnswerOf, type WorkspaceAccess } from "./rules.ts";
@@ -367,6 +370,19 @@ export class World {
 	 * change of links, role rows, presence (groups and their members), names or workspaces anywhere.
 	 */
 	readonly #everywhere = new Set<RowsSource>();
+	/**
+	 * The selected links' people lists among them (`InviteLink`), with their link: asked again as the links lists are
+	 * (`#showsLinks`), and at their link's expiry.
+	 */
+	readonly #linkPeople = new Map<RowsSource, InviteId>();
+	/**
+	 * The confirmations' previews among them (`InvitePreview`, `InviteAgents`, `PrivatePreview`), filed at their
+	 * workspace: asked again by anything available there changing (a watched workspace) and by every presence change
+	 * (role rows, groups, members: the rows they walk), as the pickers are; one per open sheet.
+	 */
+	readonly #previews = new Set<AskedSource>();
+	/** The pulses of the values read from the store (`MovePreview`'s report, `HasWorkspaceOfKind`; `pulses.ts`). */
+	readonly #pulses: Pulses;
 	/** When each invite links list's earliest link expires: it is asked again then. */
 	readonly #linkExpiries: Expiries<RowsSource, null>;
 	/** The World's clock (an invite link's expiry). */
@@ -435,6 +451,7 @@ export class World {
 		this.#makeCatalog = catalog;
 		this.#selections = selections;
 		this.#context = context;
+		this.#pulses = new Pulses((workspace) => this.#pathOf(workspace), context);
 		this.#clock = clock;
 		this.#machineOwner = machineOwner;
 		this.#linkExpiries = new Expiries(
@@ -520,6 +537,7 @@ export class World {
 		for (const list of this.#lists) this.#askList(list);
 		for (const view of this.#targetNames) this.#askTargetWhole(view);
 		this.#rolePlacesRecataloged();
+		this.#pulses.kindsChanged();
 		this.views.redeclared();
 	}
 
@@ -547,6 +565,7 @@ export class World {
 		for (const view of this.#views) this.#ask(view);
 		for (const list of this.#lists) this.#askList(list);
 		this.#rolePlacesRecataloged();
+		this.#pulses.kindsChanged();
 		this.views.redeclared();
 	}
 
@@ -624,6 +643,27 @@ export class World {
 	): Promise<FollowAttachment<WorkspaceActivity | null> | undefined> {
 		if (!this.open) return undefined;
 		return this.#infos.attachActivity(this.#resolved(workspace), observer);
+	}
+
+	/**
+	 * Attaches `observer` to the pulse of workspace kind `kind`'s lines (`HasWorkspaceOfKind`, `pulses.ts`); `undefined`
+	 * once closed.
+	 */
+	async attachKindPulse(
+		kind: KindName,
+		observer: FollowObserver<unknown>,
+	): Promise<FollowAttachment<number> | undefined> {
+		if (!this.open) return undefined;
+		return this.#pulses.attachKind(kind, observer);
+	}
+
+	/** Attaches `observer` to the pulse of move `source` (`MovePreview`, `pulses.ts`); `undefined` once closed. */
+	async attachMovePulse(
+		source: MovePulseSource,
+		observer: FollowObserver<unknown>,
+	): Promise<FollowAttachment<number> | undefined> {
+		if (!this.open) return undefined;
+		return this.#pulses.attachMove(source, observer);
 	}
 
 	/**
@@ -834,6 +874,8 @@ export class World {
 		this.#lists.clear();
 		this.#pickers.clear();
 		this.#links.clear();
+		this.#linkPeople.clear();
+		this.#previews.clear();
 		this.#everywhere.clear();
 		this.#linkExpiries.close();
 		this.#listsAt.clear();
@@ -868,6 +910,7 @@ export class World {
 		this.#dropAllRoles();
 		for (const observer of observers) observer.end({ kind: "failed", error });
 		for (const list of lists) list.end(error);
+		this.#pulses.close(error);
 		for (const view of rolePlaces) view.rows.end(error);
 		for (const view of targetNames) view.rows.end(error);
 		this.#paths.close(error);
@@ -941,6 +984,10 @@ export class World {
 			pending.labels.add(partyKey({ kind: "person", person }));
 		}
 		this.#askGives(pending);
+		if (!this.#pulses.empty) {
+			const anywhere = pending.presence || pending.labels.size > 0 || pending.renamed.size > 0;
+			this.#pulses.apply({ lines, places, anywhere, workspaces: pending.workspaces, invites: pending.invites });
+		}
 		this.#askRolePlaces(lines, pending);
 		if (!this.#watches.empty) this.#askWatched(lines, roles, places, pending);
 		this.#askTargetNames({ lines, roles, places, things }, pending);
@@ -1008,6 +1055,22 @@ export class World {
 		if (!this.#closed) this.#watches.archived(under, (workspace) => this.#pathOf(workspace));
 	}
 
+	/**
+	 * Archived workspaces right below `under` were removed (the store's write, after its commit): the pulses reading them
+	 * told (`pulses.ts`), as no cache tells it.
+	 */
+	archivedRemoved(under: ReadonlySet<WorkspaceId>): void {
+		if (!this.#closed) this.#pulses.archivedRemoved(under);
+	}
+
+	/**
+	 * A removal's sweep cleared archived workspaces below the workspace it removed (its run, at its end): the moves'
+	 * pulses told (`pulses.ts`), as no cache tells it.
+	 */
+	archivedSwept(): void {
+		if (!this.#closed) this.#pulses.archivedSwept();
+	}
+
 	/** The party keys person `person`'s lists are filed by: their own and their groups'. */
 	#partiesOf(person: PersonId): readonly PartyKey[] {
 		return partyKeysOf(this.rules.who({ kind: "person", person }));
@@ -1059,8 +1122,7 @@ export class World {
 			for (const at of this.#watchedUnder(new Set([place]))) {
 				for (const list of this.#listsAt.get(at) ?? []) {
 					if (this.#pickers.has(list)) continue;
-					if (list.shows === "parties" || this.#links.has(list as RowsSource) || readers.has(list))
-						asked.add(list);
+					if (list.shows === "parties" || this.#showsLinks(list) || readers.has(list)) asked.add(list);
 				}
 			}
 		}
@@ -1069,13 +1131,21 @@ export class World {
 		// A picker offers what is present anywhere the caller is present, or the groups made: any presence change asks
 		// it again (a few hundred person and group lines, keyed checks; pickers are open only while someone picks).
 		if (pending.presence) for (const list of this.#pickers.keys()) asked.add(list);
+		// A preview walks role rows and groups on its workspace's path, and the rows of a group anywhere: any presence
+		// change; and some show names (Private's parties): any name changed.
+		if (pending.presence || pending.labels.size > 0 || pending.renamed.size > 0)
+			for (const list of this.#previews) asked.add(list);
 		// An invite links list shows names (the inviter's, its people's, its group's, its thing's): any name changed.
-		if (pending.labels.size > 0 || pending.renamed.size > 0) for (const list of this.#links) asked.add(list);
+		if (pending.labels.size > 0 || pending.renamed.size > 0) {
+			for (const list of this.#links) asked.add(list);
+			for (const list of this.#linkPeople.keys()) asked.add(list);
+		}
 		for (const at of pending.invites)
-			for (const list of this.#listsAt.get(at) ?? []) if (this.#links.has(list as RowsSource)) asked.add(list);
-		// A role row of a person a links list shows, wherever it is: whether a revoke would remove them may have changed.
-		for (const { party } of pending.roles)
-			for (const list of this.#showing.get(party) ?? []) if (this.#links.has(list as RowsSource)) asked.add(list);
+			for (const list of this.#listsAt.get(at) ?? []) if (this.#showsLinks(list)) asked.add(list);
+		// A role row of a person a links list shows, wherever it is (also one leaving with its place, archived or cut, which
+		// `pending.roles` doesn't name): whether a revoke would remove them may have changed.
+		for (const party of pending.parties)
+			for (const list of this.#showing.get(party) ?? []) if (this.#showsLinks(list)) asked.add(list);
 		// The Pi-wide lists: anything they show may have changed anywhere.
 		if (
 			pending.invites.size > 0 ||
@@ -1153,9 +1223,26 @@ export class World {
 		this.#expiresNext(list);
 	}
 
-	/** An invite links list asked again when the earliest of its links expires (none while it has none). */
+	/** Whether `list` shows invite links or a link's people (`#links`, `#linkPeople`): asked again by their changes. */
+	#showsLinks(list: AskedSource): boolean {
+		return list instanceof RowsSource && (this.#links.has(list) || this.#linkPeople.has(list));
+	}
+
+	/**
+	 * An invite links list asked again when the earliest of its links expires (none while it has none); a link's people
+	 * list when its link does (an expired link has none).
+	 */
 	#expiresNext(list: AskedSource): void {
-		if (!(list instanceof RowsSource) || !this.#links.has(list)) return;
+		if (!(list instanceof RowsSource)) return;
+		const invite = this.#linkPeople.get(list);
+		if (invite !== undefined) {
+			// Once expired it has nothing more to tell (the sweep removes the link later).
+			const link = this.c.invites.get({ invite });
+			const open = link !== undefined && link.expiresAt > this.#clock.now();
+			this.#linkExpiries.set(list, "next", null, open ? link.expiresAt : undefined);
+			return;
+		}
+		if (!this.#links.has(list)) return;
 		let next: number | undefined;
 		// A links list's rows are link rows (`InviteLinks`), the Pi's each with its link (`AllInviteLinks`).
 		for (const row of list.rows as readonly (LinkRow | PiLinkRow)[]) {
@@ -1219,11 +1306,18 @@ export class World {
 	): Promise<FollowAttachment<readonly unknown[]> | undefined> {
 		if (!this.open) return undefined;
 		// A Pi-wide list names Pi by `PI_WORKSPACE`: filed at Pi's own id.
-		const piWide = source.list === "allLinks" || source.list === "allGroups" || source.list === "allPeople";
+		const piWide =
+			source.list === "allLinks" ||
+			source.list === "allGroups" ||
+			source.list === "allPeople" ||
+			source.list === "personRoles";
 		const filed = piWide ? { ...source, workspace: this.pi } : source;
 		const list = this.#fileList(new RowsSource(rowsSpecOf(this.listReads(), filed), observer));
 		if (source.list === "picker") this.#pickers.set(list, source.purpose);
 		if (source.list === "links" || source.list === "allLinks") this.#links.add(list);
+		if (source.list === "linkPeople") this.#linkPeople.set(list, source.invite);
+		if (source.list === "invitePreview" || source.list === "inviteAgents" || source.list === "privateLeaving")
+			this.#previews.add(list);
 		if (piWide) this.#everywhere.add(list);
 		const rows = list.start();
 		this.#show(list);
@@ -1242,6 +1336,7 @@ export class World {
 	): Promise<FollowAttachment<unknown> | undefined> {
 		if (!this.open) return undefined;
 		if (source.kind === "place") return this.#attachPlaced(source, observer);
+		if (source.kind === "inherited") return this.#attachInherited(source, observer);
 		const reads = this.listReads();
 		const { workspace, asker } = source;
 		const spec = {
@@ -1250,6 +1345,25 @@ export class World {
 			...targetOf(source),
 		};
 		const value = this.#fileList(new ValueSource({ workspace, asker, ...spec }, observer));
+		const answer = value.start();
+		this.#show(value);
+		return { value: answer, detach: () => this.#detachList(value) };
+	}
+
+	/**
+	 * Attaches what a party would have without its own row on a Share list's target (`partyInherited`), filed at its
+	 * workspace and asked again as the previews are (`#previews`).
+	 */
+	#attachInherited(
+		source: KeyedSource & { readonly kind: "inherited" },
+		observer: FollowObserver<unknown>,
+	): FollowAttachment<unknown> {
+		const reads = this.listReads();
+		const compute = () => partyInherited(reads, source);
+		const value = this.#fileList(
+			new ValueSource({ workspace: source.workspace, asker: source.asker, compute, ...UNKEYED }, observer),
+		);
+		this.#previews.add(value);
 		const answer = value.start();
 		this.#show(value);
 		return { value: answer, detach: () => this.#detachList(value) };
@@ -1637,8 +1751,10 @@ export class World {
 		if (!this.#lists.delete(list)) return;
 		this.#release(callerKeyOf(list.spec.asker));
 		this.#pickers.delete(list);
-		if (list instanceof RowsSource && this.#links.delete(list)) this.#linkExpiries.dropOwner(list);
+		if (list instanceof RowsSource && (this.#links.delete(list) || this.#linkPeople.delete(list)))
+			this.#linkExpiries.dropOwner(list);
 		if (list instanceof RowsSource) this.#everywhere.delete(list);
+		this.#previews.delete(list);
 		for (const key of this.#shown.get(list) ?? []) removeFrom(this.#showing, key, list);
 		this.#shown.delete(list);
 		this.#agentsShown.delete(list);

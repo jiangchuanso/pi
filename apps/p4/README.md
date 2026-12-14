@@ -16,7 +16,7 @@ p4 stop            stop it; returns once it is gone (after --wait seconds, at le
 p4 restart         stop, then start in the background
 p4 apply           build the plugins changed since the start or the last apply, roll them out, and name the
                    base files changed since the start ("restart needed": `p4 restart` applies them)
-p4 list            the Pis on this machine and their state
+p4 list            the Pis on this machine and their state (--json: as one JSON object, for the apps that read it)
 p4 paths           where the Pi keeps its files (--json: as one JSON object)
 ```
 
@@ -84,7 +84,8 @@ retry or an apply; a stopped session stays stopped until a retry, an apply inclu
 ## Plugins
 
 A plugin imports p4 only through its API: the base's entry points `@earendil-works/p4/v1` (every host kind),
-`/v1/server`, `/v1/worker`, `/v1/web`, and the built-in plugins' contracts, `@earendil-works/p4/v1/<plugin>` and
+`/v1/server`, `/v1/worker`, `/v1/web` (with `/v1/web/kit` beside it for the base's component implementations), and the
+built-in plugins' contracts, `@earendil-works/p4/v1/<plugin>` and
 `/v1/<facet>/<plugin>` (`package.json`'s `exports` patterns onto `plugins/<plugin>/contract*.ts`), each bundled into
 its importer as a copy, so an edit of one is a reload; a web facet also the page's host packages, at p4's versions
 (`docs/plugins.md`); its

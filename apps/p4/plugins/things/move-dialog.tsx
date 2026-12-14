@@ -1,19 +1,18 @@
 // `MoveDialog` (target §8 "Moving a workspace", §18): moving a workspace, or a thing, in a sheet. A destination picked
-// level by level from the levels the reader sees (`useWorkspace(x).children`, whole), on the rows' grid as the folder
-// picker's (Up, "Move to <level>" first, a workspace holding others gone into, any other chosen; ✓ on the chosen one),
-// opened on the destination given (a drop's), else where it is now; a destination enabled by the rule the drag shares
-// (`mayGo`: Move there, not where it is now, holding workspaces), never the moved workspace nor below it (the levels
-// never enter it), Move there read once a destination is chosen (nothing held per row). A workspace: then what the move
-// would take (`Workspace.moveReport`, read when the destination changes, refused exactly as the move would be) as
-// muted lines, the kinds' options (`MoveOptions`) as check rows, and Move: `moveWorkspace` on the parent, then each
-// chosen option's step in order; a failed step is shown and the move stands. A thing: any workspace with Move there (a
-// session too), and Move: `moveThing` on the destination, which checks the rest (let in on it where it lives, one of
-// an `override` kind per place). The token `MoveDialog`'s component (another plugin may replace it); the kinds'
-// options are its extension point.
+// level by level from the levels the reader sees (the level shown held with its `info` and `children`, its rows the
+// ready `held.data.children`, whole), on the rows' grid as the folder picker's (Up, "Move to <level>" first, a
+// workspace holding others gone into, any other chosen; ✓ on the chosen one), opened on the level where it is now; a
+// destination enabled by the move's rule (`mayGo`: Move there, not where it is now, holding workspaces), never the
+// moved workspace nor below it (the levels never enter it), Move there read once a destination is chosen (nothing held
+// per row). A workspace: then what the move would take (`Workspace.moveReport`, read when the destination changes,
+// refused exactly as the move would be) as muted lines, the kinds' options (`MoveOptions`) as check rows, and Move:
+// `moveWorkspace` on the parent, then each chosen option's step in order; a failed step is shown and the move stands. A
+// thing: any workspace with Move there (a session too), and Move: `moveThing` on the destination, which checks the rest
+// (let in on it where it lives, one of an `override` kind per place). The token `MoveDialog`'s component (another
+// plugin may replace it); the kinds' options are its extension point.
 
 import { Button, Stack } from "@earendil-works/elanor-react";
 import {
-	BACKGROUND_CONTEXT,
 	type ChildRow,
 	compareNames,
 	thingsMessages as messages,
@@ -27,28 +26,28 @@ import {
 	CheckIcon,
 	CheckRow,
 	ChevronRightIcon,
-	ChoiceList,
 	ChoiceRow,
-	type Move,
-	type MoveDialogProps,
-	type MoveOffer,
-	type MoveRead as ReadMove,
 	RowHeading,
 	RowList,
 	RowNote,
 	SheetFrame,
 	useAction,
-	useDialog,
-	useErrorText,
 	useKindIcon,
 	useMessages,
 	useMessageText,
-	useMove,
 	useNames,
 	useNarrowViewport,
 	useWorkspace,
 } from "@earendil-works/p4/v1/web";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+	type Move,
+	type MoveDialogProps,
+	type MoveOffer,
+	type MoveRead as ReadMove,
+	useDialog,
+	useMove,
+} from "@earendil-works/p4/v1/web/kit";
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { ErrorLine } from "./error-line.tsx";
 import { useKindsData } from "./kinds-data.ts";
 import own from "./move-dialog.module.css";
@@ -65,7 +64,6 @@ function WorkspaceMove({
 	parent,
 	workspace,
 	kind,
-	to: start,
 	onMoved,
 	onClose,
 }: MoveDialogProps & { readonly moving: "workspace" }) {
@@ -74,8 +72,8 @@ function WorkspaceMove({
 	// The moving workspace's own hold, the page's one reference to it: its name once ready.
 	const moving = useWorkspace(workspace, INFO);
 	const name = moving.kind === "ready" ? moving.held.data.info.name : "";
-	const [to, setTo] = useState<WorkspaceId | undefined>(start);
-	const [level, setLevel] = useState<WorkspaceId | undefined>(start ?? parent);
+	const [to, setTo] = useState<WorkspaceId>();
+	const [level, setLevel] = useState<WorkspaceId | undefined>(parent);
 	// Another level drops the choice: Move never goes to a destination no row shows.
 	const enter = useCallback((next: WorkspaceId | undefined) => {
 		setLevel(next);
@@ -86,7 +84,8 @@ function WorkspaceMove({
 	);
 	const [read, choose] = useMoveRead(mover, to);
 	const [moved, setMoved] = useState(false);
-	const action = useAction();
+	// The move goes through the parent's `Workspace`: held while the move is out.
+	const action = useAction(mover.owner);
 	const narrow = useNarrowViewport();
 	if (!open) return null;
 	const move = (destination: WorkspaceId) =>
@@ -136,11 +135,11 @@ function WorkspaceMove({
 }
 
 /** Moving `thing`, living in `from`: a destination, then Move (no report: a thing takes nothing with it). */
-function ThingMove({ from, thing, name, to: start, onMoved, onClose }: MoveDialogProps & { readonly moving: "thing" }) {
+function ThingMove({ from, thing, name, onMoved, onClose }: MoveDialogProps & { readonly moving: "thing" }) {
 	const { t } = useMessages(page);
 	const { sheet, open } = useDialog(onClose);
-	const [to, setTo] = useState<WorkspaceId | undefined>(start);
-	const [level, setLevel] = useState<WorkspaceId | undefined>(start ?? from);
+	const [to, setTo] = useState<WorkspaceId>();
+	const [level, setLevel] = useState<WorkspaceId | undefined>(from);
 	// Another level drops the choice: Move never goes to a destination no row shows.
 	const enter = useCallback((next: WorkspaceId | undefined) => {
 		setLevel(next);
@@ -248,7 +247,7 @@ function Level({
 	if (info === undefined || rows === undefined || kinds === undefined) return null;
 	const here = { workspace: info.workspace, kind: info.kind, move: ready?.can.move !== undefined };
 	return (
-		<ChoiceList>
+		<RowList>
 			{info.parent === null ? null : (
 				<ChoiceRow
 					data={{ "data-things-move-up": "" }}
@@ -281,7 +280,7 @@ function Level({
 					row={row}
 				/>
 			))}
-		</ChoiceList>
+		</RowList>
 	);
 }
 
@@ -344,7 +343,7 @@ const Destination = memo(function Destination({
 type MoveRead =
 	| { readonly kind: "none" }
 	| { readonly kind: "loading" }
-	| { readonly kind: "failed"; readonly error: unknown }
+	| { readonly kind: "failed"; readonly error: string }
 	| ({ readonly kind: "ready"; readonly chosen: ReadonlySet<MoveOffer> } & ReadMove);
 
 /** A read asked: for one destination and mover, one object per choice made (back on A after B is a new one). */
@@ -357,8 +356,8 @@ const NONE: MoveRead = { kind: "none" };
 const LOADING: MoveRead = { kind: "loading" };
 
 /**
- * What moving to `to` would take, and what the options offer (read again when `to` changes), and the way to choose its
- * options. An answer shows only for the choice it was read for: another destination, or the same one chosen again (A,
+ * What moving to `to` would take, and what the options offer (read through the component's `useAction` again when `to`
+ * changes, not when only the language does), and the way to choose its options. An answer shows only for the choice it was read for: another destination, or the same one chosen again (A,
  * B, A), is loading at once, never an earlier report with Move enabled and options it would reset. The pair is one
  * array while the read and the choice stay.
  */
@@ -368,17 +367,25 @@ function useMoveRead(
 ): readonly [MoveRead, (chosen: ReadonlySet<MoveOffer>) => void] {
 	const [answered, setAnswered] = useState<Answered | undefined>(undefined);
 	const request = useMemo((): Request | undefined => (to === undefined ? undefined : { to, mover }), [to, mover]);
+	// The read of the latest destination: one asked while another is out goes at once, the one before aborted; of the
+	// parent's `Workspace` the read goes through (none for a thing's move).
+	const action = useAction(mover.owner);
+	const ask = useEffectEvent(action.overlap);
 	useEffect(() => {
 		if (request === undefined || !request.mover.ready) return;
 		const abort = new AbortController();
-		const context = withAbortSignal(abort.signal, BACKGROUND_CONTEXT);
-		const answer = (read: MoveRead) => {
-			if (!abort.signal.aborted) setAnswered({ request, read });
-		};
-		request.mover.read(request.to, context).then(
-			(read) => answer({ kind: "ready", ...read, chosen: new Set(read.offers.filter((offer) => offer.byDefault)) }),
-			(error: unknown) => answer({ kind: "failed", error }),
-		);
+		void ask((ctx) => request.mover.read(request.to, withAbortSignal(abort.signal, ctx))).then((read) => {
+			if (abort.signal.aborted) return;
+			const shown: MoveRead =
+				read.kind === "failed"
+					? read
+					: {
+							kind: "ready",
+							...read.value,
+							chosen: new Set(read.value.offers.filter((offer) => offer.byDefault)),
+						};
+			setAnswered({ request, read: shown });
+		});
 		return () => abort.abort();
 	}, [request]);
 	const choose = useCallback(
@@ -405,8 +412,7 @@ function Read({
 }) {
 	const { t } = useMessages(page);
 	const text = useMessageText();
-	const errorText = useErrorText();
-	if (read.kind === "failed") return <ErrorLine text={errorText(read.error)} />;
+	if (read.kind === "failed") return <ErrorLine text={read.error} />;
 	if (read.kind !== "ready") return null;
 	const { report, offers, chosen } = read;
 	const names = new Map(report.things.map(({ thing, name }) => [thing, name]));

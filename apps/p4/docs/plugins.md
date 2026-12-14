@@ -84,8 +84,12 @@ acme-tools/                          apps/p4/plugins/      (the root is one repo
   a plain `createContext` would be one per copy, its provider and readers never meeting), and contracts Chord binds by
   name and version, never by object.
 - **Imports:** the base's entry points: `@earendil-works/p4/v1`; `/v1/server`, `/v1/worker`, `/v1/web` in their
-  facets; `/v1/testing` in `test/`. A built-in plugin's contract files: `@earendil-works/p4/v1/<plugin>` (its
-  `contract.ts`) and `/v1/<facet>/<plugin>` (`contract.server.ts`, `.worker.ts`, `.web.ts`: only that facet's part):
+  facets; `/v1/testing` in `test/`. `/v1/web` is the author's index: what a plugin's pages use. `/v1/web/kit` beside it
+  holds what only the base's component implementations and the page host use (the things and chrome plugins, a
+  replacement of a base token); a plugin drawing its own pages never needs it. A token's props are its own:
+  `ComponentProps<typeof SheetFrame>` (React's), never a props type of the index. A built-in plugin's contract files:
+  `@earendil-works/p4/v1/<plugin>` (its `contract.ts`) and `/v1/<facet>/<plugin>` (`contract.server.ts`, `.worker.ts`,
+  `.web.ts`: only that facet's part):
   the shared names from the one, the facet's from the other (`import { MachineV1 } from
   "@earendil-works/p4/v1/environments"`, `import { checkMachine } from "@earendil-works/p4/v1/server/environments"`). Your own files; other files of your root by relative path (copies); your
   npm dependencies (bundled). A web facet also gets the host packages (React, React DOM with `react-dom/client`,
@@ -335,14 +339,20 @@ self.contribute(Recommended, [{ place: Project, app: CodingApp, kinds: [NotesKin
 A kind whose input needs a form registers it (`thingPage`'s or `workspacePage`'s `make: { component }`): it gets `MakeProps` (whether
 a make is out, the thing it overrides for Override here) and draws only its rows, as its Settings part does; the add
 sheet draws the name (the title, renamed in place) and the one Make. At each change the form tells the sheet how it
-stands through `onState`: ready with its input, missing something (the line shown over Make), or waiting on what it
-reads. A kind without a form is made at once, named by its kind's title:
+stands through `onState`, by `useMakeState(onState, state, deps)` (`/v1/web`: in the change's commit, so a Make
+pressed right after it sends what the form shows): ready with its input, missing something (the line shown over Make),
+or waiting on what it reads; each state may carry a `name` the form proposes from its fields (an SSH host's
+`user@host`), which the sheet shows until the person edits the name. A kind without a form is made at once, named by
+its kind's title:
 
 ```tsx
 function PosterMake({ onState }: MakeProps<{ title: string }>) {
 	const [title, setTitle] = useState("");
-	useEffect(() =>
-		onState(title === "" ? { kind: "missing", line: "Give it a title." } : { kind: "ready", input: { title } }),
+	useMakeState(
+		onState,
+		() =>
+			title === "" ? { kind: "missing", line: "Give it a title." } : { kind: "ready", input: { title }, name: title },
+		[title],
 	);
 	return (
 		<RowList>
@@ -352,13 +362,15 @@ function PosterMake({ onState }: MakeProps<{ title: string }>) {
 }
 ```
 
-A form that overrides starts from the thing it overrides through `useOverriddenStart` (`/v1/web`): it holds the thing,
-keeps the first value read (also once the place goes quiet under the open sheet), and gives the kind's first values
-where the thing can't be read from the start, so the form is never blank:
+A form that overrides starts from the thing it overrides through `useOverriddenStart` (`/v1/web`): it holds the thing
+reading the members you name (its first answer carries them), keeps the first value you pick of them (also once the
+place goes quiet under the open sheet), and gives the kind's first values where the thing can't be read from the
+start, so the form is never blank:
 
 ```ts
-const { start, source } = useOverriddenStart(CodingToolsKind, props.workspace, thing, useOff, ALL_ON); // switches.tsx
-const useOff = (read: ReadOf<typeof CodingToolsKind> | undefined) => useWatch(read?.disabled);
+// tools/switches.tsx
+const OFF = ["disabled"] as const;
+const { start, source } = useOverriddenStart(CodingToolsKind, props.workspace, thing, OFF, (data) => data.disabled, ALL_ON);
 ```
 
 Agents are offered only kinds that give agents a tick. Server code calls `makeThing(things, Kind, { workspace, name,
@@ -380,8 +392,8 @@ never removed or moved). Any non-leaf place may hold it; `Recommended` says wher
 
 **Interfaces** are one contract many kinds implement (`MachineV1` and `ThisDevice` in `environments/contract.ts`): the
 owner declares it (`<plugin>Plugin.interface`) and registers it (`thingInterface`); a kind declares `implements`;
-consumers hold through it, never naming a kind (`thingAs` on the server, `useThingAs` on the page, `thingHarness(self,
-Interface, part)`).
+consumers hold through it, never naming a kind (`thingAs` on the server, `thingHarness(self, Interface, part)` on the
+worker; the page holds a kind's own things only).
 
 Interface names are reserved in the kind; a plain interface member stays plain; a kind adds no members to an
 interface tick. Native code goes through the owner's registries keyed by kind
@@ -404,7 +416,8 @@ function noNote(notebook: NotebookId, note: NoteId) {
 ```
 
 `invalid("args", …)` for a bad argument or a refusing state; `forbidden(…)` for a caller who may not use another thing;
-`reportError("<plugin>: …", error, ctx)` for a failure nobody awaits; `reportWarning("<plugin>: …", ctx)` for code
+`reportError("<plugin>: …", error, ctx)` for a failure nobody awaits (page code, which has no context outside a
+`useAction` run, leaves `ctx` out: [page.md](page.md)); `reportWarning("<plugin>: …", ctx)` for code
 that works but costs or misleads (the page's tests fail on one). Texts start with `<plugin>: `. Secrets never
 reach an error, log or state. Tests assert the code and the key.
 

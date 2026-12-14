@@ -84,6 +84,19 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
   stays the lock; the link holds no state, and each use makes it again when it is missing or leads elsewhere
   (`shortLink`). Its folder is private to the user, as the data directory is. The Mac app connects to the long path
   itself (an oversized `sockaddr_un`).
+- **`p4 list`** lists the Pis of this machine (`pis()`: the folders with a Pi's name in the Pis' data folder) that
+  started once (they have a config) or whose sockets something holds, by name: state, port, data directory. Its states
+  (`PiState`, `stateOf`) are `running`, `starting`, `stopped`, `notAnswering`, `supervisorNotAnswering`, `unproven` and
+  `supervisorUnproven` (a process holding the server's or the supervisor's channel could not prove it is this Pi's),
+  and `unknown` for a Pi p4 could not ask (its data directory not private, an answer it does not understand: the error
+  where the directory goes). The text says each by its label (`STATE_LABELS`: "not answering", …), free to change.
+  `--json` prints the same Pis in the same order as one object for programs, version 1, its states the codes, stable:
+  `{ "v": 1, "pis": [{ "name", "state", "port"?, "dataDir" }] }`, `port` left out while a Pi has none (the text's
+  `-`); an `unknown` Pi is `{ "name", "state": "unknown", "dataDir", "error" }`, its error made well formed (an answer
+  quoted in it is cut at a length, which can split a character: valid JSON has no lone surrogate); no Pi, `"pis": []`. `dataDir` is the data directory's real path once `existingDataDir` accepted it (also
+  for a Pi that fails after, its `pi.json` malformed), else the path as built from the name: a directory it resolved
+  and then refused (not private), its error naming the real path. No Pis' data folder is no Pi; one p4 cannot read
+  fails the command (exit 1), as text and as JSON: an empty list would say every Pi is gone.
 - **`p4 stop`** asks `stop`; past `--wait` (10 s, `STOP_MS` in `src/bin.ts`) it kills the server, supervisor and workers
   still running.
 - **`p4 restore [--from <folder> | --radius] [--device <id>]`** makes a new Pi from a backup through the Pi itself,
@@ -202,13 +215,15 @@ web surface, which tells no one when, so that first apply waits a full deadline 
 | `@earendil-works/p4/v1` | every facet; browser-safe | `plugin` (every name a plugin declares, target §2 "Names"), Chord's root less its definers of names, pi-schema's root, context helpers, `defineFacet`, `Server`, `Session`, `contribute`, `until`, `checkValue`, `withTicks`, `reportError`, the base's addresses (`SIGN_OUT_PATH`, `INVITE_PATH`); the things layer's shared names (kinds, interfaces, workspaces, roles and ticks, marks, selections, the lists and objects it serves) |
 | `/v1/server` | server facets | Chord's HTTP surface, `ServerRuntime`, `WorkerRunners`, `WorkerRunnerWraps`, `LinkOpened`, `SignedOutPageScripts`, `ServerCommands`, `SessionAccess`, the base's plugin state (read only), control messages, `processLock`, token helpers, `piEnvDaemons` and pi-env's client, pi-mcp's client, Durable's and pi-ai's roots; the things layer's server side (`thingServer`, `Things`, `People`, `ThingRecords`, `ThingCleanups`, `PersonsRemoved`, ...) |
 | `/v1/worker` | worker facets | `WorkerRuntime`, `WorkerBusy`, Durable's and pi-ai's roots with Durable's worker surface, `piEnvDaemons` and pi-env's client, `chord`, `hold`, `admitBySessionAccess` |
-| `/v1/web` | web facets | Chord's React bindings, `PageRoot`, `PageConnection`, component tokens, `namedContext`, the route, the link base (`LinkBase`, `useLinkHref`), sheets, popups, icons, the things layer's page side (`thingPage`, `appView`, the view host, its row components and hooks) |
+| `/v1/web` | web facets | Chord's React bindings, `PageConnection`, component tokens, `namedContext`, the route, the link base (`LinkBase`, `useLinkHref`), sheets, popups, icons, the things layer's page side (`thingPage`, `appView`, the view host, its row components and hooks) |
+| `/v1/web/kit` | the base's component implementations and the page host (the things and chrome plugins, a token's replacement) | `PageRoot`, the page host's parts (`PageShown`, `usePageStep`, `useRoute`, ...), the registries of kinds' pages, faces and headings, the view order, the pickers' and owners' lists, the things plugin's own dialogs and moves, the tokens' props types |
 | `/v1/<plugin>`, `/v1/<facet>/<plugin>` | any facet, as its facet allows | a built-in plugin's contract files (`plugins/<plugin>/contract.ts`, `contract.<facet>.ts`), bundled into each importer as a tracked copy: the harness's `thingHarness` and `thingTools` (`/v1/worker/harness`), the chrome's `useChrome`, the layout, the sessions plugin's kinds and hooks |
 | `/v1/testing` | a plugin's `test/` | `testPlugin`, `testServer`, `workerScripts`, `testHarness` (`held`, `respond`, `harness`, `ask`, `results`, `sections`, `reload`, `restart`, `close`), `openPage`, `Browser`, `testModelProvider` with `callAnswer` and `callsAnswer`, `person`, `owner`, `within`, `kindServer` with `refused`, `runTool`, `toolNames`, `thingsStore`, `pageWorld`, `Place` with `TEST_PLACES`, `pluginFacet` with `builtInPlugin` (its parts in `src/api/v1/testing/`) |
 | `/v1/testing/page` | a plugin's page tests (`*.test.tsx`), loaded first with `node --import` | `pageStandIns`, `standIn`, `standInRows` (its `StandInList`), `standInValue`, a `StandIn` of the test's own for any other contract, `insertText` (text into an editor as an input method writes it), and on the page `PageStandIns.frames` (the frames the page sends, with a gate); its register (`testing/page/dom.ts`): `.tsx` and CSS modules loaded as a plugin's build compiles them, jsdom's window and React's DevTools hook in place before React DOM loads (its parts in `src/api/v1/testing/page/`) |
 
-- **Where its files live** (`src/api/v1/`): the six entry files (`index.ts`, `server.ts`, `worker.ts`, `web.ts`,
-  `testing.ts`, `testing-page.ts`) at the top, each re-exporting from the folders, so `package.json`'s exports and every import path stay
+- **Where its files live** (`src/api/v1/`): the seven entry files (`index.ts`, `server.ts`, `worker.ts`, `web.ts`,
+  `web-kit.ts`, `testing.ts`, `testing-page.ts`) at the top, each re-exporting from the folders, so `package.json`'s
+  exports and every import path stay
   the same; the rest in a folder by the host that loads it: `shared/` what several hosts load (`/v1`'s parts, the ids,
   `plugin`, the control messages both sides of a worker's link read, `loadProvider`, `SessionAccess`), `worker/` what
   only a session worker loads (`chord`, `hold`, `admitBySessionAccess`), `web/` what only the page loads (holds, the

@@ -9,7 +9,7 @@ server and worker side.
 | --- | --- | --- |
 | server | `session.ts` the workspace kind; `agent-thing.ts` the agent thing over `store.ts`/`tables.ts`; `session-access.ts` (`SessionAccess`); `own-agent.ts` (the worker's object), `first-message-name.ts` (its naming); `facts.ts` (row facts); `start-pass.ts`, `sweep.ts`; `defaults.ts`; `presence.ts` (`SessionPresence`, `SessionHere`: who is here) | – |
 | worker | `holding.ts` (what the agent holds, and the session's objects: its `Workspace` and agent thing, held as its worker; a list published only while both are live), `tools.ts` (the agents' tools on session defaults: make, read and edit), `session-tools.ts` (on the session: make, read, edit, its `location` moving the agents from their next run), `settings.ts` (what it follows), `reporter.ts` (what it reports), `naming.ts` (the session's name from its first input), `start.ts`, `stop.ts` (a Stop counted, then aborted); `agent-conversation.ts`: `AgentConversation`, one follow per conversation | – |
-| page | `web.tsx`, `session-mark.tsx`, `status.ts` (`markOf`); the folder picker `location-picker.tsx` (`LocationPicker`, the start screen's pill `StartLocationPicker`), its choices `location-sheet.tsx` (Browse… the files plugin's `FolderPicker`), its words `location-words.tsx`; `session-location.tsx` (`SessionLocation`); `defaults-form.tsx` (the session defaults' rows) | `Transcript`, `SessionComposer`, `Composer`, `SenderLine`, `AttachDrop`, `toolCard`, `entryRenderer`, `composerPart` (`ComposerParts`); the view `pi.transcript.session` |
+| page | `web.tsx`, `session-mark.tsx`, `status.ts` (`markOf`); the folder picker `location-picker.tsx` (`LocationPicker`, the start screen's pill its `look="pill"`), its choices `location-sheet.tsx` (Browse… the files plugin's `FolderPicker`), its words `location-words.tsx`; `session-location.tsx` (`SessionLocation`); `defaults-form.tsx` (the session defaults' rows) | `Transcript`, `SessionComposer`, `Composer`, `SenderLine`, `AttachDrop`, `toolCard`, `entryRenderer`, `composerPart` (`ComposerParts`); the view `pi.transcript.session` |
 
 The plugin's API is its contract files: `SessionWorkspace`, `AgentKind`, `ReadAt`, `SessionSummary` and
 `AgentConversation` come through `/v1/sessions`, `useMainConversation` and `useSessionAgent` through `/v1/web/sessions`,
@@ -188,16 +188,18 @@ card with `toolCard(self, name, card)`.
 final; the files, people and things it names drawn as their chips, target-api §18 "An answer's mentions"); a run of the
 agent's work between two texts, its tool calls and every answer's thinking, is one `activity` row, the run's line on Elanor's
 `Ticker` (`rows/activity-row.tsx`, Max's [Ticker](https://radius.earendil.com/artifact/01m8rx7vrqfsrsr1tawmy7khx1)
-spec): while the agent works each step rolls in as it happens, the newest in the present tense from its card
+spec): while the agent works each step rolls in as it happens, a braille comet (pi's terminal loader) starting the line in
+the place of the steps' icons (a stand-in for the design's sign of a working agent), the newest in the present tense from its card
 (`running`, else `describe`; `call-words.tsx`), the newest thought below the line (`Ticker.Detail`); once over, a
 summary from the cards' `summary` ("Thought" for a run of only thinking, "used web_fetch 3 times" for a tool without a
 summary) with its step count and the run's time. Its steps are never rows: inside a session area (`useSessionSide`)
 the line is a button with a chevron that shows the run in the steps view (`StepsPane`, `steps-view.tsx` on the Timeline
 stand-in, `stand-ins/timeline.tsx`) at the step in front, the run named by its first step (`stepId`), never by its
-row's key, which follows the row before it; the line keeps its pressed look while the view shows its run
-(`steps-shown.ts`, a page slot per session in which each steps view keeps its own entry, so closing one view leaves
-another's line pressed; a line reads only whether its own run shows). The view finds the run in the rows it builds as the transcript does,
-from the same model (`ConversationModels`), with the streaming answer's steps while the run goes on
+row's key, which follows the row before it; the line keeps its pressed look while its area's view shows its run
+(`steps-shown.ts`, a page slot per session in which each steps view keeps its own entry with its area's key,
+`SessionSide.area`, so closing one view leaves another's line pressed and two areas showing different runs each press
+only their own line; a line reads only whether its own run shows in its area). The view finds the run in the rows it
+builds as the transcript does, from the same model (`ConversationModels`), with the streaming answer's steps while the run goes on
 (`streaming-steps.ts`); a run the loaded entries don't hold shows what to press, while the feed loads, without Read
 or when it failed the view says that instead (`conversation-hold.ts`, the transcript's and the composer's hold too). What a turn's calls made for the reader
 is a `results` row (each card's `result`, `rows/results-row.tsx`): after the turn's answer once the turn is over, under
@@ -302,7 +304,10 @@ press and a release once there.
   steer (taken at its next step), Alt+Enter queues it until the run ended (`followUp`); in a session (`where.session`)
   a right click or a long press on Send opens its menu (`send-menu.tsx`, Max's Composer spec), Steer and Queue with
   their keys, just above Send. Its `draft` key (`<session>/<conversation>`) keeps the draft per person and device
-  across page loads; a stored draft the chips' schema refuses (an older shape) is dropped. `state` (`{ text, live }`) is a warning
+  across page loads: its words are the transcript's stored page slot `draft` (`draft.ts`, `evict: "last"`: a full
+  storage gives up every layout and width before them), the failure, the sends put back and the send count a page
+  slot beside it; a stored draft the chips' schema refuses (an older shape) is dropped, and storage that can't keep
+  the words (refused, or full even then) shows "This draft can't be saved on this device". `state` (`{ text, live }`) is a warning
   without a × above the field while it is given; `notice` an event with a ×. Files from the browser (pasted, dropped,
   picked with Attach) go in through the first `attach` part (`attachers.tsx`; the files plugin's uploads into the
   session's uploads folder on the conversation's machine): each an upload chip at the caret at once, uploading at once
@@ -311,13 +316,15 @@ press and a release once there.
   (`upload-notices.tsx`); a send holding a failed upload sends nothing, one holding uploads under way leaves the field
   and goes once they landed (one failing puts it back where it was sent, without taking the focus); one holding an
   upload the code before a plugin reload started sends nothing and says to wait or remove it. Upload chips are never
-  stored (`draft.ts`), so a page load drops them.
+  stored (`draft.ts`: while a draft holds one, the draft as the composer holds it is page state beside the stored
+  words), so a page load drops them.
 - `AttachDrop { to, children }`: the conversation's view (transcript and composer) as a drop zone for files, its scrim
   shown while files are dragged over and the composer `to` names can attach; the session's own view and the coding
   app's frame wrap their conversation in it (`attach-drop.tsx`).
 
 **The folder picker** (`LocationPicker`, target §18; its words `LocationWords`): one component wherever a machine and
-folder are chosen, the start screen (`StartLocationPicker`, a pill), a project's make step, the session defaults' rows
+folder are chosen, the start screen (`look="pill"`, picked for one session's make only: a pick never changes the
+Defaults it starts from), a project's make step, the session defaults' rows
 and where backups go (settings rows). It reads the machines through `useMachines` (`Machines`, the rows' `status`
 greying an offline one), the home through a held `Files { workspace, machine }` (its `home()`, asked once per reference
 and shared by every caller on the page), Recent through `RecentFolders { machine }` (held only while the choices show).
@@ -403,8 +410,9 @@ in `transcript-view.tsx`).
 
 **Writing it:** only what shows a session marks it. The transcript reports the newest answer on screen (`onShown`);
 the host sets `MyMarks.set({ workspace: session, row: session, mark: ReadAt.name, value }, ctx)` once the marks are
-held, and a refusal with message key `markBelow` is done (the transcript's `markRead(marks, session, answeredAt,
-ctx)`, `/v1/web/transcript`, does this over the held `MyMarks`: `set` is plain).
+held, and a refusal with message key `markBelow` is done. The transcript's `useMarkRead(session)` (`/v1/web/transcript`)
+does this over the held `MyMarks` (`set` is plain): its `onShown` goes to the transcript, its `error` is a refusal
+other than `markBelow` for the host to show (the session's own view and the coding app's frame).
 
 ## Rules
 
@@ -428,25 +436,16 @@ ctx)`, `/v1/web/transcript`, does this over the held `MyMarks`: `set` is plain).
 
 ## Footguns
 
-**Writing the read mark before the marks are held.**
+**Writing the read mark yourself.**
 
 ```ts
-// wrong: a report that comes before MyMarks is held writes nothing, and is lost
+// wrong: a report that comes before MyMarks is held writes nothing, and is lost; a failure goes nowhere
 const onShown = (answeredAt: EpochMs) => {
-	if (marks !== undefined) void markRead(marks, session, answeredAt, ctx);
+	if (marks !== undefined) void marks.plain.set({ workspace: session, row: session, mark: ReadAt.name, value: answeredAt }, ctx);
 };
-// right: keep the newest report, write once held (session-view.tsx useMarkRead)
-const onShown = useCallback(
-	(answeredAt: EpochMs) =>
-		setShown((before) =>
-			before?.session === session && before.answeredAt >= answeredAt ? before : { session, answeredAt },
-		),
-	[session],
-);
-useEffect(() => {
-	if (marks === undefined || shown?.session !== session) return;
-	void run((ctx) => markRead(marks, session, shown.answeredAt, ctx));
-}, [marks, shown, session, run]);
+// right: the transcript's hook keeps the newest report, writes it once the marks are held, takes a lower mark as done,
+// and answers any other refusal (or the marks' hold failing) as its `error`
+const { onShown, error } = useMarkRead(session);
 ```
 
 **The incarnation from the report.** A restarted or old worker could claim to be current.
@@ -463,10 +462,11 @@ report: (report, ctx) => store.report({ session, incarnation: ctx.incarnation, r
 ```ts
 // wrong
 useThing(AgentKind, session, session);
-// right (sessions/session-agent.ts, useAgentThing): the session's own row, living right here
+// right (sessions/session-agent.ts, useSessionAgent): the session's own row, living right here
 const listed = useThings(session, { kind: AgentKind });
 const nearest = listed.kind === "ready" ? listed.rows.at(-1) : undefined;
-return nearest?.from === null ? idOf(AgentKind, nearest) : undefined;
+const own = nearest?.from === null ? idOf(AgentKind, nearest) : undefined;
+const hold = useThing(AgentKind, session, own, read);
 // and a caller reads what it shows: useSessionAgent(session, ["settings"])
 ```
 
@@ -498,8 +498,7 @@ Paths under `apps/p4/plugins/`.
   `transcript/figures.tsx` (`ConversationFigures`).
 - Extension points: `transcript/contract.web.ts` (`entryRenderer`, `toolCard`, `SessionParts`, `composerPart`); the
   smallest card: `transcript/codemode-card.ts`.
-- Read marks: `transcript/shown.ts` (`ShownTracker`), `transcript/session-view.tsx` (`useMarkRead`),
-  `transcript/mark-read.ts` (`markRead`).
+- Read marks: `transcript/shown.ts` (`ShownTracker`), `transcript/mark-read.ts` (`useMarkRead`, `markRead`).
 
 ## Don't copy
 

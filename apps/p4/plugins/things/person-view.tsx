@@ -13,7 +13,6 @@ import type { GroupId, WorkspaceId } from "@earendil-works/p4/v1";
 import {
 	PersonDetails,
 	PersonIcon,
-	PersonName,
 	type PersonViewProps,
 	RowHeading,
 	RowList,
@@ -24,6 +23,7 @@ import {
 	useNames,
 	ValueRow,
 } from "@earendil-works/p4/v1/web";
+import { PersonName } from "@earendil-works/p4/v1/web/kit";
 import type { ReactNode } from "react";
 import { FromLine, useFromWords } from "./from-label.tsx";
 import { page } from "./page-messages.ts";
@@ -32,14 +32,12 @@ import styles from "./thing-settings.module.css";
 import titles from "./thing-title.module.css";
 
 /** Person `person` as seen from `workspace`. */
-export function PersonScreen({ workspace, person }: PersonViewProps) {
+export function PersonScreen({ workspace, person, located }: PersonViewProps) {
 	const { t } = useMessages(page);
 	const href = useLinkHref();
-	const located = useLocate({ workspace, person });
 	const me = useMe();
 	const names = useNames();
 	const fromWords = useFromWords();
-	if (located.kind !== "ready" || located.placement !== "people") return null;
 	const { row, through, path } = located;
 	// Where they come from is a place of the located path: named from it, nothing more asked.
 	const origin = row.from === null ? undefined : path.find((step) => step.workspace === row.from);
@@ -112,7 +110,7 @@ export function PersonScreen({ workspace, person }: PersonViewProps) {
 /** The group a person is present through, named from its row here (the reader sees it: they may see its members). */
 function Through({ group, workspace }: { readonly group: GroupId; readonly workspace: WorkspaceId }) {
 	const { t } = useMessages(page);
-	const located = useLocate({ workspace, group });
+	const located = useLocate({ kind: "group", workspace, group });
 	if (located.kind !== "ready" || located.placement !== "people") return null;
 	return <span data-things-person-through={group}>{t("throughGroup", located.row.name)}</span>;
 }

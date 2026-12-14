@@ -111,6 +111,7 @@ choices naming a lost thing, and flags archived lines below with one index seek 
 | Presence paths | `presence-paths.ts`, `list-watches.ts` | Each reader's workspaces on a path to presence: inert ancestors and children read it |
 | Lines | `line-infos.ts` | `Workspace.info` and `Workspace.activity` per held workspace: two followers over one cached line, each told only a change of its part (a turn's facts reach no `info` follower) |
 | Archive lists | `archived-lists.ts`, `list-watches.ts` | Read from the store, only while open: the archived lines by path, each seek starting past the subtree of the last row a restore brings back; one statement for the reader's role rows at the rows and the rows naming their agents, a page at a time (a restore can make a session Private) |
+| Confirmations | `previews.ts`, `invite-links.ts`, `all-people.ts`, `move-preview.ts`, `pulses.ts`, `pulse-reads.ts` | What an open sheet shows, held only while it shows: an invite's preview and a session's agents' things, the parties Private would stop, a party's inherited role, a selected link's people, a person's roles (computed lists and a value, asked again by any presence or name change, a link's people also at its expiry); a move's report and `HasWorkspaceOfKind`, read from the store at the World's pulses (a count it raises at each change that can touch them), one read out at a time, a read a pulse overtook dropped and read again, an unchanged value not told again. Served now; the page holds them with ERNDL-1789's page API (planned) |
 | Locate | `located.ts`, `locate.ts` | Path rows plus the target's row, O(depth); one identical `denied` for every case no list shows |
 | Names by id | `target-names.ts`, `target-names-view.ts` | `TargetNames`: a chunk of workspace or thing ids named for one caller, by the rules `Workspace`'s admission (`ownRole`, the paths to presence) and `ThingPlace` (`placedOf`) read, O(depth) a row (lines by key, nothing a workspace holds); the page's chunks `target-chunks.ts`; asked whole by a role row or the groups of its asker, patched by key by a line at, above or below an id, a thing's rename or move |
 | Facts, marks | `row-facts.ts`, `summaries.ts`, `marks.ts`, `my-marks.ts`, `kind-forms.ts` | `touchedAt`, `attention`, summaries (cached columns) and marks (one table) |
@@ -127,17 +128,18 @@ of the kind's plugin). `thing-server.ts` serves a kind's object with it and its 
 `Workspace` admits present, inert (on a path to presence: the inert `info`, `children` toward it, nothing else: no
 `makes`, no `activity`) or denied.
 
-**The page's data side** (browser, through `/v1/web`; rendering is [page.md](page.md)'s):
+**The page's data side** (browser, through `/v1/web`, the page host's parts through `/v1/web/kit`; rendering is
+[page.md](page.md)'s):
 
 | Part | Files |
 | --- | --- |
-| List hooks (`WholeHold`, `PagedHold`), `useLocate`, `useSelection`, `useTargetNames` | `lists-page.ts`; rows and orders `lists.ts`; server side `list-objects.ts` |
+| List hooks (`WholeHold`, `PagedHold`: a hold's states, `unavailable` with its `why`, `failed` with its words), `useLocate(target)`, `useSelection`, `useTargetNames` | `lists-page.ts`; rows and orders `lists.ts`; server side `list-objects.ts` |
 | `useThing`, `useWorkspace`, `thingPage`, `workspacePage` | `thing-page.ts`, `kinds-view.ts` |
-| What an address shows (path rows from `Locate`), Not available | `page-view.ts`, `path-rows.ts` |
+| What an address shows (`PageShown`: loading, unavailable ("Not available"), failed, an app, or a target in its face; the path rows from `Locate`) | `page-view.ts`; `useLocate` in `lists-page.ts` |
 | Links and moves to a target (`useLinks`, `Destination`), an arrival address resolved | `view-host.ts`, `destination.ts`; `page-view.ts`, `app-order.ts` (`arrivalOf`) |
 | Which view opens; which app draws; Home's default | `view-order.ts`, `use-view-order.ts`, `views.ts`; `app-order.ts`, `apps.ts`, `default-app.ts` |
 | Hosted views, route pieces, page-lifetime holds | `hosted-view.tsx`, `hosted-route.ts`, `page-holds.ts` |
-| Moving: `MoveDialog` (a workspace or a thing, `Moving`; a destination level by level, by the rule the drag shares, `mayGo` in `move-read.ts`), `useMoveDrop` (moves at once when the report takes nothing and no `moveOption` is on, with `MovedNotice` and Undo; else the dialog), `useWorkspaceDrag` (pointer drag props for rows) | `move-dialog.tsx`, `move-drop.ts`, `move-options.ts`, `moved-notice.tsx`, `move-drag.ts` |
+| Moving: `MoveDialog` (a workspace or a thing, `Moving`; a destination level by level, by `mayGo` in `move-read.ts`), the kinds' options (`moveOption`), `useMove` | `move-dialog.tsx`, `move-options.ts`, `move-read.ts`, `use-move.ts` |
 | An open page following its moved target: the paths the page showed each target at; an address naming one whose rows now differ is replaced with the new path (`?view=`, a registered app's `?app=`, and the piece kept: nobody moved the page); a reload of the old path is Not available | `shown-targets.ts`, `page-view.ts` (`usePageView`, `followed`) |
 
 ## Where to look
@@ -216,6 +218,7 @@ adapter). Use the counters to pin a plugin's own cost and to see whether a cost 
 | `target-names-asks` / `target-names-patches` | `TargetNames` sides asked again whole / ids patched by key |
 | `keyed-waits` | rounds keyed makes waited for runs keyed by their id (`keyed-make.ts`) |
 | `picker-reads` | person, group and session lines a picker read |
+| `move-report-reads` | move reports a held `MovePreview` read (`move-preview.ts`) |
 | `world-apply` (histogram) | the World's time inside each commit |
 
 Models: `world.test.ts`, `list-objects.test.ts` ("a commit recomputes only the lists of the workspaces it reaches"),

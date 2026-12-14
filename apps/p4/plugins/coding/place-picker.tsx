@@ -13,12 +13,12 @@ import { type KindName, matchesWords, Pi, type WorkspaceId } from "@earendil-wor
 import { SessionWorkspace } from "@earendil-works/p4/v1/sessions";
 import {
 	CheckIcon,
-	ChoiceList,
 	ChoiceRow,
 	ErrorLine,
 	KeyboardArrowDownIcon,
 	NotAvailable,
 	PickerShell,
+	RowList,
 	SearchField,
 	useKindIcon,
 	useMessages,
@@ -152,8 +152,8 @@ function PlaceList({
 	const iconOf = useKindIcon();
 	const [query, setQuery] = useState("");
 	if (places.kind === "loading") return null;
-	if (places.kind === "denied") return <NotAvailable />;
-	if (places.kind === "failed") return <ErrorLine failure={places.error} />;
+	if (places.kind === "unavailable") return <NotAvailable />;
+	if (places.kind === "failed") return <ErrorLine text={places.error} />;
 	const shown = places.rows.filter((place) => matchesWords(place.text, query));
 	return (
 		<Stack gap="small">
@@ -163,7 +163,7 @@ function PlaceList({
 				placeholder={t("findPlace")}
 				value={query}
 			/>
-			<ChoiceList>
+			<RowList>
 				{shown.map((place) => (
 					<ChoiceRow
 						current={place.workspace === value}
@@ -180,7 +180,7 @@ function PlaceList({
 						onChoose={() => onPick(place.workspace)}
 					/>
 				))}
-			</ChoiceList>
+			</RowList>
 		</Stack>
 	);
 }

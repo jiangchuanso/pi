@@ -7,7 +7,7 @@
 // identity. Ported from p3's transcript plugin (its composer on Elanor's Composer).
 
 import { Chip, Composer, type ComposerValue } from "@earendil-works/elanor-react";
-import { arr, lit, obj, type Static, str, union } from "@earendil-works/p4/v1";
+import { arr, type JsonValue, lit, obj, type Static, str, union } from "@earendil-works/p4/v1";
 import type { SentMention } from "@earendil-works/p4/v1/harness";
 import { type MentionPart, type MentionWhere, PartyMention } from "@earendil-works/p4/v1/mentions";
 import type { SendPart } from "@earendil-works/p4/v1/sessions";
@@ -47,6 +47,11 @@ export type MessageChip = MentionChip | Static<typeof PasteChip> | Static<typeof
 
 /** A message as the composer holds it (Elanor's `ComposerValue`). */
 export type Message = ComposerValue<MessageChip>;
+
+/** Whether `segment` is an upload's chip (`UploadChip`): a file from this browser, never stored. */
+export function isUpload(segment: Message[number]): segment is UploadChip {
+	return typeof segment !== "string" && segment.kind === "upload";
+}
 
 /**
  * The message as parts: words and mentions, in order, what is sent. A paste is its text; a quote chip becomes a
@@ -106,8 +111,9 @@ export function saidValue(text: string, mentions: readonly SentMention[]): Messa
 	for (const { type, subject, label, at, end } of mentions) {
 		if (at < from || text.slice(at, end) !== `@${label}`) continue;
 		if (at > from) value.push(text.slice(from, at));
-		// The editor's id of the chip: a key within the draft, never sent nor a stored record's id.
-		value.push({ kind: "mention", id: crypto.randomUUID(), label, type, subject });
+		// The editor's id of the chip: a key within the draft, never sent nor a stored record's id. The subject was sent
+		// as JSON (its type's schema checked it then), which the entry's `unknown` hides from TypeScript.
+		value.push({ kind: "mention", id: crypto.randomUUID(), label, type, subject: subject as JsonValue });
 		from = end;
 	}
 	if (from < text.length) value.push(text.slice(from));

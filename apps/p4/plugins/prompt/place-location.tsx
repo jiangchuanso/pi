@@ -88,7 +88,7 @@ export function useHomeHere(workspace: WorkspaceId): PlaceLocation {
 		switch (devices.kind) {
 			case "loading":
 				return READING;
-			case "denied":
+			case "unavailable":
 				return DENIED;
 			case "failed":
 				return { kind: "failed", error: errorText(devices.error) };
@@ -146,7 +146,7 @@ export function PlaceList(props: PlaceListProps) {
  * No request of its own: every Settings part is drawn by `ThingPart`, which holds this same Locate.
  */
 function useSessionHere(workspace: WorkspaceId, thing: ThingId): SessionId | undefined {
-	const located = useLocate({ workspace, thing });
+	const located = useLocate({ kind: "thing", workspace, thing });
 	return located.kind === "ready" && located.path.at(-1)?.kind === SessionWorkspace.name
 		? sessionOf(workspace)
 		: undefined;
@@ -180,7 +180,7 @@ export function useInEffect(workspace: WorkspaceId, kind: ListedKind): InEffect 
 			case "loading":
 				return LOADING;
 			// The place's list refused: nothing of the kind is in effect as the reader sees it.
-			case "denied":
+			case "unavailable":
 				return NONE_IN_EFFECT;
 			case "failed":
 				return listed;

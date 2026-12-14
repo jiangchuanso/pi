@@ -4,6 +4,9 @@
 
 import { type Mutation, mutate } from "./mutate.ts";
 
+/** The page stand-ins' people lists' test (ERNDL-1738). */
+const PEOPLE = "test/stand-in-people.test.tsx";
+
 /** The mutations, one per rule the design names. */
 const MUTATIONS: readonly Mutation[] = [
 	{
@@ -62,6 +65,38 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "[open, close, isOpen]",
 		tests: ["test/hook-fresh.test.ts"],
 		fails: "a memo keyed on useSheet reads its sheet open",
+	},
+	{
+		rule: "ERNDL-1789: a redirect to where the page is writes nothing",
+		file: "src/api/v1/web/route.ts",
+		find: 'path === currentAddress() && keyOf(state) !== "" ? undefined : keyed(state)',
+		replace: "keyed(state)",
+		tests: ["test/page-stand-ins.test.tsx"],
+		fails: "the correction written once",
+	},
+	{
+		rule: "ERNDL-1789: a remount in the turn of its unmount keeps the component's sheets",
+		file: "src/api/v1/web/sheet.ts",
+		find: "\t\tsheets.keep(owner);\n",
+		replace: "",
+		tests: ["test/page-stand-ins.test.tsx"],
+		fails: "the replay ended nothing",
+	},
+	{
+		rule: "ERNDL-1789: a component still mounted keeps its sheets until the end of the turn",
+		file: "src/api/v1/web/sheet.ts",
+		find: "\t\t\tif (live.current) sheets.leave(owner);\n\t\t\telse sheets.release(owner);",
+		replace: "\t\t\tsheets.release(owner);",
+		tests: ["test/page-stand-ins.test.tsx"],
+		fails: "the replay ended nothing",
+	},
+	{
+		rule: "ERNDL-1789: a component gone for good releases its sheets at once",
+		file: "src/api/v1/web/sheet.ts",
+		find: "\t\t\tif (live.current) sheets.leave(owner);\n\t\t\telse sheets.release(owner);",
+		replace: "\t\t\tsheets.leave(owner);",
+		tests: ["test/sheet.stand-ins.test.tsx"],
+		fails: "the first's close back, then the second's push",
 	},
 	{
 		rule: "the language follower reads the person's saved preference",
@@ -429,7 +464,7 @@ const MUTATIONS: readonly Mutation[] = [
 	},
 	{
 		rule: "a mounted token follows `Components` live: an override applied, then removed",
-		file: "src/api/v1/web.ts",
+		file: "src/api/v1/web/component-tokens.ts",
 		find: "return components?.get(token.name)?.value.component as ComponentType<Props> | undefined;",
 		replace:
 			"const kept = ((globalThis as { kept?: Map<string, unknown> }).kept ??= new Map());\n\tif (!kept.has(token.name) && components?.has(token.name)) kept.set(token.name, components.get(token.name)!.value.component);\n\treturn kept.get(token.name) as ComponentType<Props> | undefined;",
@@ -547,6 +582,14 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: ["test/agent-tool-names.test.ts"],
 	},
 	{
+		rule: "ERNDL-1789: a note's agent author the reader may not hold shows as an agent (the hidden-names rule)",
+		file: "plugins/notes/notes-view.tsx",
+		find: '(agent ?? t("anAgent"))',
+		replace: "(agent ?? author.session)",
+		tests: ["plugins/notes/test/notes-view.stand-ins.test.tsx"],
+		fails: '"an agent"',
+	},
+	{
 		rule: "ERNDL-1547: hold releases its reference when its context aborts",
 		file: "src/api/v1/worker/chord-scope.ts",
 		find: 'signal.addEventListener("abort", () => ref.release(), { once: true });',
@@ -579,7 +622,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1598: the server's runtime is version 2 (home replaced workRoot)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 3 })',
+		find: '("pi.server-runtime", { version: 4 })',
 		replace: '("pi.server-runtime", { version: 1 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 1 reader waiting",
@@ -587,10 +630,18 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1538: the server's runtime is version 3 (stateDir and cacheDir)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 3 })',
+		find: '("pi.server-runtime", { version: 4 })',
 		replace: '("pi.server-runtime", { version: 2 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 2 reader waiting",
+	},
+	{
+		rule: "the server's runtime is version 4 (modelCatalogOrigin)",
+		file: "src/api/v1/server.ts",
+		find: '("pi.server-runtime", { version: 4 })',
+		replace: '("pi.server-runtime", { version: 3 })',
+		tests: ["test/server-home.test.ts"],
+		fails: "the version 3 reader waiting",
 	},
 	{
 		rule: "ERNDL-1598: a launched p4 runs with the case's own HOME",
@@ -1110,8 +1161,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1538: a launched p4 sees no XDG variable of the test process",
 		file: "test/support.ts",
-		find: "return withoutXdg({ ...process.env, HOME: home });",
-		replace: "return { ...process.env, HOME: home };",
+		find: "return withoutXdg({ ...Object.fromEntries(kept), HOME: home, USERPROFILE: home });",
+		replace: "return { ...Object.fromEntries(kept), HOME: home, USERPROFILE: home };",
 		tests: ["test/home-isolation.test.ts"],
 		fails: "nothing written into the XDG folders",
 	},
@@ -1406,6 +1457,14 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: ["test/page-slot.test.tsx"],
 		// React's own words, reported by the page as the effect's cleanup runs (before the case's last assertion).
 		fails: "destroy is not a function",
+	},
+	{
+		rule: "page slots: a full storage is told by its exception's name, whatever its realm",
+		file: "src/api/v1/web/page-slot.ts",
+		find: 'return thrown?.name === "QuotaExceededError" ? "full" : "refused";',
+		replace: 'return error instanceof DOMException && error.name === "QuotaExceededError" ? "full" : "refused";',
+		tests: ["plugins/transcript/test/draft.test.tsx"],
+		fails: "the paste saved once the layout went",
 	},
 	{
 		rule: "page slots: set answers whether storage kept the value",
@@ -1754,6 +1813,114 @@ const MUTATIONS: readonly Mutation[] = [
 			'\trecorded.addEventListener("popstate", () =>\n\t\tqueueMicrotask(() => dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"))),\n\t);\n',
 		tests: ["test/popstate-back.test.tsx"],
 		fails: "no stack after the Forward",
+	},
+	{
+		rule: "page stand-ins: the archive is paged as the real one, 50 first (ERNDL-1738)",
+		file: "src/api/v1/testing/page/people-objects.ts",
+		find: "self.get(ArchivedRows, { workspace: params.workspace }).rows, { first: PAGE }",
+		replace: "self.get(ArchivedRows, { workspace: params.workspace }).rows",
+		tests: [PEOPLE],
+		fails: 'shows("50 Old 60 true")',
+	},
+	{
+		rule: "page stand-ins: a place's invite links and pickers are a Share holder's (ERNDL-1738)",
+		file: "src/api/v1/testing/page/people-objects.ts",
+		find: 'standing === "present" && ticks.includes("share")',
+		replace: 'standing === "present"',
+		tests: [PEOPLE],
+		fails: 'await shows("unavailable");',
+	},
+	{
+		rule: "page stand-ins: the owners' lists are an owner's (ERNDL-1738)",
+		file: "src/api/v1/testing/page/objects.ts",
+		find: "([me]) => (ownerOf(me) ? PRESENT : DENIED)",
+		replace: "() => PRESENT",
+		tests: [PEOPLE],
+		fails: 'shows("unavailable | unavailable | unavailable")',
+	},
+	{
+		rule: "page stand-ins: a person renames themself (ERNDL-1738)",
+		file: "src/api/v1/testing/page/people-objects.ts",
+		find: "? allow({ granted: RENAME })",
+		replace: "? allow({ granted: NO_RENAME })",
+		tests: [PEOPLE],
+		fails: 'shows("Anna no groups rename | Crew: Leo change")',
+	},
+	{
+		rule: "page stand-ins: a place's rung is the nearest own role row on its way (ERNDL-1738)",
+		file: "src/api/v1/testing/page/model.ts",
+		find: "place !== undefined; place = this.#parentOf(place))\n\t\t\tif (place.role !== undefined) return place.role;",
+		replace: "place !== undefined; place = undefined)\n\t\t\tif (place.role !== undefined) return place.role;",
+		tests: [PEOPLE],
+		fails: "Docs:editor:Root/Team/Docs",
+	},
+	{
+		rule: "page stand-ins: a Person only for a row of the Pi's people, the signed-in person's too (ERNDL-1738 review)",
+		file: "src/api/v1/testing/page/model.ts",
+		find: '\t\t\tif (this.person(person) === undefined) return "none";\n',
+		replace: "",
+		tests: [PEOPLE],
+		fails: 'shows("Anna | unavailable | unavailable")',
+	},
+	{
+		rule: "page stand-ins: the signed-in person is their row of the Pi's people, live (ERNDL-1738 review)",
+		file: "src/api/v1/testing/page/model.ts",
+		find: 'return { kind: "person", ...(row ?? this.#as) };',
+		replace: 'return { kind: "person", ...this.#as };',
+		tests: [PEOPLE],
+		fails: 'shows("Anna (owner) | Anna rename | Anna,Leo")',
+	},
+	{
+		rule: "page stand-ins: Share's lists and the pickers take PI_WORKSPACE as no place (ERNDL-1738 review)",
+		file: "src/api/v1/testing/page/objects.ts",
+		find: "workspace === PI_WORKSPACE ? constant(DENIED)",
+		replace: "false ? constant(DENIED)",
+		tests: [PEOPLE],
+		fails: 'shows("unavailable,unavailable,unavailable,unavailable | ready,ready")',
+	},
+	{
+		rule: "page stand-ins: a thing's parties are seen from a place on its path only (ERNDL-1738 review)",
+		file: "src/api/v1/testing/page/model.ts",
+		find: "\t\t\t\tif (found !== undefined) return found.people ?? [];\n\t\t\t}\n\t\t\treturn [];",
+		replace:
+			"\t\t\t\tif (found !== undefined) return found.people ?? [];\n\t\t\t}\n\t\t\treturn this.#thingAt(thing)?.thing.people ?? [];",
+		tests: [PEOPLE],
+		fails: 'shows("Anna | none")',
+	},
+	{
+		rule: "page stand-ins: a group's rename re-admits nobody (ERNDL-1738 recheck)",
+		file: "src/api/v1/testing/page/people-objects.ts",
+		find: 'return allow({ granted: ticks as "change"[], info: first });',
+		replace: 'return allow({ granted: ticks as "change"[], info });',
+		tests: [PEOPLE],
+		fails: "the rename answered",
+	},
+	// No rule for a group gone keeping the info it had (ERNDL-1738 recheck): its holders are denied in the same change,
+	// before anything reads the info, so no test sees the info told then.
+	{
+		rule: "page stand-ins: a pointer's capture ends once its up's dispatch is over (ERNDL-1738 review)",
+		file: "src/api/v1/testing/page/window.ts",
+		find: "\t\t\treturn dispatch.call(this, event);",
+		replace:
+			'\t\t\tif (event.type === "pointerup") captured.delete((event as PointerEvent).pointerId);\n\t\t\treturn dispatch.call(this, event);',
+		tests: ["test/stand-in-window.test.tsx"],
+		fails: "a later window listener sees the capture during the up",
+	},
+	{
+		rule: "ERNDL-1789: an HTML page's refused frame address shows its words in the frame's place",
+		file: "plugins/html-pages/page-frame.tsx",
+		find: 'if (answer.kind === "failed") return <ErrorLine text={answer.error} />;',
+		replace: 'if (answer.kind === "failed") return null;',
+		tests: ["plugins/html-pages/test/page-view.stand-ins.test.tsx"],
+		fails: "the refusal's words",
+	},
+	{
+		rule: "ERNDL-1789: an HTML page's frame draws only the answer to the request asked now",
+		file: "plugins/html-pages/page-frame.tsx",
+		find: "const answer = loaded?.request === request ? loaded.answer : undefined;",
+		replace: "const answer = loaded?.answer;",
+		tests: ["plugins/html-pages/test/page-view.stand-ins.test.tsx"],
+		fails: "no frame of version 1 under version 2's label",
 	},
 ];
 

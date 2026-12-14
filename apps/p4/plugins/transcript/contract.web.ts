@@ -31,13 +31,7 @@ import type {
 } from "@earendil-works/p4/v1";
 import { collect } from "@earendil-works/p4/v1";
 import type { ConversationKey, InputAuthor, Location } from "@earendil-works/p4/v1/harness";
-import type {
-	MentionAvailability,
-	MentionPart,
-	MentionScope,
-	MentionTypeName,
-	MentionWhere,
-} from "@earendil-works/p4/v1/mentions";
+import type { MentionAvailability, MentionScope, MentionTypeName, MentionWhere } from "@earendil-works/p4/v1/mentions";
 import type { ImageReference, SendPart, WhenBusy } from "@earendil-works/p4/v1/sessions";
 import {
 	type EntryRecord,
@@ -54,7 +48,7 @@ import { transcriptPlugin } from "./plugin.ts";
 import { transcriptWeb } from "./web-plugin.ts";
 
 // A session marked read up to the newest answer a view shows (the reader's `ReadAt`; the mark only rises).
-export { markRead } from "./mark-read.ts";
+export { useMarkRead } from "./mark-read.ts";
 
 /**
  * What a transcript shows and reports: a session's conversation, and `onShown`, called with the newest answer's time
@@ -406,7 +400,7 @@ export type StepCode = { readonly code: string; readonly language?: string };
  */
 export type ToolCard = {
 	/** The call's words in the past tense ("Ran npm test"). */
-	describe?(call: CardCall): { label: Label };
+	describe?(call: CardCall): Label;
 	/** Its words while it runs ("Running npm test"); left out: `describe`'s. */
 	running?(call: CardCall): Label;
 	/**
@@ -432,11 +426,9 @@ export type ToolCard = {
 	 * asked for arguments kept only cut (a settled script's long call): their cut text shows instead.
 	 */
 	input?(call: ToolCall): StepCode | null;
-	/** What the call gave back, as code, in its step; `null`: nothing. Left out: its text output. */
-	output?(call: ToolCall): StepCode | null;
 	/**
 	 * The language its text output is in, colored in its step (a read's: its file's, `codeLanguage`); left out or
-	 * `undefined`: plain. Not for a card's own `output`, nor a failure's error.
+	 * `undefined`: plain. Not for a failure's error.
 	 */
 	outputLanguage?(call: ToolCall): string | undefined;
 	/**
@@ -446,7 +438,6 @@ export type ToolCard = {
 	 */
 	detail?: ComponentType<{ call: ToolCall }>;
 	/** When a script calls it. */
-	callInput?: ComponentType<{ call: NestedCall }>;
 	callDetail?: ComponentType<{ call: NestedCall }>;
 	/**
 	 * Its calls also show as rows of their own: a script's call right after the script's card (besides its place in the
@@ -578,9 +569,14 @@ export function sidePart<V>(entry: SideEntry<V> & { readonly route: RouteShape<V
 export function sidePart(entry: SideEntry<undefined> & { readonly route?: undefined }): SessionPart;
 export function sidePart<V>(entry: SideEntry<V> & { readonly route?: RouteShape<V> }): SessionPart {
 	const { component: Entry, route: shape } = entry;
-	// The entry's route is parsed here, with its own shape, so its one `V` never leaves this function.
+	// The entry's route is parsed here, with its own shape, so its one `V` never leaves this function; an entry has no
+	// shape only where `V` is `undefined` (the overloads).
 	const Hosted = ({ session, conversation, piece, onPiece }: SideHostProps) =>
-		createElement(Entry, { session, conversation, route: useHostedRoute(shape, piece, onPiece) });
+		createElement(Entry, {
+			session,
+			conversation,
+			route: useHostedRoute(shape, piece, onPiece) as ViewRoute<V>,
+		});
 	return {
 		slot: "side",
 		part: entry.token.part,
@@ -625,13 +621,18 @@ export const SessionParts = transcriptPlugin.registry<readonly SessionPart[], re
 export type SideOpenOptions = { readonly focus?: boolean };
 
 /**
- * What a session area offers what it shows: open a view in it, a side entry by its token at `value` (none: where it
- * was, else its start), or a thing by its id (seen where it lives, `ThingPlace`, where the reader's `Locate` there lets
- * them in; else from the session where its `Locate` does; a hidden row never counts). A view open already stays where
- * it is; else it goes as a tab into the pane that last took a view other than the transcript, else beside the
- * transcript (a split to its right the first time).
+ * What a session area offers what it shows: its key, and open a view in it, a side entry by its token at `value` (none:
+ * where it was, else its start), or a thing by its id (seen where it lives, `ThingPlace`, where the reader's `Locate`
+ * there lets them in; else from the session where its `Locate` does; a hidden row never counts). A view open already
+ * stays where it is; else it goes as a tab into the pane that last took a view other than the transcript, else beside
+ * the transcript (a split to its right the first time).
  */
 export type SessionSide = {
+	/**
+	 * The area's key, made by its host once per area and kept for its life: page state of one area keys by it (the steps
+	 * marker: a run's line is pressed only where this area's steps view shows it).
+	 */
+	readonly area: string;
 	open<V>(entry: SidePartToken<V>, value?: V, options?: SideOpenOptions): void;
 	open(thing: ThingId, options?: SideOpenOptions): void;
 };
@@ -701,7 +702,7 @@ export type Attach = {
 
 /** How an upload of `Attach` ended: landed as a mention (its label the person's name of the file), or failed. */
 export type AttachResult =
-	| { readonly kind: "landed"; readonly mention: MentionPart }
+	| { readonly kind: "landed"; readonly mention: Omit<MentionChip, "id"> }
 	| { readonly kind: "failed"; readonly why: string };
 
 /**

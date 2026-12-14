@@ -11,14 +11,13 @@ import {
 	type Action,
 	Apps,
 	CheckIcon,
-	ChoiceList,
 	ChoiceRow,
 	ErrorLine,
 	homePath,
 	LogoutIcon,
-	type PageShown,
 	PersonIcon,
 	PiMark,
+	RowList,
 	type Sheet,
 	SheetFrame,
 	useAction,
@@ -28,8 +27,8 @@ import {
 	useMessageText,
 	useRegistry,
 } from "@earendil-works/p4/v1/web";
+import type { PageShown } from "@earendil-works/p4/v1/web/kit";
 import { ConnectionStatus } from "./connection.tsx";
-
 import { messages } from "./messages.ts";
 import styles from "./page-sheets.module.css";
 import { PluginsChip } from "./plugins-chip.tsx";
@@ -52,7 +51,7 @@ export function AppsSheet({ sheet, page }: { readonly sheet: Sheet; readonly pag
 			<div className={styles.groups} data-apps-sheet="">
 				<section className={styles.group}>
 					<Text className={styles.label}>{t("apps")}</Text>
-					<ChoiceList>
+					<RowList>
 						<ChoiceRow
 							data={{ "data-switcher-home": "" }}
 							href={linkHref(homePath([]))}
@@ -70,7 +69,7 @@ export function AppsSheet({ sheet, page }: { readonly sheet: Sheet; readonly pag
 								name={text(entry.app.title)}
 							/>
 						))}
-					</ChoiceList>
+					</RowList>
 				</section>
 				<AccountRows action={action} />
 				<ErrorLine text={action.error} />
@@ -113,7 +112,7 @@ function AccountRows({ action }: { readonly action: Action }) {
 	const linkHref = useLinkHref();
 	return (
 		<section className={styles.group}>
-			<ChoiceList>
+			<RowList>
 				<ChoiceRow data={{ "data-account-me": "" }} href={linkHref("/me")} Icon={PersonIcon} name={t("me")} />
 				<ChoiceRow
 					data={{ "data-account-sign-out": "" }}
@@ -122,7 +121,7 @@ function AccountRows({ action }: { readonly action: Action }) {
 					name={t("signOut")}
 					onChoose={() => action.run(signingOut)}
 				/>
-			</ChoiceList>
+			</RowList>
 		</section>
 	);
 }

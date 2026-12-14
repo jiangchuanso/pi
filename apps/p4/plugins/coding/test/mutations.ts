@@ -25,10 +25,11 @@ const PROJECT = [`${C}/test/project.test.ts`];
 const APP = [`${C}/test/coding-app.test.ts`];
 const APP_STAND_INS = [`${C}/test/coding-app.test.tsx`];
 const FRAME = [`${C}/test/session-frame.test.ts`];
-const FRAME_STAND_INS = [`${C}/test/session-frame.test.tsx`];
+const FRAME_STAND_INS = [`${C}/test/session-frame.stand-ins.test.tsx`];
 const AREA_GRID = [`${C}/test/area-grid.test.ts`];
 const AREA = [`${C}/test/session-area.test.ts`];
 const STRIP = [`${C}/test/session-strip.test.ts`];
+const STRIP_STAND_INS = [`${C}/test/session-strip.stand-ins.test.tsx`];
 const MODEL = [`${C}/test/rail-model.test.ts`];
 /** Where a group's band begins to draw (`TabBar`'s return). */
 const BAND = '\tconst insert = <span className={styles.insert} data-pane-insert="" />;';
@@ -149,7 +150,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: "plugins/transcript/script-detail.tsx",
 		find: '{output === null ? null : <CodeSection label={t("output")} code={output} />}',
 		replace: "null",
-		tests: ["plugins/transcript/test/script-detail.test.ts"],
+		tests: [`${C}/test/script-detail.test.tsx`],
 		fails: "the script's output shows below its source",
 	},
 	{
@@ -164,7 +165,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${C}/session-frame.tsx`,
 		find: "(quoted: Quote) => composer.current?.quote(quoted)",
 		replace: "() => undefined",
-		tests: FRAME,
+		tests: FRAME_STAND_INS,
 	},
 	{
 		rule: "no composer of any kind for a reader who may not write",
@@ -199,7 +200,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: "plugins/transcript/script-detail.tsx",
 		find: '(nested) => nested.status === "error"',
 		replace: "() => false",
-		tests: ["plugins/transcript/test/script-detail.test.ts"],
+		tests: [`${C}/test/script-detail.test.tsx`],
 		fails: "the calls' count names the failed one",
 	},
 	{
@@ -390,7 +391,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${C}/area-moves.ts`,
 		find: "const between = narrow && focused !== TRANSCRIPT && view !== undefined;",
 		replace: "const between = false;",
-		tests: STRIP,
+		tests: STRIP_STAND_INS,
 		fails: "a view to another: a replace",
 	},
 	{
@@ -398,7 +399,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${C}/session-frame.tsx`,
 		find: "if (denied) remove();",
 		replace: "if (false) remove();",
-		tests: [`${C}/test/session-area.test.tsx`],
+		tests: [`${C}/test/session-area.stand-ins.test.tsx`],
 		fails: "the stored area dropped",
 	},
 	{
@@ -474,7 +475,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${C}/rail-menu.tsx`,
 		find: "const own = menus.source.useFacts(held ? levels.own : undefined);",
 		replace: "const own = menus.source.useFacts(undefined);",
-		tests: [`${C}/test/rail-view.test.tsx`],
+		tests: [`${C}/test/rail-view.stand-ins.test.tsx`],
 	},
 
 	{
@@ -490,7 +491,7 @@ const MUTATIONS: readonly Mutation[] = [
 		find: "\t\t\t\t{level.places.map((row) => (\n\t\t\t\t\t<WorkspaceItem key={rowKey(row)} model={model} row={row} />\n\t\t\t\t))}\n\t\t\t\t{model.showThings && held.present ? (\n\t\t\t\t\t<LevelThingRows model={model} path={held.path} workspace={level.workspace} />\n\t\t\t\t) : null}\n",
 		replace:
 			"\t\t\t\t{model.showThings && held.present ? (\n\t\t\t\t\t<LevelThingRows model={model} path={held.path} workspace={level.workspace} />\n\t\t\t\t) : null}\n\t\t\t\t{level.places.map((row) => (\n\t\t\t\t\t<WorkspaceItem key={rowKey(row)} model={model} row={row} />\n\t\t\t\t))}\n",
-		tests: [`${C}/test/rail-view.test.tsx`],
+		tests: [`${C}/test/rail-view.stand-ins.test.tsx`],
 	},
 
 	{
@@ -545,8 +546,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "Open in Coding only where the row's tap leaves the coding app",
 		file: `${C}/rail-model.ts`,
-		find: "const shown = away === undefined ? undefined : appOf(inputs.choice.app, inputs);",
-		replace: "const shown = appOf(inputs.choice.app, inputs);",
+		find: "const shown = away === undefined ? undefined : appOf(CodingApp, inputs);",
+		replace: "const shown = appOf(CodingApp, inputs);",
 		tests: MODEL,
 	},
 
@@ -555,7 +556,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${C}/area-moves.ts`,
 		find: "const view = closed.focus === TRANSCRIPT || narrow ? undefined : closed.grid.views[closed.focus];",
 		replace: "const view = closed.focus === TRANSCRIPT ? undefined : closed.grid.views[closed.focus];",
-		tests: [`${C}/test/back-stack.test.tsx`],
+		tests: [`${C}/test/back-stack.stand-ins.test.tsx`],
 	},
 	{
 		rule: "4b an inert row has no menu",
@@ -674,7 +675,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${C}/rail-sections.tsx`,
 		find: '\tif (!model.folds(row) || opening === "folded") return null;\n',
 		replace: "\tif (!model.folds(row)) return null;\n",
-		tests: [`${C}/test/rail-data.test.tsx`],
+		tests: [`${C}/test/rail-data.stand-ins.test.tsx`],
 	},
 
 	{
@@ -689,7 +690,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${C}/app-frame.tsx`,
 		find: "<Drawer.Portal keepMounted>",
 		replace: "<Drawer.Portal>",
-		tests: [`${C}/test/rail-view.test.tsx`],
+		tests: [`${C}/test/rail-view.stand-ins.test.tsx`],
 	},
 
 	{
@@ -708,12 +709,14 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: MODEL,
 	},
 
+	// Inside the coding app a row's tap names no view (`useOpenThing` opens a thing by its address where an app draws):
+	// undoing "in the view its row picks" (`to.kind === "view"`) changes nothing a tier can see (it survived in both).
 	{
-		rule: "a tap in Things · N opens the thing in the session's area, in the view its row picks",
+		rule: "a tap in Things · N opens the thing in the session's area",
 		file: `${C}/session-things.tsx`,
-		find: 'const view = to === undefined || to.kind === "view";',
-		replace: "const view = to === undefined;",
-		tests: [`${C}/test/open-area.test.ts`],
+		find: 'if (target.kind === "thing" && view && side !== undefined) side.open(target.thing);',
+		replace: "if (false) side.open(target.thing);",
+		tests: [`${C}/test/open-area.stand-ins.test.tsx`],
 		fails: "~thing/",
 	},
 	{

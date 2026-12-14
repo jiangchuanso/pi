@@ -42,18 +42,14 @@ import {
 	ArchiveIcon,
 	CheckIcon,
 	ChevronRightIcon,
-	ChoiceList,
 	ChoiceRow,
 	DeleteIcon,
 	groupRows,
-	type KindGroup,
 	LockIcon,
-	type More,
 	MoveDialog,
 	overrideStateOf,
 	PiSettings,
 	type RegisteredApp,
-	type RowData,
 	RowHeading,
 	RowList,
 	RowNote,
@@ -62,26 +58,31 @@ import {
 	SheetFrame,
 	SwitchRow,
 	useAction,
-	useDialog,
 	useHeld,
 	useKindGrouping,
 	useKindIcon,
 	useLinks,
+	useLocate,
 	useManagedThings,
 	useMe,
 	useMessages,
 	useMessageText,
 	useNames,
-	useOpenThing,
-	usePathRows,
 	useRegistry,
 	useWorkspace,
 	ValueRow,
 	VisibilityOffIcon,
+} from "@earendil-works/p4/v1/web";
+import {
+	type KindGroup,
+	type More,
+	type RowData,
+	useDialog,
+	useOpenThing,
 	type WorkspaceFaceShown,
 	WorkspacePages,
 	workspaceFaceOf,
-} from "@earendil-works/p4/v1/web";
+} from "@earendil-works/p4/v1/web/kit";
 import { memo, type ReactNode, useContext, useMemo, useState } from "react";
 import { SettingsNavigation } from "./contract.web.ts";
 import { ErrorLine } from "./error-line.tsx";
@@ -129,11 +130,11 @@ function Face({
 	const info = ready?.data.info;
 	const managed = useManagedThings(workspace);
 	// The same path as Opens with, not another Workspace hold per origin.
-	const path = usePathRows({ kind: "workspace", workspace });
+	const located = useLocate({ kind: "workspace", workspace });
 	const origins = useMemo(() => {
-		if (path.kind !== "ready") return undefined;
-		return new Map(path.rows.map((step) => [step.workspace, names.place(step.kind, step.name)]));
-	}, [path, names]);
+		if (located.kind !== "ready") return undefined;
+		return new Map(located.path.map((step) => [step.workspace, names.place(step.kind, step.name)]));
+	}, [located, names]);
 	const kindsView = useHeld(ThingKindsView, {}, KINDS);
 	const kinds = kindsView.kind === "ready" ? kindsView.held.data.kinds : undefined;
 	const pages = useRegistry(WorkspacePages);
@@ -159,7 +160,7 @@ function Face({
 	if (info?.present !== true || face === undefined) return null;
 	const pi = info.parent === null;
 	// The parent, named from the face's path (Pi down to here), not a hold of its own.
-	const parent = path.kind === "ready" ? path.rows.at(-2) : undefined;
+	const parent = located.kind === "ready" ? located.path.at(-2) : undefined;
 	const parentName = parent === undefined ? undefined : names.place(parent.kind, parent.name);
 	const owner = me?.kind === "person" && me.owner;
 	return (
@@ -193,8 +194,7 @@ function Face({
 			)}
 			{/* The things' listing or the kinds' data refused: their words where the list would be. */}
 			<ErrorLine
-				failure={managed.kind === "failed" ? managed.error : undefined}
-				text={kindsView.kind === "failed" ? kindsView.error : undefined}
+				text={managed.kind === "failed" ? managed.error : kindsView.kind === "failed" ? kindsView.error : undefined}
 			/>
 			{pi && owner ? <ThisPi pi={workspace} /> : null}
 			{face.share ? <ShareRows workspace={workspace} /> : null}
@@ -693,7 +693,7 @@ function StartAppSheet({
 		<SheetFrame onClose={sheet.close} title={t("startApp")}>
 			<Stack gap="small">
 				<Text>{t("startAppLine")}</Text>
-				<ChoiceList>
+				<RowList>
 					{listed.map((each) => (
 						<ChoiceRow
 							current={each.id === current}
@@ -706,7 +706,7 @@ function StartAppSheet({
 							onChoose={each.id === current ? undefined : () => pick(each.id)}
 						/>
 					))}
-				</ChoiceList>
+				</RowList>
 				<ErrorLine text={action.error} />
 			</Stack>
 		</SheetFrame>

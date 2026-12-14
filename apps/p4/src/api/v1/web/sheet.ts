@@ -41,8 +41,9 @@ export type Sheet = {
 };
 
 /**
- * One component's sheets on the page's coordinator; they close when the component unmounts. `open` and `close` are one
- * function each for the component's life; the object is new only when this component's open sheets change (another
+ * One component's sheets on the page's coordinator; they close when the component unmounts (still mounted but
+ * disconnected, as by StrictMode's replayed mount, at the end of that turn unless it connects again). `open` and
+ * `close` are one function each for the component's life; the object is new only when this component's open sheets change (another
  * component's don't change it), so a memo keyed on it reads `isOpen` again exactly then. `isOpen` asks the coordinator
  * at the call: an `ended` callback or an async handler reads the sheets as they are then, not as at the render.
  */
@@ -67,8 +68,16 @@ export function useSheet(): Sheet {
 			live.current = false;
 		};
 	}, []);
-	// A component gone while its sheets are open or opening takes them with it.
-	useEffect(() => () => sheets.release(owner), [sheets, owner]);
+	// A component gone while its sheets are open or opening takes them with it: at once when its DOM left (`live` cleared,
+	// so the components leaving in one commit release in the order they go), else (still mounted: StrictMode's replayed
+	// mount, a hidden `Activity`) at the end of the turn unless it connects again first.
+	useEffect(() => {
+		sheets.keep(owner);
+		return () => {
+			if (live.current) sheets.leave(owner);
+			else sheets.release(owner);
+		};
+	}, [sheets, owner]);
 	const open = useCallback(
 		(id: string, options?: { readonly ended?: () => void }) => {
 			if (live.current) sheets.open(`${owner}:${id}`, options?.ended);
@@ -119,6 +128,8 @@ export class SheetCoordinator {
 	 * `popstate`) is taken once, and one told by `popstate` alone (WebKit's cross-origin frame) comes from there.
 	 */
 	#seen: { readonly key: string; readonly index: number };
+	/** The owners disconnected this turn while still mounted, in the order they left: released at its end unless kept. */
+	readonly #leaving = new Set<string>();
 
 	constructor(window: HistoryWindow) {
 		this.#window = window;
@@ -219,6 +230,28 @@ export class SheetCoordinator {
 			const at = this.#stack.findLastIndex(({ key }) => key.startsWith(`${owner}:`));
 			if (at !== -1) this.#close(at);
 		});
+	}
+
+	/**
+	 * `owner`'s component disconnected while still mounted: its sheets are released (`release`) at the end of the turn,
+	 * unless `keep` comes first; nothing another component does in the turn releases them sooner.
+	 */
+	leave(owner: string): void {
+		if (this.#leaving.size === 0) queueMicrotask(() => this.#history.operation(() => this.#settle()));
+		this.#leaving.add(owner);
+	}
+
+	/** `owner`'s component is connected (again): a release its leaving queued this turn is taken back. */
+	keep(owner: string): void {
+		this.#leaving.delete(owner);
+	}
+
+	/** Releases the owners that left this turn and did not come back, in the order they left. */
+	#settle(): void {
+		for (const owner of this.#leaving) {
+			this.#leaving.delete(owner);
+			this.release(owner);
+		}
 	}
 
 	/** Closes all of `owner`'s sheets, from its lowest open one up, and one still opening: its component went. */

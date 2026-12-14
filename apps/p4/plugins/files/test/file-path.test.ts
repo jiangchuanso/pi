@@ -3,11 +3,13 @@
 // the machine's "not there" names nothing; any other failure rejects, a machine unreachable for a moment too (page audit
 // P3: it was a miss for good); a path no subject can hold is never asked; a subject is the path the machine answered,
 // none for one no subject can hold. On a Windows machine the same by its rules: `~\…` in home, `\` or `/` between names.
+// Each ask goes through the reader's run, here one answering a refusal's message as its words.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { invalid } from "@earendil-works/p4/v1";
 import type { MachineId } from "@earendil-works/p4/v1/environments";
+import { actionOverlap } from "../../../test/action-overlap.ts";
 import type { FileEntry } from "../contract.ts";
 import { filePathRead } from "../file-path.ts";
 import { messages } from "../messages.ts";
@@ -16,6 +18,9 @@ const MACHINE = "machine-1" as MachineId;
 
 /** The machine's home in every case. */
 const HOME = "/home/anna";
+
+/** The reader's latest run: a refusal's words are its message. */
+const RUN = () => actionOverlap;
 
 /**
  * A stand-in `Files` whose machine has the files `existing`; `failing` fails the first ask with that error (a lost
@@ -43,11 +48,11 @@ function files(existing: readonly string[], options: { failing?: unknown } = {})
 describe("a written path", () => {
 	it("names a file once the machine has it: full, relative in the working folder, or in home", async () => {
 		const held = files(["/work/src/app.ts", "/home/anna/notes.md", "/tmp/x.txt"]);
-		const read = filePathRead(held, MACHINE, "/work", HOME);
+		const read = filePathRead(held, MACHINE, "/work", HOME, RUN);
 		assert.deepEqual(await read("src/app.ts"), { machine: MACHINE, path: "/work/src/app.ts" });
 		assert.deepEqual(await read("~/notes.md"), { machine: MACHINE, path: "/home/anna/notes.md" });
 		assert.deepEqual(await read("/tmp/./x.txt"), { machine: MACHINE, path: "/tmp/x.txt" });
-		assert.deepEqual(await filePathRead(held, MACHINE, undefined, HOME)("notes.md"), {
+		assert.deepEqual(await filePathRead(held, MACHINE, undefined, HOME, RUN)("notes.md"), {
 			machine: MACHINE,
 			path: "/home/anna/notes.md",
 		});
@@ -59,7 +64,7 @@ describe("a written path", () => {
 			info: async () => ({ name: "A.md", path: "C:\\Work\\A.md", kind: "file", size: 1, modified: 0 }) as FileEntry,
 		};
 		assert.deepEqual(
-			await filePathRead(held, MACHINE, "C:\\Work", "C:\\Users\\anna")("c:/work/a.md"),
+			await filePathRead(held, MACHINE, "C:\\Work", "C:\\Users\\anna", RUN)("c:/work/a.md"),
 			{ machine: MACHINE, path: "C:\\Work\\A.md" },
 			"the machine's spelling",
 		);
@@ -71,13 +76,13 @@ describe("a written path", () => {
 		const held = {
 			info: async () => ({ name: "file.txt", path: long, kind: "file", size: 1, modified: 0 }) as FileEntry,
 		};
-		assert.equal(await filePathRead(held, MACHINE, "C:\\", "C:\\")("C:/link"), undefined, "no invalid subject");
+		assert.equal(await filePathRead(held, MACHINE, "C:\\", "C:\\", RUN)("C:/link"), undefined, "no invalid subject");
 	});
 
 	it("names a file on a Windows machine by its rules: full, relative, `~/` or `~\\` in home", async () => {
 		const home = "C:\\Users\\anna";
 		const held = files(["C:\\work\\src\\app.ts", "C:\\Users\\anna\\notes.md"]);
-		const read = filePathRead(held, MACHINE, "C:\\work", home);
+		const read = filePathRead(held, MACHINE, "C:\\work", home, RUN);
 		const app = { machine: MACHINE, path: "C:\\work\\src\\app.ts" };
 		assert.deepEqual(await read("src\\app.ts"), app);
 		assert.deepEqual(await read("src/app.ts"), app);
@@ -92,7 +97,7 @@ describe("a written path", () => {
 			info: async () => ({ name: "A.md", path: "C:\\Work\\A.md", kind: "file", size: 1, modified: 0 }) as FileEntry,
 		};
 		assert.deepEqual(
-			await filePathRead(held, MACHINE, "C:\\Work", "C:\\Users\\anna")("c:/work/a.md"),
+			await filePathRead(held, MACHINE, "C:\\Work", "C:\\Users\\anna", RUN)("c:/work/a.md"),
 			{ machine: MACHINE, path: "C:\\Work\\A.md" },
 			"the machine's spelling",
 		);
@@ -104,18 +109,18 @@ describe("a written path", () => {
 		const held = {
 			info: async () => ({ name: "file.txt", path: long, kind: "file", size: 1, modified: 0 }) as FileEntry,
 		};
-		assert.equal(await filePathRead(held, MACHINE, "C:\\", "C:\\")("C:/link"), undefined, "no invalid subject");
+		assert.equal(await filePathRead(held, MACHINE, "C:\\", "C:\\", RUN)("C:/link"), undefined, "no invalid subject");
 	});
 
 	it("names nothing the machine says isn't there", async () => {
 		const held = files([]);
-		assert.equal(await filePathRead(held, MACHINE, "/work", HOME)("console.log"), undefined);
+		assert.equal(await filePathRead(held, MACHINE, "/work", HOME, RUN)("console.log"), undefined);
 		assert.deepEqual(held.asked, ["/work/console.log"]);
 	});
 
 	it("rejects on another failure, so it is asked again later", async () => {
 		const held = files(["/work/a.ts"], { failing: new Error("the link went down") });
-		const read = filePathRead(held, MACHINE, "/work", HOME);
+		const read = filePathRead(held, MACHINE, "/work", HOME, RUN);
 		await assert.rejects(read("a.ts"), /the link went down/);
 		assert.deepEqual(await read("a.ts"), { machine: MACHINE, path: "/work/a.ts" });
 	});
@@ -126,14 +131,14 @@ describe("a written path", () => {
 			message: messages.message("unreachable"),
 		});
 		const held = files(["/work/a.ts"], { failing: away });
-		const read = filePathRead(held, MACHINE, "/work", HOME);
+		const read = filePathRead(held, MACHINE, "/work", HOME, RUN);
 		await assert.rejects(read("a.ts"), /can't be reached/);
 		assert.deepEqual(await read("a.ts"), { machine: MACHINE, path: "/work/a.ts" });
 	});
 
 	it("never asks for a path no file mention holds", async () => {
 		const held = files([]);
-		const read = filePathRead(held, MACHINE, "/work", HOME);
+		const read = filePathRead(held, MACHINE, "/work", HOME, RUN);
 		assert.equal(await read("~anna/x"), undefined);
 		assert.equal(await read(`/${"a".repeat(5000)}`), undefined);
 		assert.deepEqual(held.asked, []);

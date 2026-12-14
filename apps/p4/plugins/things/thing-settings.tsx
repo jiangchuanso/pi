@@ -47,8 +47,6 @@ import {
 	RowList,
 	RowNote,
 	type SettingsManage,
-	type ThingFaceShown,
-	ThingPages,
 	ThingPart,
 	useAction,
 	useKindIcon,
@@ -57,10 +55,10 @@ import {
 	useMessages,
 	useNames,
 	useRegistry,
-	useThingFaces,
 	useWatch,
 	useWorkspace,
 } from "@earendil-works/p4/v1/web";
+import { type ThingFaceShown, ThingPages, useThingFaces } from "@earendil-works/p4/v1/web/kit";
 import { type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SettingsNavigation, ThingTitleScope, useThingTitleScope } from "./contract.web.ts";
 import { ErrorLine } from "./error-line.tsx";
@@ -102,7 +100,7 @@ function Face({
 	readonly titled: "host" | undefined;
 	readonly manage: readonly SettingsManage[];
 }) {
-	const located = useLocate({ workspace, thing });
+	const located = useLocate({ kind: "thing", workspace, thing });
 	if (located.kind !== "ready") return null;
 	const row = locatedThing(located);
 	if (row === undefined) return null;
@@ -300,14 +298,8 @@ function FromLine({
 	const place = placeName(path, row.from, names);
 	// Override here only where `makes` offers the kind (none in a session for session defaults, `appliesOnlyBelow`).
 	const overrideLine = kind.override && !row.hidden && makes !== undefined && mayMake(makes, { name: row.kind });
-	const home = <EditWhereItLives from={row.from} thing={row.thing} />;
-	if (!overrideLine && hide === undefined)
-		return (
-			<>
-				<RowNote>{t("readOnlyFrom", place)}</RowNote>
-				{home}
-			</>
-		);
+	// One tree whatever the lines: "Edit where it lives" keeps its place (and its element) as the hold of the place
+	// answers and Hide or Override here appear.
 	return (
 		<>
 			{overrideLine ? (
@@ -327,7 +319,11 @@ function FromLine({
 					{t("readOnlyFrom", place)}
 				</RowNote>
 			) : null}
-			{hide === undefined ? null : (
+			{hide === undefined ? (
+				overrideLine ? null : (
+					<RowNote>{t("readOnlyFrom", place)}</RowNote>
+				)
+			) : (
 				<RowNote
 					data={{ "data-things-from-line": "hide" }}
 					end={
@@ -347,7 +343,7 @@ function FromLine({
 					{overrideLine ? t("hideHere") : t("hideFrom", place)}
 				</RowNote>
 			)}
-			{home}
+			<EditWhereItLives from={row.from} thing={row.thing} />
 			<ErrorLine text={action.error} />
 			{overriding ? (
 				<AddThing
@@ -371,7 +367,7 @@ function FromLine({
 function EditWhereItLives({ from, thing }: { readonly from: WorkspaceId; readonly thing: ThingId }) {
 	const { t } = useMessages(page);
 	const links = useLinks();
-	const home = useLocate({ workspace: from, thing });
+	const home = useLocate({ kind: "thing", workspace: from, thing });
 	if (home.kind !== "ready") return null;
 	return (
 		<ButtonLink

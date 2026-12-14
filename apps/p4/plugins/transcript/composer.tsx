@@ -259,7 +259,14 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
 		() => (suggesting ? <MessageSuggestions named={named} scopes={scopes} where={where} /> : null),
 		[where, scopes, suggesting],
 	);
-	const marks = useMemo(() => mentionMarks(() => latest.current.props.check), []);
+	const marks = useMemo(
+		() =>
+			mentionMarks(
+				() => latest.current.props.check,
+				() => latest.current.overlap,
+			),
+		[],
+	);
 	useEffect(() => marks.close, [marks]);
 	// A check that arrives or changes (the hold went live, a reload) asks again, a restored draft's chips included; one
 	// that goes (Send withdrawn) clears the marks and drops an ask under way.
@@ -362,7 +369,7 @@ const DraftRoot = memo(function DraftRoot(props: {
 				// chip of a type this page doesn't have, or a subject its schema refuses, shows as words: say its label.
 				if (entry === undefined || checkValue(entry.type.subject, chip.subject) !== undefined) return chip.label;
 				// Checked against the type's schema just above: the subject the type's `describe` takes.
-				return text(entry.page.describe?.(chip.subject as never) ?? entry.page.title);
+				return text(entry.page.describe?.(chip.subject) ?? entry.page.title);
 			}
 			case "paste":
 				return t("pastedText");

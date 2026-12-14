@@ -22,25 +22,13 @@ import { Button, Heading, Stack, Text } from "@earendil-works/elanor-react";
 import { type KindName, NAME_MAX, type ThingId, type WorkspaceId } from "@earendil-works/p4/v1";
 import {
 	type Action,
-	type Added,
 	ArrowBackIcon,
 	ChevronRightIcon,
-	headingOf,
-	InterfaceHeadings,
-	isConfiguration,
-	KindMake,
-	type ListKind,
-	type MakeElsewhereEntry,
 	type MakeState,
-	PluginTitles,
 	Recommended,
-	recommendedAt,
 	SearchField,
 	SheetFrame,
-	ThingPages,
 	useAction,
-	useDialog,
-	useDrawingApp,
 	useKindIcon,
 	useLinks,
 	useMessages,
@@ -49,9 +37,23 @@ import {
 	useNarrowViewport,
 	useRegistry,
 	useWorkspace,
-	WorkspacePages,
 } from "@earendil-works/p4/v1/web";
-import { type ComponentType, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type Added,
+	headingOf,
+	InterfaceHeadings,
+	isConfiguration,
+	KindMake,
+	type ListKind,
+	type MakeElsewhereEntry,
+	PluginTitles,
+	recommendedAt,
+	ThingPages,
+	useDialog,
+	useDrawingApp,
+	WorkspacePages,
+} from "@earendil-works/p4/v1/web/kit";
+import { type ComponentType, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { interfaceOffers, isFolded, type Offer, offersOf, type ThingChoice } from "./add-offers.ts";
 import { ErrorLine } from "./error-line.tsx";
 import { useKindsData } from "./kinds-data.ts";
@@ -59,7 +61,7 @@ import makeStyles from "./make-step.module.css";
 import { OffersHold } from "./offers-hold.tsx";
 import { page } from "./page-messages.ts";
 import styles from "./page-parts.module.css";
-import { ChoiceList, ChoiceRow, FoldRow } from "./rows.tsx";
+import { ChoiceRow, FoldRow, RowList } from "./rows.tsx";
 import { INFO } from "./workspace-info.ts";
 
 /** What the sheet starts on: one kind's make form, and the thing it overrides (Override here). */
@@ -342,26 +344,24 @@ function Choices({
 					{shown.recommended.length === 0 ? null : (
 						<Stack align="stretch" data-things-recommended="" gap="xSmall">
 							<Heading level={4}>{t("recommendedHere")}</Heading>
-							<ChoiceList>{shown.recommended.map((offer) => row(offer, false))}</ChoiceList>
+							<RowList>{shown.recommended.map((offer) => row(offer, false))}</RowList>
 						</Stack>
 					)}
 					{shown.places.length === 0 ? null : (
 						<Stack align="stretch" data-things-places="" gap="xSmall">
 							<Heading level={4}>{t("places")}</Heading>
-							<ChoiceList>{shown.places.map((offer) => row(offer, false))}</ChoiceList>
+							<RowList>{shown.places.map((offer) => row(offer, false))}</RowList>
 						</Stack>
 					)}
 					{shown.things.length === 0 ? null : (
 						<Stack align="stretch" data-things-things="" gap="xSmall">
 							<Heading level={4}>{t("things")}</Heading>
-							<ChoiceList>
-								{shown.things.map((choice) => choiceRow(choice, isFolded(choice, foldedHere)))}
-							</ChoiceList>
+							<RowList>{shown.things.map((choice) => choiceRow(choice, isFolded(choice, foldedHere)))}</RowList>
 						</Stack>
 					)}
 					{shown.configuration.length === 0 ? null : (
 						<Stack align="stretch" data-things-configuration="" gap="xSmall">
-							<ChoiceList>
+							<RowList>
 								<FoldRow
 									count={shown.configuration.length}
 									data={{ "data-things-configuration-fold": unfolded ? "open" : "folded" }}
@@ -371,7 +371,7 @@ function Choices({
 									open={unfolded}
 								/>
 								{unfolded ? shown.configuration.map((choice) => choiceRow(choice, false)) : null}
-							</ChoiceList>
+							</RowList>
 						</Stack>
 					)}
 				</Stack>
@@ -448,7 +448,7 @@ function GroupStep({
 				</Button>
 			</div>
 			<Heading level={4}>{group.title}</Heading>
-			<ChoiceList>
+			<RowList>
 				{kinds.map((offer) => {
 					const plugin = titles?.get(offer.plugin)?.title;
 					return (
@@ -462,7 +462,7 @@ function GroupStep({
 						/>
 					);
 				})}
-			</ChoiceList>
+			</RowList>
 		</Stack>
 	);
 }
@@ -594,16 +594,10 @@ function MakeStep({
 		things === undefined || workspaces === undefined
 			? undefined
 			: (things.get(offer.kind)?.value.make ?? workspaces.get(offer.kind)?.value.make) !== undefined;
-	const [name, setName] = useState(offer.title);
-	// Once the person edits the name, a form's proposals no longer replace it.
-	const [named, setNamed] = useState(false);
-	const suggestName = useCallback(
-		(proposed: string) => {
-			if (!named) setName(proposed === "" ? offer.title : proposed);
-		},
-		[named, offer.title],
-	);
 	const [state, setState] = useState<MakeState<unknown>>(WAITING);
+	// The person's own name, once they edit it: from then on the form's proposal (`state.name`) no longer shows.
+	const [edited, setEdited] = useState<string | undefined>(undefined);
+	const name = edited ?? (state.name === undefined || state.name === "" ? offer.title : state.name);
 	const blocked = make === undefined || action.pending || madeAlready;
 	// This step's refusal: the sheet's one action is every step's, so a refusal of another step never shows here.
 	const [refusal, setRefusal] = useState<string | undefined>(undefined);
@@ -647,13 +641,7 @@ function MakeStep({
 					<Icon />
 				</span>
 				<div className={makeStyles.headText}>
-					<NameInPlace
-						onChange={(edited) => {
-							setNamed(true);
-							setName(edited);
-						}}
-						value={name}
-					/>
+					<NameInPlace onChange={setEdited} value={name} />
 					<Text className={makeStyles.line}>
 						{name.trim() === offer.title ? t("inPlace", place) : t("kindIn", offer.title, place)}
 					</Text>
@@ -665,7 +653,6 @@ function MakeStep({
 					kind={offer.kind}
 					onState={setState}
 					overrides={overrides}
-					suggestName={suggestName}
 					workspace={workspace}
 				/>
 			) : null}

@@ -1,22 +1,41 @@
 // The coding app's page tests' world on page stand-ins (the browser's `test/coding-world.ts`): Pi (opening with the
 // coding app) > p3, a project, with the session Deploy fix, and the session Loose ends right in Pi, seen by Anna, the
 // owner; the page's root the chrome's (`PageRoot`), with the chrome's, the coding plugin's, the things', the layout's
-// and the preferences' real page facets, at an address.
+// and the preferences' real page facets (the mentions plugin's for its registry), at an address; `ThingPlace` answering
+// where each thing of the tree lives; who is here in a session and the owner's plugins served quiet (no one, nothing
+// changed), so no hold of the frame waits unbound.
 
 import {
 	allow,
 	type Context,
 	constant,
+	deny,
 	type KindName,
 	type OpensWith,
 	ordered,
 	type P4Principal,
 	type PluginFacet,
 	type SessionId,
+	type ThingId,
+	ThingPlace,
+	type WorkspaceId,
 } from "@earendil-works/p4/v1";
+import {
+	ControlPlugins,
+	FailingOrder,
+	ListedPluginOrder,
+	type PluginsStatus,
+	ProblemOrder,
+} from "@earendil-works/p4/v1/control";
 import { ListedProvider, type ProviderId, SessionModels } from "@earendil-works/p4/v1/providers";
-import { AgentKind, ConversationInfo, ConversationSetting, SessionWorkspace } from "@earendil-works/p4/v1/sessions";
-import { ids, type Viewport } from "@earendil-works/p4/v1/testing";
+import {
+	AgentKind,
+	ConversationInfo,
+	ConversationSetting,
+	SessionPresence,
+	SessionWorkspace,
+} from "@earendil-works/p4/v1/sessions";
+import { ids, ROOT_CONVERSATION, type Viewport } from "@earendil-works/p4/v1/testing";
 import {
 	type PageStandIns,
 	pageStandIns,
@@ -29,7 +48,8 @@ import {
 	standInRows,
 	standInValue,
 } from "@earendil-works/p4/v1/testing/page";
-import { type ComponentEntry, componentOf, PageRoot, useRegistry } from "@earendil-works/p4/v1/web";
+import { componentOf, useRegistry } from "@earendil-works/p4/v1/web";
+import { type ComponentEntry, PageRoot } from "@earendil-works/p4/v1/web/kit";
 import { SubagentsBar } from "@earendil-works/p4/v1/web/subagents";
 import { SessionComposer, Transcript } from "@earendil-works/p4/v1/web/transcript";
 import type { ConversationStandIn } from "../../../test/conversation-stand-in.ts";
@@ -44,14 +64,14 @@ export const LOOSE = ids.session("loose");
 /** An editor's Workspace ticks at a place. */
 const EDITOR: StandInPlace["ticks"] = ["move", "rename", "hide", "share"];
 
-/** A session, its agent thing in it (`agentOf`), the reader with every tick on it. */
+/** A session, its agent thing in it (`agentRow`), and `things`. */
 export function sessionPlace(workspace: SessionId, name: string, things: readonly StandInThing[] = []): StandInPlace {
-	return {
-		workspace,
-		kind: SessionWorkspace.name,
-		name,
-		things: [{ thing: agentOf(workspace), kind: AgentKind.name, name: "Agents", ticks: AGENT_TICKS }, ...things],
-	};
+	return { workspace, kind: SessionWorkspace.name, name, things: [agentRow(workspace), ...things] };
+}
+
+/** Session `session`'s agent thing, a fixed part of it, the reader with every tick on it. */
+export function agentRow(session: SessionId): StandInThing {
+	return { thing: agentOf(session), kind: AgentKind.name, name: "Agents", fixed: true, ticks: AGENT_TICKS };
 }
 
 /** Every tick of the agent thing. */
@@ -62,13 +82,10 @@ export function agentOf(session: SessionId) {
 	return ids.thing(`agent-${session}`, AgentKind);
 }
 
-/** Every session's main conversation. */
-export const MAIN = ids.conversation("1");
-
 /** A's conversations and choices: none but the main one, idle. */
 const CONVERSATIONS = standInRows("conversations", ordered(ConversationInfo, { key: ["conversation"] }), [
 	{
-		conversation: MAIN,
+		conversation: ROOT_CONVERSATION,
 		name: "main",
 		model: null,
 		location: null,
@@ -88,7 +105,7 @@ const AGENTS: readonly StandIn[] = [
 		settings: SETTINGS.list(self, "settings").value,
 		model: constant(null),
 		location: constant(null),
-		main: constant(MAIN),
+		main: constant(ROOT_CONVERSATION),
 		setModel: (args, ctx) => answer("setModel", args, ctx),
 		moveLocation: (args, ctx) => answer("moveLocation", args, ctx),
 		setCompaction: (args, ctx) => answer("setCompaction", args, ctx),
@@ -117,6 +134,8 @@ function tree(more: Extras): StandInPlace {
 		name: "Root",
 		...(more.piOpensWith === null ? {} : { opensWith: more.piOpensWith ?? { kind: "app", app: CodingApp } }),
 		ticks: EDITOR,
+		// Anna's own role: an owner's Admin at Pi (`RolePlaces`: Pi and every place below).
+		role: "admin",
 		makes: [SessionWorkspace.name, Project.name],
 		things: more.thingsInPi ?? [],
 		children: [
@@ -151,6 +170,64 @@ export type Extras = {
 	readonly piOpensWith?: OpensWith | null;
 };
 
+/**
+ * `ThingPlace` as the World answers the owner: the place each thing of `tree` lives in; denied for every other thing.
+ */
+function thingPlaces(tree: StandInPlace): StandIn {
+	const places = new Map<ThingId, WorkspaceId>();
+	const walk = (place: StandInPlace) => {
+		for (const { thing } of place.things ?? []) places.set(thing, place.workspace);
+		for (const child of place.children ?? []) walk(child);
+	};
+	walk(tree);
+	return {
+		serve: (host) =>
+			host.serve(ThingPlace, ({ thing }) => ({ workspace: constant(places.get(thing)!) }), {
+				admit: ({ thing }) => constant(places.has(thing) ? allow({}) : deny("test: no such thing")),
+			}),
+	};
+}
+
+/**
+ * What the coding app's frame holds of other plugins' servers, served quiet, so a hold never waits unbound (reported
+ * once a case outlasts five seconds): who is here in a session (no one), and the owner's plugins (`status`, by default
+ * nothing changed; no plugins, problems or failures listed).
+ */
+function quiet(status: StandInValue<PluginsStatus>): readonly StandIn[] {
+	const plugins = standInRows("plugins", ListedPluginOrder, []);
+	const problems = standInRows("problems", ProblemOrder, []);
+	const failing = standInRows("failing", FailingOrder, []);
+	return [
+		plugins,
+		problems,
+		failing,
+		{
+			serve: (host, calls) => {
+				host.serve(SessionPresence, () => ({ count: constant(0), first: constant([]) }), {
+					admit: () => constant(allow({})),
+				});
+				host.serve(
+					ControlPlugins,
+					(params, _principal, _admitted, self) => ({
+						status: status.watch(self),
+						plugins: plugins.list(self, "plugins").value,
+						problems: problems.list(self, "problems").value,
+						failing: failing.list(self, "failing").value,
+						marks: constant({ dirty: [], install: [], set: true, base: [] }),
+						lastApply: constant(null),
+						supervised: constant(false),
+						apply: (args, ctx) =>
+							calls.answer({ contract: ControlPlugins.name, params, method: "apply", args }, ctx),
+						restart: (args, ctx) =>
+							calls.answer({ contract: ControlPlugins.name, params, method: "restart", args }, ctx),
+					}),
+					{ admit: () => constant(allow({})) },
+				);
+			},
+		},
+	];
+}
+
 /** The address of `path` (Pi down to its workspace) in the coding app. */
 export function at(path: readonly (typeof PI | SessionId)[]): string {
 	return pathTo(path, `?app=${CodingApp}`);
@@ -181,18 +258,37 @@ export async function codingStandIns(
 		readonly conversations?: readonly ConversationStandIn[];
 		/** More built-in plugins' real page facets (a thing kind's views: `["notes"]`). */
 		readonly builtIns?: readonly string[];
+		/** What the owner's plugins say (`ControlPlugins.status`): by default nothing changed. */
+		readonly pluginsStatus?: StandInValue<PluginsStatus>;
 	},
 	context: Context,
 ): Promise<PageStandIns> {
+	const world = tree(options);
 	const page = await pageStandIns(
 		{
 			as: { person: ids.person("anna"), name: "Anna", owner: true },
-			tree: tree(options),
-			serve: [...AGENTS, ...(options.conversations ?? []).map(({ standIn }) => standIn), ...(options.serve ?? [])],
+			tree: world,
+			serve: [
+				...AGENTS,
+				thingPlaces(world),
+				...quiet(options.pluginsStatus ?? standInValue<PluginsStatus>({ kind: "none" })),
+				...(options.conversations ?? []).map(({ standIn }) => standIn),
+				...(options.serve ?? []),
+			],
 			components: options.conversations === undefined ? COMPONENTS : [],
 			// The transcript's list, sized: it draws its rows (jsdom lays nothing out).
 			sizes: [{ selector: "[data-transcript-scroller]", height: 800, width: 600 }],
-			builtIns: ["chrome", "coding", "things", "layout", "preferences", "transcript", ...(options.builtIns ?? [])],
+			// The mentions plugin's for its registry of mention types (the composer reads it).
+			builtIns: [
+				"chrome",
+				"coding",
+				"things",
+				"layout",
+				"preferences",
+				"transcript",
+				"mentions",
+				...(options.builtIns ?? []),
+			],
 			facets: options.facets ?? [],
 			address: options.address,
 			// Sessions and projects as the server views them (their make sheets offer them).

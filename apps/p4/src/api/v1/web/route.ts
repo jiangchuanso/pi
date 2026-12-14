@@ -85,8 +85,10 @@ export type RouteOf<K extends Route["kind"]> = Extract<Route, { readonly kind: K
 export type ViewRoute<R> = {
 	readonly value: R;
 	readonly inner: readonly string[];
-	go(value: R, inner?: readonly string[]): void;
-	replace(value: R, inner?: readonly string[]): void;
+	// Function properties, not methods: checked contravariantly, so a component sending `undefined` takes no route of a
+	// shape that can't format it.
+	readonly go: (value: R, inner?: readonly string[]) => void;
+	readonly replace: (value: R, inner?: readonly string[]) => void;
 };
 
 /**
@@ -96,7 +98,30 @@ export type ViewRoute<R> = {
  */
 export type RouteShape<R> = {
 	parse(segments: readonly string[]): { readonly value: R; readonly inner: readonly string[] } | undefined;
-	format(value: R): readonly string[];
+	// A function property (not a method): checked contravariantly, so a shape that formats `string` is no shape of
+	// `string | undefined` (an app or a view whose component may send `undefined` needs a shape that formats it).
+	readonly format: (value: R) => readonly string[];
+};
+
+/**
+ * Any piece's shape, its value's type erased: what the base's registries keep of a view's or an app's `route` (a
+ * value its `parse` answers goes back only to the same shape's `format`). Not exported from `/v1/web`.
+ */
+export type AnyRouteShape = {
+	parse(segments: readonly string[]): { readonly value: unknown; readonly inner: readonly string[] } | undefined;
+	readonly format: (value: never) => readonly string[];
+};
+
+/**
+ * The route over a piece whose shape the base keeps erased (`AnyRouteShape`): its value of no type the host knows, and
+ * no value it can send, since the shape may format none but its own. The host hands it to the registration's own
+ * component, the one place that knows its type (a cast there, at the pairing). Not exported from `/v1/web`.
+ */
+export type ErasedRoute = {
+	readonly value: unknown;
+	readonly inner: readonly string[];
+	readonly go: (value: never, inner?: readonly string[]) => void;
+	readonly replace: (value: never, inner?: readonly string[]) => void;
 };
 
 /** How a hosted part records a change of its piece: a history entry (`push`), or in place (`replace`). */
@@ -238,10 +263,10 @@ export function atPath(at: RouteOf<"at">): string {
 	return from === undefined ? withChoice(path, face) : `${path}?from=${from}`;
 }
 
-/** The address of home drawn by the app `app` names (none: the page host resolves it) with that app's `piece`. */
-export function homePath(piece: readonly string[], app?: AppChoice): string {
+/** The address of home drawn by app `app` (none: the page host resolves it) with that app's `piece`. */
+export function homePath(piece: readonly string[], app?: ViewId): string {
 	const path = piece.length === 0 ? "/" : pathOf([PIECE, ...piece]);
-	return withChoice(path, app ?? NONE);
+	return withChoice(path, app === undefined ? NONE : { kind: "app", app });
 }
 
 /**
@@ -254,13 +279,17 @@ export function navigate(path: string): void {
 }
 
 /**
- * Goes to `path` in place of where the page is: going back skips the path it left. For an address resolved or
- * corrected in place (the app or view the page resolved written in, a malformed piece replaced by the start), so no
- * Back step lands on it again. The entry keeps its key and the rest of its state (an open sheet's marker): it is the
+ * Goes to `path` in place of where the page is: going back skips the path it left; at `path` already, it writes
+ * nothing. For an address resolved or corrected in place (the app or view the page resolved written in, a malformed
+ * piece replaced by the start), so no Back step lands on it again. The entry keeps its key and the rest of its state (an open sheet's marker): it is the
  * same screen (`useScreenId`), its lists kept, and a sheet open on it stays its sheet.
  */
 export function redirect(path: string): void {
-	historyOf(window).replace(path, keyed);
+	// Where the entry already is, with its key, nothing is written: an effect that corrects the address may run again
+	// before the page renders the corrected one (StrictMode's replayed mount, a dependency changed meanwhile).
+	historyOf(window).replace(path, (state) =>
+		path === currentAddress() && keyOf(state) !== "" ? undefined : keyed(state),
+	);
 }
 
 /**

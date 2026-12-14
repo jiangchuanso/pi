@@ -24,7 +24,6 @@ appView(self, { id: CodingApp, title: messages.message("app"), icon: CodeIcon, c
 
 // apps.ts: what the app gets
 type AppProps<R = undefined> = {
-  readonly choice: AppChoice;         // how the address names it: { kind: "app", app }
   readonly root: WorkspaceId | null;  // the top of the run naming it in Opens with that reaches the target; else null
   readonly path: readonly PathRow[];  // Pi down to the address's workspace: { workspace, kind, name, present }
   readonly focus: Target | null;      // what the address names; null at home and at the app's start (its root)
@@ -45,10 +44,11 @@ with still shows it where it is the choice already), and it is never home's firs
 names it (the test app's `p4-test-app.unlisted`, `test/plugins/test-app/web.tsx`).
 
 An app that decides on the chrome itself (a child's game lab) registers with `frame: "app"` and calls
-`useChrome(visible)` (`/v1/web/chrome`) while it renders: the frame (`chrome/frame.tsx`, through `ChromeChoice`) keeps the chrome hidden
-until the first call, so it never flashes, then shows or hides it as the app says, live; unmounted, the app's choice is
-forgotten. While the page's first address loads, no chrome draws for anyone (what draws it isn't known yet). The lab says `useChrome(editor && !viewAsChild)`: its child gets the robot alone, its parent the chrome and
-the switcher out.
+`useChrome(visible)` (`/v1/web/chrome`) while it renders: the frame (`chrome/frame.tsx`, through the chrome's own
+`ChromeChoice`, no export) keeps the chrome hidden until the first call, so it never flashes, then shows or hides it as
+the app says, live; unmounted, the app's choice is forgotten. While the page's first address loads, no chrome draws for
+anyone (what draws it isn't known yet). The lab says `useChrome(editor && !viewAsChild)`: its child gets the robot
+alone, its parent the chrome and the switcher out.
 
 An install's default home app (`DefaultApp`) that is no longer registered (its plugin removed) is passed over: home
 draws the first listed app (`pickHomeApp`); nothing to migrate.
@@ -91,9 +91,12 @@ never replaced. It draws every listed app as tiles (`AppTiles`, `/v1/web/chrome`
 ## Rules
 
 - **The app decides what the focus shows:** its own screens for the kinds it knows, anything else the focus's own view
-  by the order (`useViewOrder(target, { where: "tab" })`), hosted with `HostedView` and `route.inner`. Where the order
-  ends at Settings (a kind with no view), the app renders `<Settings target />` in its main area (a test finds it
-  by `[data-things-settings="thing"]`). The base's full-page Settings face is never inside an app.
+  by the order: `<HostedView target={focus} piece={route.inner} onPiece={onPiece} />` with no `view` draws what the
+  order picks in a tab, the view, else the generic Settings face where the order ends there (a kind with no view; a test
+  finds it by `[data-things-settings="thing"]`), else "Not available"; nothing while the order loads, and its words
+  where it failed. The base's full-page Settings face is never inside an app. An app drawing its Settings face its own
+  way (the coding app's, titled by its header and with its own Manage rows) reads the order through the kit's
+  `useViewOrder`.
 - **Persistent chrome stays mounted** (a rail, a drawer, header data): each component holds what it draws with the
   ordinary hooks, and the chrome is never unmounted while the app shows: a collapsed sidebar hides it, a phone's drawer
   keeps it while closed (`Drawer.Portal keepMounted`, hidden and inert), so its holds, folds and scroll position wait
@@ -165,8 +168,8 @@ Two sentences:
   as it chooses. Example: the game lab's Settings, opened in Game lab, stay in Game lab, and so does a thing opened
   from them.
 
-In code: `appOfLink(choice, target, own, apps)` answers the app a move or a link goes to: the registered app a
-workspace's own Opens with names, else your `choice`; the page applies it when a link's arrival address (`?from=` your
+In code: the page host's `appOfLink(from, target, own, apps)` answers the app a move or a link goes to: the registered
+app a workspace's own Opens with names, else your app (`from`, the address's `?app=`); the page applies it when a link's arrival address (`?from=` your
 app) lands, with the target's own Opens with from its `Locate` (`arrivalOf`). A target that moves under the page keeps
 its `?app=` (nobody moved the page). The coding rail's rows follow the same rule (target §20).
 
@@ -359,18 +362,13 @@ reopening after the linger fetches again and waits.
 <Drawer.Root open={drawerOpen}><Drawer.Portal keepMounted>…{rail}…</Drawer.Portal></Drawer.Root>
 ```
 
-**A focus with no view left empty.** The behaviour to match: `coding/coding-app.tsx` (`HostedFocus`).
+**A focus forced into one view.**
 
 ```tsx
-// wrong: always hosts one view
+// wrong: always hosts one view, "Not available" for every focus that doesn't offer it
 return <HostedView target={focus} view="acme.team.board" piece={route.inner} onPiece={onPiece} />;
-// right: follow the order; Settings where it ends there (a person or a group has no Settings face)
-const pick = useViewOrder(focus, { where: "tab" });
-if (pick.kind === "settings" && (focus.kind === "workspace" || focus.kind === "thing"))
-  return <Settings target={focus} />;
-if (pick.kind === "loading") return null;
-if (pick.kind !== "view") return <Empty text={t("notAvailable")} />;   // denied, or nothing offered
-return <HostedView target={focus} view={pick.shown.entry.id} piece={route.inner} onPiece={onPiece} />;
+// right: no view named: the order's pick, Settings where it ends there
+return <HostedView target={focus} piece={route.inner} onPiece={onPiece} />;
 ```
 
 **A workspace gear that leaves the app.**
@@ -393,7 +391,7 @@ itself is keyed by the one it shows: [page.md "Memo and keys"](page.md#memo-and-
 - Registration: `coding/web.tsx` (its own registries served by `compose` from
   `coding/registries.ts`, its own entries contributed like any plugin's).
 - `AppProps` dispatch: `coding/coding-app.tsx` (`CodingAppView`: the rail's root from `root`, the path or Pi's hold, its
-  links from `choice`; `Frame`: keyed by root, its rail's model (`useRailModel`); `Main`: the focus, or its Settings face at `~settings`;
+  links from its own id, `CodingApp`; `Frame`: keyed by root, its rail's model (`useRailModel`); `Main`: the focus, or its Settings face at `~settings`;
   `HostedFocus`: the order's view hosted, its Settings face where the order ends there).
 - Route shapes: `coding/app-route.ts` (a tagged piece with a section id checked at the boundary, `parse` as trust
   boundary).

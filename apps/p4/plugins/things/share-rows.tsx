@@ -35,7 +35,6 @@ import {
 	RowSheet,
 	SearchField,
 	useAction,
-	useAllPeople,
 	useLinks,
 	useLocate,
 	useMe,
@@ -45,6 +44,7 @@ import {
 	usePeople,
 	ValueRow,
 } from "@earendil-works/p4/v1/web";
+import { useAllPeople } from "@earendil-works/p4/v1/web/kit";
 import { type ComponentType, createElement, memo, useMemo, useState } from "react";
 import { AddPeople } from "./add-people.tsx";
 import { ErrorLine } from "./error-line.tsx";
@@ -83,7 +83,9 @@ export const ShareRows = memo(function ShareRows({
 	const people = usePeople(workspace, { thing });
 	// The place (or the thing there) located: its path names where inherited roles come from, the same hold a Settings
 	// face holds for its own path (no other read, no later wave).
-	const located = useLocate(thing === undefined ? { workspace } : { workspace, thing });
+	const located = useLocate(
+		thing === undefined ? { kind: "workspace", workspace } : { kind: "thing", workspace, thing },
+	);
 	const placed = locatedThing(located);
 	const share = useShareTicks(workspace, thing === undefined || placed?.shares === true);
 	const kind = placed?.kind;
@@ -177,7 +179,7 @@ export const ShareRows = memo(function ShareRows({
 					</RowList>
 				)}
 			</div>
-			<ErrorLine failure={people.kind === "failed" ? people.error : undefined} />
+			<ErrorLine text={people.kind === "failed" ? people.error : undefined} />
 			{share === undefined ? null : <LinkRows share={share} thing={thing} workspace={workspace} />}
 			{share !== undefined && open === "add" ? (
 				<AddPeople

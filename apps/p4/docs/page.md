@@ -12,6 +12,9 @@ kind's page side), §18 (components and hooks), §21 (views, apps, the address, 
 | `src/things/page-view.ts`, `view-host.ts` | the page host: which app or view draws the address, an arrival address resolved; links and moves to a target (`useLinks`) |
 | `src/api/v1/web/{held,held-store,access,action,read-tracker,page-slot,route,links,sheet,page-history,popup,viewport}.ts` (base) | holds and the page's store of references, their snapshots (`read`, `can`, `plain`), actions on a hold (`useAction`), the read-but-never-used check, page slots, the address, the link base and the links' listener, sheets, history, menus, the phone form |
 
+- `/v1/web` is the author's index: all a plugin's pages need. `/v1/web/kit` beside it holds what only the things and
+  chrome plugins use (the page host's parts, the view order, the faces' registries, the tokens' props types) and a
+  plugin replacing a base token; a token's props are `ComponentProps<typeof Token>`.
 - Imports and host packages: [plugins.md](plugins.md) §1. Icons come from `/v1/web`. A contract is bundled into each
   importer as a copy, so what several plugins share on the page is named, never a module's object: a component by its
   token (`plugin(...).component`), a React context by `namedContext(name, fallback)` (`/v1/web`; a `createContext` in
@@ -93,6 +96,23 @@ Call `action.run(…)` from a handler, never during render; it answers the call'
 `failed` with the refusal's words) and never throws; `action.error` is the last refusal's words, `action.pending`
 whether a call is out.
 
+Every view gets what its host holds, and its host draws loading, unavailable and failed wherever it shows it (the page
+host, `HostedView`, an app). A workspace's view (`workspaceView`, a `workspacePage`'s `views`) registers `read` as a
+kind's view does and gets `WorkspaceViewProps<R, P>` (`{ workspace, held, route }`: the workspace with the members
+`read` names; a view naming none gets a `held` reading nothing). A person's or a group's view (`personView`,
+`groupView`) takes no `read`: it gets `located`, where the page host's `Locate` placed them (a person's row among the
+place's people, `through`, the path; a group's row there, or the group at its home), never their own object, which
+most readers may not hold; placed otherwise, "Not available".
+
+```tsx
+// docs/recipes/rc-team/web.tsx, overview.tsx (shortened)
+workspaceView(self, { id: OverviewView, title: messages.message("overview"), component: Overview, read: CHILDREN });
+
+export function Overview({ workspace, held }: WorkspaceViewProps<typeof CHILDREN>) {
+	return <Rows rows={held.data.children.rows} />; // there with the first answer: no hold of its own
+}
+```
+
 Every registration names its parts one way: ids are `id`, components `component`, icons `icon`, and a part's `read`
 sits beside its component (`settings: { component, read? }`, `status: { component, read? }`, `make: { component }`;
 `appView`'s piece showing Settings is `settingsPiece`). Tokens keep their JSX names (`<Settings target />`).
@@ -109,8 +129,11 @@ shows "Not available" on a Settings face, it draws nothing there). Where the ord
 ## Holds: read, data, can
 
 A hold answers a `Hold`: `loading`, `unavailable` (denied, revoked, gone; `why`, the refusal's words where the host
-gave some), `failed` (`error`, its words), or `ready` with `held` and `connection` (`current`, or `reconnecting` while
-the link is down or the object rebinds: `held` is the last one, calls wait).
+gave some), `failed` (`error`, its words), or `ready` with `held` (also while the link is down or the object
+rebinds: `held` is the last one, calls wait, and the answer stays the same object, so a reconnect renders no holder;
+the page's connection itself is `PageConnection`'s, for the rare screen that refetches on it). `held.data` promises
+only what is surely read: a conditional read (`flag ? ["list"] : ["list", "order"]`) gives `order` only where its
+alternative read it, a widened read (`string[]`) gives its members as optional.
 
 ```tsx
 const hold = useThing(NotesKind, workspace, notebook, ["list"]); // notebook undefined: nothing held, loading
@@ -122,9 +145,30 @@ held.plain.more; // what no tick gives, for anyone let in (state, method and eve
 // queries, ordered and cached members are never on a snapshot)
 ```
 
+**Every switch over a hold or a list handles its four states:** `loading` draws nothing (or a placeholder),
+`unavailable` the neutral `NotAvailable` (or `why`, where the host gave words), `failed` its words in an `ErrorLine`,
+`ready` the data. The list hooks and `useLocate` answer the same four ("Lists on the page"). A view's own hold needs
+none of it: its host draws them.
+
+```tsx
+// wrong: a refusal and a failure look like "nothing yet", for good
+if (hold.kind !== "ready") return null;
+// right
+switch (hold.kind) {
+	case "loading":
+		return null;
+	case "unavailable":
+		return <NotAvailable />;
+	case "failed":
+		return <ErrorLine text={hold.error} />;
+	case "ready":
+		return <Rows rows={hold.held.data.children.rows} />;
+}
+```
+
 - **One reference per object per page**, shared by every component that holds it through the same contract:
   `useHeld(Type, params, read)`, `useHeldEach(Type, params[], read)` for a set that changes (one answer per params,
-  the same array while every answer is), and the things layer's `useThing`, `useWorkspace`, `useThingAs`, `usePerson`
+  the same array while every answer is), and the things layer's `useThing`, `useWorkspace`, `usePerson`
   over it; each takes `undefined` for "nothing yet" (no params, no id) and answers `loading` then. The page keys a
   reference by its contract, and each plugin bundles its own copy of a contract it imports: two plugins holding one
   object share Chord's one synced object and one wire hold, but each copy has its own page snapshot (`heldA !== heldB`).
@@ -154,11 +198,13 @@ held.plain.more; // what no tick gives, for anyone let in (state, method and eve
 ```tsx
 // wrong: every caller re-renders at each change of `conversations`, which only the subagents' bar shows
 function useSessionAgent(session: SessionId) {
-	return useThing(AgentKind, session, useAgentThing(session), ["main", "settings", "conversations"]);
+	// … `own`: the session's agent thing, its row in the session's things
+	return useThing(AgentKind, session, own, ["main", "settings", "conversations"]);
 }
 // right: the caller says what it shows (plugins/sessions/session-agent.ts)
 function useSessionAgent<const R extends Read<AgentContract>>(session: SessionId, read: R): Hold<AgentContract, R> {
-	return useThing(AgentKind, session, useAgentThing(session), read);
+	// …
+	return useThing(AgentKind, session, own, read);
 }
 const agent = useSessionAgent(session, ["main"]); // the composer: its conversation only
 ```
@@ -174,6 +220,30 @@ const agent = useSessionAgent(session, ["main"]); // the composer: its conversat
   server, worker and test code, and for one-shot page logic outside a component (a `MoveOption`'s offer,
   `docs/recipes/rc-team/move-board.ts`). `test/api-surface.test.ts` refuses it in every `.tsx` and `contract.web.ts`
   file under `src/` and `plugins/` (tests aside).
+- **Page code calls only through `useAction`:** a call, a load, a watch or a mark starts in `action.run((ctx) => …)`
+  or `action.overlap((ctx) => …)` (below: calls meant to overlap), composing `withAbortSignal` or `withCancel` with the
+  context it gives (`ctx`), never `BACKGROUND_CONTEXT` or a root of its own; the action names the held object the call
+  is a method of (`useAction(held)`, any snapshot of it). A refusal shows through `action.error` where the screen has a
+  place for it; a load the reader never sees fail (a background mark) reports the result's words with
+  `reportError(what, error)`, whose context page code leaves out. A call made after an effect began (a connection
+  loop's next attempt, an upload started later) runs through the component's latest `overlap` (or `run`), kept in a
+  ref written in a layout effect; an effect that must not start again for a new language takes it through
+  `useEffectEvent`. Long-lived page objects (a conversation's model, a terminal's socket, a transcript's pictures)
+  take the component's `overlap` as a parameter of each call: their calls (a watch, a page, a gap, a picture, an
+  attach) may be out together. `test/api-surface.test.ts` refuses the name in every
+  file a plugin's page facet reaches (its `web.tsx` and `contract.web.ts` and their relative imports, `.ts` helpers
+  too, tests aside). The base's own hooks under `src/` (`usePagedHold`'s `more`, the held store, page slots,
+  `useAction` itself) are the one exception.
+
+```tsx
+// wrong: no pending, the refusal goes nowhere, and nothing keeps the object held while the call is out
+<Button onClick={() => void write.add({ text }, BACKGROUND_CONTEXT)}>Add</Button>
+// right
+const action = useAction(held);
+<Button onClick={() => action.run((ctx) => write.add({ text }, ctx))}>Add</Button>
+<ErrorLine text={action.error} />
+```
+
 - A reference no component uses lingers 30 s, still following: Back within that time sends nothing. At most 32
   linger after each synchronous burst: one queued microtask releases the oldest still unused first, so a burst that
   gives references back and takes them again (StrictMode's replayed mount) finds them (`HELD_LINGER_MS`,
@@ -196,6 +266,9 @@ linger 0.
   pick the view, then holds it: two waves. A row that knows its view opens it with
   `useLinks().open(target, { kind: "view", view })` (a thing's row sheet and `HereRows`' rows with `tap: "open"` do it
   through `useOpenThing`, `src/things/use-view-order.ts`).
+- **A workspace's address names its view to open in one wave, too.** With `?view=<id>` the page host's first hold of
+  the workspace reads what that view reads (its registered `read`), so its members come with the first answer; a view
+  the order picks only once the workspace's `info` is in (no `?view=`) follows its members then: two waves.
 - An app's persistent chrome (rail, header data) is held at the app's frame for its whole life, passed down by
   context; a drawer holding its own lists fetches again on an open after the linger let them go
   ([apps.md](apps.md)).
@@ -313,13 +386,14 @@ slotOf(host, Draft, notebook).set(""); // the same outside React: read, set, sub
 - A stored slot holds JSON (`StoredSlotValue`, and the compiler refuses `stored` for a slot whose whole type isn't
   one): `null` says absence, since a record can't hold `undefined`
   (`pageSlot<number | null>("width", { initial: null, stored: { version: 1, schema: nullable(num()) } })`).
-- `stored: { …, evict: "last" }` is for the person's own words (the composer's draft, ERNDL-1792, planned): a full
+- `stored: { …, evict: "last" }` is for the person's own words (the composer's draft, `transcript/draft.ts`): a full
   storage gives up such a record only once none of the person's other records is left. Layouts, widths and switches
   are cheap to lose; leave it out for them.
 - A handle's `set` answers whether storage kept the value: `false` when the value lives in page state alone (storage
-  refused, full or absent). Say so where losing it matters (the composer's "This draft can't be saved on this device",
-  ERNDL-1792, planned: `transcript/draft.ts` still keeps its own record until then). `usePageSlot`'s setter is
-  `useState`'s and answers nothing.
+  refused, full or absent). Say so where losing it matters (the composer's "This draft can't be saved on this device").
+  It is that set's answer: a record evicted later for another part's write tells no one (the page shows the value
+  still; a page load finds it gone).
+  `usePageSlot`'s setter is `useState`'s and answers nothing.
 - A set is stored before the slot's readers are told, so a write a reader makes then is the one that stays.
 - **Across a plugin reload:** a part's live value is bound to the slot's stored `version`, and declarations are
   ordered as made (a reload runs the plugin's code again, making newer ones). A newer declaration of the same version
@@ -328,10 +402,10 @@ slotOf(host, Draft, notebook).set(""); // the same outside React: read, set, sub
   then on, also after a rollback to the old version; a declaration of another version older than the newest one met
   at the slot's version (used late, or a version a reload skipped) takes nothing back. A slot without `stored` keeps
   its value whatever the new code declares: change its shape under a new name.
-- **Every piece of browser state is a page slot** (sizes, switches, things put off, recent choices, layouts; drafts:
-  ERNDL-1792, planned), never `localStorage` of your own: a slot is per person, versioned, bounded and catches a full
-  storage where it writes, never in your handler. Slots don't follow other tabs: a change in one tab shows in another
-  from its next page load. Four things stay outside, by what they are:
+- **Every piece of browser state is a page slot** (sizes, switches, things put off, recent choices, layouts, drafts),
+  never `localStorage` of your own: a slot is per person, versioned, bounded and catches a full storage where it writes,
+  never in your handler. Slots don't follow other tabs: a change in one tab shows in another from its next page load.
+  Four things stay outside, by what they are:
   - the theme a page draws before its connection and `Me` answer (chrome's `remembered-theme.ts`) and the text size
     (chrome's `text-size.tsx`, its own key per browser, followed across tabs): both drawn in the page's first paint,
     before any person is known, so they are the origin's;
@@ -343,9 +417,13 @@ slotOf(host, Draft, notebook).set(""); // the same outside React: read, set, sub
 
 The rules (whole or paged, no caps, `more`): [plugins.md](plugins.md) §7. On the page:
 
-- Whole lists (`useThings`, `usePeople`, `useManagedThings`, `usePicker`) are sorted and filtered
+- Whole lists (`useThings`, `usePeople`, `useManagedThings`; the kit's `usePicker`) are sorted and filtered
   on the page (`compareNames`, `matchesWords`).
 - Paged lists (`useArchived`, `useSelection`, a kind's `listOf`) answer `{ rows, moreAfter }`; More calls `more`.
+- A list hook answers in a hold's words (`WholeHold`, `PagedHold`): `loading`, `unavailable` (`why`, a refusal's words
+  where the host gave some), `failed` (`error`, its words in the reader's language) or `ready` with its `rows`;
+  `useLocate(target)` the same, ready with where the target sits (`path`, `placement`, `row`). Draw `NotAvailable` (or
+  `why`) for `unavailable` and `ErrorLine` for `failed` ("Holds").
 - The paged World hooks (`useArchived`, `useSelection`) keep one list per screen: `screen` defaults to the history
   entry's key, so Back finds its ends; one that outlives navigation in an app names the app's screen
   (`useSelection(…, { workspace, screen: codingPlugin.id("app") })`). A kind's own `listOf` is a member its holder
@@ -380,13 +458,13 @@ The rules (whole or paged, no caps, `more`): [plugins.md](plugins.md) §7. On th
 
 ## Identity
 
-Every hook exported by `/v1/web` and by the built-in page contracts (`/v1/web/<plugin>`) answers the same object, array
-or function while its inputs and what it tells are unchanged, and a new one when they change; a function it answers
-(`more`, a setter, `open`) is one function for as long as what it acts on. So any answer may be a `useMemo` or
-`useEffect` dependency or a `memo` component's prop: it runs again exactly when something changed. A hold's answer and
-its `held` are new when its state, its grant or a member it reads changes, and only then. An object you pass in counts
-by identity (a target, a filter's `kind`, `useMove`'s `moved`): keep it in a constant or a memo; ids, texts, `params`
-and `read` count by value.
+Every hook exported by `/v1/web`, `/v1/web/kit` and the built-in page contracts (`/v1/web/<plugin>`) answers the same
+object, array or function while its inputs and what it tells are unchanged, and a new one when they change; a function
+it answers (`more`, a setter, `open`) is one function for as long as what it acts on. So any answer may be a `useMemo`
+or `useEffect` dependency or a `memo` component's prop: it runs again exactly when something changed. A hold's answer
+and its `held` are new when its state, its grant or a member it reads changes, and only then. An object you pass in
+counts by identity (a target, a filter's `kind`, `useMove`'s `moved`): keep it in a constant or a memo; ids, texts,
+`params` and `read` count by value.
 
 - **How p4 keeps it.** A hook reading a hold or a list answers an answer built once per change at the source and
   shared by every reader: `answerCache` (`src/api/v1/web/answer-cache.ts`, the base's) builds a list's
@@ -523,11 +601,16 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
 - **A list keeps its reader's row, not the pixel**: rows whose heights may come out otherwise when the list is drawn
   again (a virtual list's rows, estimated until drawn; rows loaded anew) carry `data-scroll-anchor="<a key stable for
   the row>"`. The chrome keeps the rows the scroller showed with their offsets, and on Back puts the first of them drawn
-  at its offset again, at the pixel position until one is drawn, however the rows above it measure now (the transcript's
-  rows: `plugins/transcript/list/virtual-list.tsx`). A list that places itself as it mounts (follows its end, jumps to
-  the chosen row) must yield while the chrome puts it back: the scroller carries `data-restoring` meanwhile (`"end"`
-  while it goes to its end, which such a list follows anyway), so a scroll then is the reader's place, not one to undo
-  (the transcript: a restore away from the end stops its following).
+  at its offset again, however the rows above it measure now. A list that places itself must do two more things (the
+  transcript's list, `plugins/transcript/list/virtual-list.tsx`, does both). First, yield while the chrome puts it back:
+  the scroller carries `data-restoring` meanwhile (`"end"` while it goes to its end, which such a list follows anyway);
+  otherwise it neither follows its end nor keeps its rows in place by hand, and a scroll then is the reader's place, not
+  one to undo. Second, bring in the row it is put back by: while none of the rows is drawn, the scroller carries
+  `data-scroll-wanted="<key>"` (the first row it showed). The list loads until that row is among its rows (earlier pages
+  one after another), then sets `data-scroll-wanted-at` on the scroller to where the row's top lies in its content (in
+  pixels from the content's top, as `scrollTop` counts), again as its layout changes, and drops it once
+  `data-scroll-wanted` goes. The chrome scrolls there, so the list draws the row, and then places the row at its offset.
+  Without an answer the chrome scrolls to the pixel position on the way, and a row not loaded leaves the list there.
 - Sheets draw in `SheetFrame { title: string, onClose, children }` (modal from 48rem, drawer below); every dismissal
   calls `onClose`, which is your `sheet.close()`, and its close button is `[data-sheet-close]`
   (`plugins/things/sheet-frame.tsx`). A question before an act is the one confirm, `ConfirmSheet { title, text, act,
@@ -579,7 +662,8 @@ manifest without them, and iOS fetches the touch icon on its own.
 
 - **Only the history owner moves the history** (`page-history.ts`). Page code uses `navigate(path)` (a step),
   `redirect(path)` (in place), `route.go`/`route.replace` and `useSheet`: never the History or Navigation API's
-  moves, never intercepting or cancelling a navigation.
+  moves, never intercepting or cancelling a navigation. A `redirect` to the address the page is at writes nothing, so
+  an effect correcting the address may run again (StrictMode's replayed mount) without a second write.
 - **Sheets**: `useSheet()` gives `open(id, { ended? })`, `close()`, `isOpen(id)` (ids per hook). `open` and `close`
   are one function each for the component's life; the object is new when this component's open sheets change (not
   another's), so a memo keyed on it reads `isOpen` again. Open sheets are one history entry at the same address; Back
@@ -595,6 +679,10 @@ const sheet = useSheet();
 {sheet.isOpen("apps") ? <AppsSheet page={page} sheet={sheet} /> : null}
 ```
 
+- A component's sheets close with it: gone for good (its elements left the page), at once, in the order owners go;
+  still mounted but disconnected (StrictMode's replayed mount, a hidden `Activity`), at the end of that turn unless it
+  connects again, so a replay keeps them open. An `open` an async continuation makes after its component went shows
+  nothing (its `ended` runs).
 - From a sheet, navigate while it is open: the page takes the sheet's entry. From `ended` it goes back, then pushes.
 - A menu's root takes `usePopup()`, so it closes on Back and Forward.
 - A link to a target is `<a href={links.href(target, to?)}>` (`useLinks()`, "The address and links" below); a link to
@@ -672,16 +760,83 @@ const links = useLinks(); // one object while the drawing app, the link base and
 - **A view never writes the address.** Its host hands it its piece (after `-`) as `route: ViewRoute<R>`, parsed by
   the `RouteShape<R>` it registers; `go` pushes, `replace` replaces. Its `format` writes no segment `""`, `.` or `..`
   (no address carries one back: the address's formatters throw for it). A view hosting others passes `route.inner` on. A
-  `PageView` replacement maps its page's piece changes with `usePageStep(page, current)`.
+  `PageView` replacement maps its page's piece changes with `usePageStep(page, current)` (`/v1/web/kit`).
 
 ## Browser tests
 
 [testing.md](testing.md) owns them: page stand-ins ("The page, stand-ins": a component's rows and changes, a grant
 change, the exact history moves of an act or a sheet, renders per row, a hook's identity, in milliseconds), and "UI
 tests" in a browser: both widths, visibility, the first wave from gated frames, the real history, and the A → B → A
-switch that catches state carried from one target to the next.
+switch that catches state carried from one target to the next. Page stand-ins render under React's StrictMode, always:
+a write during render, a side effect run twice and an effect that doesn't clean up fail there ("Footguns").
 
 ## Footguns
+
+Six rules every page component keeps, each with its wrong and right code: a ref is written only in a layout effect or
+through `useEffectEvent`; nothing is made, attached or mutated during render; calls go only through `useAction`
+("Holds"); every switch over a hold or a list handles its four states ("Holds"); what shows is followed state or a
+list, never a method's answer fetched in an effect; code after an `await` checks that its opening is still current
+before it closes a sheet or navigates. Page stand-ins render under StrictMode, so a break of the first two shows there.
+
+**A ref written during render.** A render React throws away (StrictMode's second one, an interrupted transition)
+still wrote it, and a handler then reads a value from a render that never committed.
+
+```tsx
+// wrong
+const latest = useRef(onDone);
+latest.current = onDone;
+// right: in a layout effect, before any handler or passive effect reads it (plugins/coding/settings-route.tsx)
+useLayoutEffect(() => {
+	latest.current = onDone;
+}, [onDone]);
+// right, where an effect calls the latest without starting again (plugins/prompt/instructions-settings.tsx)
+const leave = useEffectEvent(save);
+```
+
+**Something made, attached or mutated during render.** A render may run twice and be thrown away: a model or a
+socket made there is made twice, a listener added there is never removed, and rows sorted in place are every
+holder's (state is read-only: [plugins.md](plugins.md) §7).
+
+```tsx
+// wrong
+const sorted = rows.sort(compareNames);
+window.addEventListener("resize", onResize);
+// right: a copy once per change; a listener in an effect that removes it
+const sorted = useMemo(() => [...rows].sort(compareNames), [rows]);
+useEffect(() => {
+	window.addEventListener("resize", onResize);
+	return () => window.removeEventListener("resize", onResize);
+}, [onResize]);
+```
+
+**A method's answer shown.** An answer fetched in an effect is stale at once: another's change never reaches it, and
+two answers race. Show the member the hold follows; a method that reads now (notes' `page`) is for a reader that
+keeps no list, an agent's tool.
+
+```tsx
+// wrong: a page read now, kept in state
+const [notes, setNotes] = useState<readonly Note[]>([]);
+useEffect(() => {
+	void action.run(async (ctx) => setNotes((await read.page({}, ctx)).rows));
+}, [read]);
+// right: the followed member, named in the view's `read`: its first answer carries it, each change renders it
+const { list } = held.data;
+```
+
+**A sheet closed or a move made after its opening ended.** An answer that lands after the person closed the sheet
+(Back) or opened another acts on what shows by then.
+
+```tsx
+// wrong: closes whatever sheet is open when the answer lands
+const signed = await action.run((ctx) => edit.signIn({ attempt }, ctx));
+if (signed.kind === "done") sheet.close();
+// right: only while its own sheet is still open (plugins/mcp/server-settings.tsx)
+if (signed.kind === "done" && sheet.isOpen(SIGN_IN_SHEET)) sheet.close();
+```
+
+A sheet that may open again under its id meanwhile counts its openings and checks its own (`opening` in
+`plugins/auth/doesnt-work.tsx`); a make that answers after its sheet closed checks the same before it moves to what it
+made (`docs/recipes/rc-team/new-notebook.tsx`).
 
 **A member read and never used** renders the component at every change of it (reported at its unmount, "Holds").
 
@@ -712,7 +867,7 @@ navigate(path); // right, from inside the open sheet
 **A link that reads while it renders:** one hold per row.
 
 ```tsx
-const located = usePathRows({ kind: "workspace", workspace: session }); // wrong, in each row: a Locate per row
+const located = useLocate({ kind: "workspace", workspace: session }); // wrong, in each row: a Locate per row
 <a href={links.href({ kind: "workspace", workspace: session })}>{name}</a>; // right: the arrival address, no read
 const hold = useWorkspace(session, ["info"]); // wrong, in each row: a Workspace per row for its name
 const names = useTargetNames({ workspaces: sessions }); // right: once, over the rows' ids
@@ -794,8 +949,8 @@ code: "Identity").
 | A sheet: `open`, render while `isOpen`, `SheetFrame` | `plugins/chrome/corner-button.tsx` (`PhoneCorner`), `plugins/chrome/page-sheets.tsx` (`AppsSheet`), `plugins/things/sheet-frame.tsx` (`FramedSheet`) |
 | `usePopup` on a menu | `plugins/chrome/account-menu.tsx` (`AccountPopup`), `plugins/things/rows.tsx` (`PickMenuRow`) |
 | A link: each entry a plain `href` | `plugins/chrome/app-switcher.tsx`, `plugins/chrome/app-tiles.tsx` |
-| A view's piece: `useHostedRoute`; a host mapping pieces to history | `src/things/hosted-route.ts` (`useHostedRoute`), `plugins/things/page-view.tsx` (`Shown`, `step`) |
-| `plugin(...).component`, `componentOf`, `useComponent` | `src/api/v1/web.ts` (`plugin`, `defineComponent`), `plugins/chrome/contract.web.ts` |
+| A view's piece: `useHostedRoute`; a host mapping pieces to history | `src/things/hosted-route.ts` (`useHostedRoute`), `plugins/things/page-view.tsx` (`Shown`, `usePageStep`) |
+| `plugin(...).component`, `componentOf`, `useComponent` | `src/api/v1/web.ts` (`plugin`), `src/api/v1/web/component-tokens.ts` (`defineComponent`), `plugins/chrome/contract.web.ts` |
 | Ticks decide what is offered | `plugins/things/workspace-settings.tsx` (`Manage`: `held.can.<tick>` per row) |
 | An action's failure in the plugin's words | `plugins/chrome/sign-out.ts`, `plugins/chrome/account-menu.tsx` (`AccountItems`) |
 | The viewport's form; a persisted layout on a stored page slot (`parse` for a recursive shape, `remove` for a denied target) | `plugins/layout/pane-layout.tsx` (`PaneLayout`), `plugins/layout/tree.ts`, `plugins/coding/area-grid.ts` (`Areas`, `parseAreaGrid`), `plugins/coding/session-frame.tsx` |
@@ -803,7 +958,7 @@ code: "Identity").
 | An app's chrome kept mounted (a drawer's `keepMounted`), each part holding what it draws; a sheet closed on widening | `plugins/coding/app-frame.tsx`, `plugins/coding/rail-sections.tsx` (`OwnLevel`, `RowLevel`: a component per open level), `plugins/coding/rail-data.tsx` (`FRAME_LEVELS`) |
 | A list sorted once per change | `plugins/coding/rail-model.ts` (`levelModel`, cached by its held level) |
 | A headless model and dumb views: the rules a pure function of plain inputs, a gathering hook, the look as component tokens over the model, named states as fixtures | `plugins/coding/rail-model.ts`, `rail-data.tsx`, `rail-view.tsx`; `plugins/coding/fixtures/`; apps.md "Built so the look can change" |
-| A mark written once the marks are held | `plugins/transcript/session-view.tsx` (`useMarkRead`) |
+| A mark written once the marks are held | `plugins/transcript/mark-read.ts` (`useMarkRead`) |
 | A sheet stacked over a form's sheet, rendered while its own `useSheet` has it open; a token drawing its own sheet and a token a form places (the folder and file pickers, Browse) | `plugins/files/picker.tsx`, `plugins/coding/project-make.tsx` |
 | Elanor's `Dropdown` and `SearchableDropdown` as they are, a check on the chosen item (`ItemIndicator`); the lists popovers at every width; a form's group against a toolbar's parts; skeletons while loading (for a ghost trigger's text, over a field trigger); the focus handed back after a list | `plugins/providers/model-picker.tsx` (`Group`, the loading triggers, `ModelTrigger`, `LevelTrigger`, `PickModel`, `ModelRow`, `PickLevel`), `plugins/providers/contract.web.ts` (`modelOffer`), `plugins/providers/return-focus.ts` |
 | A state that keeps messages from an answer, said above the composer's field: Elanor's `Notice`, a warning without a × (no model to answer) | `plugins/providers/contract.web.ts` (`useModelNotice`), `plugins/transcript/session-composer.tsx`, `plugins/transcript/composer.tsx` (`state`) |
