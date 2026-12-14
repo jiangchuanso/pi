@@ -10,6 +10,8 @@ import {
 	bool,
 	editor,
 	type IdOf,
+	int,
+	listOf,
 	lit,
 	map,
 	method,
@@ -51,19 +53,19 @@ export const SignInMethod = oneOf("api_key", "oauth");
 /** How a model provider signs in (see `SignInMethod`). */
 export type SignInMethod = Static<typeof SignInMethod>;
 
-/** Version 2's sources: a stored credential or a key from the login shell. */
-const OwnSource = union([
-	obj({ kind: lit("stored") }),
-	obj({ kind: lit("env"), variable: str({ min: 1 }), followed: bool() }),
-]);
-
 /**
  * Where a model provider's credential comes from, as everyone let in on it sees it: `LoginSource`, and for a key from
  * a variable whether the server follows it now (`followed` false: its watch of the login shell failed, so changes there
  * are not picked up until the shell environment plugin starts again, a reload or the server's start; the login keeps
- * its last key), or the Pi's own Radius sign-in (`radius`).
+ * its last key).
  */
-export const LoginSourceInfo = union([OwnSource, obj({ kind: lit("radius") })]);
+export const LoginSourceInfo = union([
+	obj({ kind: lit("stored") }),
+	obj({ kind: lit("env"), variable: str({ min: 1 }), followed: bool() }),
+]);
+
+/** Version 3's sources: also the Pi's own Radius sign-in (the Radius plugin's provider over it). Kept for its history. */
+const LoginSourceInfoV3 = union([LoginSourceInfo, obj({ kind: lit("radius") })]);
 
 /** Where a model provider's credential comes from, as everyone let in on it sees it (see `LoginSourceInfo`). */
 export type LoginSourceInfo = Static<typeof LoginSourceInfo>;
@@ -139,16 +141,17 @@ export const ModelProviderV1 = providersPlugin.interface("model-provider", {
 export type ProviderId = IdOf<typeof ModelProviderV1>;
 export const ProviderId = str<ProviderId>();
 
-/** A make through version 2: a person's finished sign-in, never a secret. */
-const PersonInput = obj({ attempt: AttemptId });
+/** A make's input: a person's finished sign-in, never a secret. */
+export const ModelProviderInput = obj({ attempt: AttemptId });
 
-/** A person's finished sign-in, or a link to the Pi's sign-in made only by the Radius plugin. */
-export const ModelProviderInput = obj({ attempt: opt(AttemptId), source: opt(lit("radius")) });
+/** Version 3's input: a person's finished sign-in, or a link to the Pi's Radius sign-in. Kept for its history. */
+const ModelProviderInputV3 = obj({ attempt: opt(AttemptId), source: opt(lit("radius")) });
 
 /**
  * The kind of pi-ai's built-in provider `providerType`, `<plugin>.<id>`: a model provider people make by signing in.
  * Version 2 adds `source` (where its credential comes from, `LoginSourceInfo`), plain: everyone let in sees it, as
- * `info`. Version 3 adds the Radius source (also a make input); older pages reload.
+ * `info`. Version 3 added the Radius plugin's link (a source and a make input); version 4 drops it again (the Radius
+ * plugin's models are its own kind's). Older pages reload.
  */
 function builtInModelProvider(providerType: string) {
 	return providersPlugin
@@ -159,9 +162,10 @@ function builtInModelProvider(providerType: string) {
 			make: { atLeast: editor, for: "people" },
 			// The interface's ticks only (target §7: a built-in kind adds none now).
 			ticks: {},
-			input: PersonInput,
+			input: ModelProviderInput,
 		})
-		.evolve((e) => e.addState("source", OwnSource))
+		.evolve((e) => e.addState("source", LoginSourceInfo))
+		.evolve((e) => e.state("source", LoginSourceInfoV3), { input: ModelProviderInputV3 })
 		.evolve((e) => e.state("source", LoginSourceInfo), { input: ModelProviderInput });
 }
 
@@ -190,6 +194,15 @@ export const ProviderRows = obj({ provider: ProviderId, name: str(), providerNam
 export type ProviderRows = Static<typeof ProviderRows>;
 
 /**
+ * A listed model provider as `SessionModels` lists it: the provider (its thing's id), its name as its row has it
+ * (`ProviderRows`' `name`), and its place in the list (`at`, nearest last).
+ */
+export const ListedProvider = obj({ provider: ProviderId, name: str(), at: int() });
+
+/** A listed model provider (see `ListedProvider`). */
+export type ListedProvider = Static<typeof ListedProvider>;
+
+/**
  * The model providers some agents in workspace `workspace` may Use, nearest last: `agents` says which, `own` the
  * session `workspace`'s own agents (`agent:S`, for everyone the session's agent thing lets in, `SessionAccess`), `new`
  * a new session's agents there (`NEW_AGENTS`, for everyone present there); the caller knows which (a session's
@@ -200,13 +213,17 @@ export type ProviderRows = Static<typeof ProviderRows>;
  * `Model`) as its provider's account has it now, and the merged rows filtered by a search.
  */
 export const SessionModels = providersPlugin.remote("session-models", {
-	// 2: keyed by a workspace and which agents there, `NewSessionModels` merged in. 3: the providers' names.
-	version: 3,
+	// 2: keyed by a workspace and which agents there, `NewSessionModels` merged in. 3: the providers' names. 4: the
+	// providers with their names one list (`listed`), the names' map gone.
+	version: 4,
 	params: { workspace: WorkspaceId, agents: oneOf("own", "new") },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	/** `names`: each listed provider's name as its row has it (`ProviderRows`' `name`), by provider. */
-	state: { complete: bool(), providers: arr(ProviderId), names: map(str()) },
+	/**
+	 * `providers`: the listed providers' ids, for the server and the worker; `listed`: each with its name and place, for
+	 * a page's picker (an unchanged provider's row kept).
+	 */
+	state: { complete: bool(), providers: arr(ProviderId), listed: listOf(ListedProvider) },
 	methods: {
 		/**
 		 * Model `model` of model provider `provider` as pi-ai's definition; refused for one not listed or not offered.
