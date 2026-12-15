@@ -16,6 +16,7 @@ import {
 	type Attention,
 	type ChildRow,
 	type EpochMs,
+	foldName,
 	type GroupId,
 	type GroupMember,
 	type JsonValue,
@@ -26,6 +27,7 @@ import {
 	type ManagedRow,
 	type OpensWith,
 	type OrderedMember,
+	type PartyKey,
 	type PathRow,
 	type PersonGroup,
 	type PersonId,
@@ -36,10 +38,12 @@ import {
 	type PiPersonRow,
 	type Preference,
 	partyKey,
+	type Role,
 	type RolePlaceRow,
 	type Rung,
 	type Schema,
 	type SelectionRow,
+	type SessionId,
 	type ShareRow,
 	type Static,
 	type ThingId,
@@ -53,19 +57,27 @@ import {
 import { NO_KIND, type RowMarks, type RowSummary } from "../../../../things/contract.ts";
 import type { GroupInfo } from "../../../../things/group.ts";
 import {
+	type AgentPickRow,
 	ArchivedRowOrder,
 	ChildRowOrder,
+	type InheritedRole,
+	type LinkPerson,
+	LinkPersonOrder,
 	LinkRowOrder,
 	ManagedRowOrder,
+	type PersonRoleRow,
+	PersonRoleRowOrder,
 	PickerRowOrder,
 	PiGroupRowOrder,
 	PiLinkRowOrder,
 	PiPersonRowOrder,
+	PrivateLeavingOrder,
 	RolePlaceRowOrder,
 	ShareRowOrder,
 	ThingRowOrder,
 } from "../../../../things/lists.ts";
 import type { PersonInfo } from "../../../../things/person.ts";
+import { NO_ROLES, type OfferedRoles } from "../../../../things/plugin-roles.ts";
 import { SelectionRowOrder } from "../../../../things/selection-spec.ts";
 import {
 	idsOfText,
@@ -114,8 +126,9 @@ export type StandInFacts = {
  * as at the place above; at Pi, every tick); its line (Opens with, Private, things from above shown); its facts and the
  * person's marks on it; what the person may make there (`make` granted while it offers anything); the person's own role
  * row there (`role`: `RolePlaces` lists this place and those below it with the nearest such rung on their way); the
- * parties with a role there as Share lists them (`people`), its open invite links (`invites`) and the archived places
- * below it as its archive lists them (`archived`); its things; the places right below.
+ * parties with a role there as Share lists them (`people`), its open invite links (`invites`, each with the people it
+ * brought, `InviteLink`'s) and the archived places below it as its archive lists them (`archived`); its things; the
+ * places right below.
  */
 export type StandInPlace = {
 	readonly workspace: WorkspaceId;
@@ -127,14 +140,31 @@ export type StandInPlace = {
 	readonly showsThings?: boolean;
 	readonly facts?: StandInFacts;
 	readonly marks?: RowMarks;
+	/** What the person may make here, in any order (sorted as `Makes` is). */
 	readonly makes?: Makes;
+	/** The plugin roles offered there (`Workspace.roles`, given with Share; by default none). */
+	readonly roles?: OfferedRoles;
 	readonly role?: Rung;
-	readonly people?: readonly ShareRow[];
-	readonly invites?: readonly LinkRow[];
+	readonly people?: readonly StandInShareRow[];
+	readonly invites?: readonly StandInLink[];
 	readonly archived?: readonly ArchivedRow[];
 	readonly things?: readonly StandInThing[];
 	readonly children?: readonly StandInPlace[];
 };
+
+/**
+ * A party with a role at a place or on a thing as Share lists it, with what it would have without its own row there
+ * (`PartyInherited`; none: nothing) and keep were the place Private (`PrivatePreview` lists it when that is `none`).
+ */
+export type StandInShareRow = ShareRow & {
+	readonly inherited?: InheritedRole;
+	readonly whenPrivate?: Role | null;
+};
+
+/**
+ * An open invite link of a place as Share lists it, and the people it brought as its sheet lists them (`InviteLink`).
+ */
+export type StandInLink = LinkRow & { readonly people?: readonly LinkPerson[] };
 
 /**
  * A thing living at a place, as its rows show it (`ThingListRow`'s fields, each left out as a plain thing has it: no
@@ -156,7 +186,7 @@ export type StandInThing = {
 	readonly facts?: StandInFacts;
 	readonly marks?: RowMarks;
 	/** The parties with a role on the thing, as its Share lists them (`ShareList` with the thing). */
-	readonly people?: readonly ShareRow[];
+	readonly people?: readonly StandInShareRow[];
 };
 
 /**
@@ -191,9 +221,16 @@ export type StandInSeed = {
 	readonly selections: readonly StandInSelection[];
 	readonly preferences: readonly StandInPreference[];
 	readonly defaultApp: ViewId | null;
-	readonly people: readonly PiPersonRow[];
+	readonly people: readonly StandInPiPerson[];
 	readonly groups: readonly StandInGroup[];
+	readonly agents: readonly StandInAgent[];
 };
+
+/** A session's agents the agents picker offers (`AgentsPicker`): the session, its name, when it was last active. */
+export type StandInAgent = { readonly session: SessionId; readonly name: string; readonly touchedAt: number };
+
+/** A person of the Pi as All people lists them, and their role rows as their sheet lists them (`PersonRoles`). */
+export type StandInPiPerson = PiPersonRow & { readonly roles?: readonly PersonRoleRow[] };
 
 /** A Selection's rows under a workspace, in the order it shows them: places' and things' ids of the seed. */
 export type StandInSelection = {
@@ -220,9 +257,10 @@ type Place = {
 	showsThings: boolean;
 	facts: Required<StandInFacts>;
 	makes: Makes;
+	roles: OfferedRoles;
 	readonly role: Rung | undefined;
-	people: readonly ShareRow[];
-	invites: readonly LinkRow[];
+	people: readonly StandInShareRow[];
+	invites: readonly StandInLink[];
 	archived: readonly ArchivedRow[];
 	things: StandInThing[];
 	children: WorkspaceId[];
@@ -246,8 +284,9 @@ export class StandInModel {
 	readonly #preferences = new Map<string, { readonly version: number; readonly value: JsonValue }>();
 	readonly #pi: WorkspaceId;
 	readonly #as: StandInPerson;
-	#people: readonly PiPersonRow[];
+	#people: readonly StandInPiPerson[];
 	#groups: readonly StandInGroup[];
+	readonly #agents: readonly StandInAgent[];
 	#defaultApp: ViewId | null;
 	/** Each answer read so far, by its question, with how it is computed. */
 	readonly #values = new Map<string, KeptValue>();
@@ -257,7 +296,7 @@ export class StandInModel {
 	 * The model of `seed`. Throws when the Pi's people name the signed-in person other than `as` does: the row is who
 	 * they are (`Me` and `Person` read it), so two facts for one person would be one too many.
 	 */
-	constructor({ as, tree, selections, preferences, defaultApp, people, groups }: StandInSeed) {
+	constructor({ as, tree, selections, preferences, defaultApp, people, groups, agents }: StandInSeed) {
 		const row = people.find(({ person }) => person === as.person);
 		if (row !== undefined && (row.name !== as.name || row.owner !== as.owner))
 			throw new Error(
@@ -267,6 +306,7 @@ export class StandInModel {
 		this.#as = as;
 		this.#people = people;
 		this.#groups = groups;
+		this.#agents = agents;
 		this.#add(tree, null);
 		for (const { selection, workspace, rows } of selections) {
 			this.#selections.set(selectionKey(selection.name, this.resolved(workspace)), orderKeys(new Map(), rows));
@@ -373,8 +413,17 @@ export class StandInModel {
 		return this.#value(`makes:${id}`, (): Makes => this.#places.get(id)?.makes ?? NOTHING_TO_MAKE);
 	}
 
-	/** The places right below `workspace` the person is present or inert in, live, by id (`ChildRowOrder`). */
-	children(workspace: WorkspaceId): StandInRows<typeof ChildRowOrder.schema> {
+	/** The plugin roles offered at `workspace`, as seeded, live. */
+	roles(workspace: WorkspaceId): StandInValue<OfferedRoles> {
+		const id = this.resolved(workspace);
+		return this.#value(`roles:${id}`, (): OfferedRoles => this.#places.get(id)?.roles ?? NO_ROLES);
+	}
+
+	/**
+	 * The places right below `workspace` the person is present or inert in, live, by id (`ChildRowOrder`), each a leaf
+	 * unless its kind is among `containers` (the stand-ins' workspace kinds holding workspaces).
+	 */
+	children(workspace: WorkspaceId, containers: ReadonlySet<KindName>): StandInRows<typeof ChildRowOrder.schema> {
 		const id = this.resolved(workspace);
 		return this.#rowsOf(`children:${id}`, ChildRowOrder, () =>
 			(this.#places.get(id)?.children ?? []).flatMap((child): ChildRow[] => {
@@ -382,12 +431,14 @@ export class StandInModel {
 				const standing = this.standing(child);
 				if (standing === "none") return [];
 				const { name, kind } = place;
-				if (standing === "inert") return [{ workspace: child, kind, name, presence: { kind: "inert" } }];
+				const leaf = !containers.has(kind);
+				if (standing === "inert") return [{ workspace: child, kind, name, leaf, presence: { kind: "inert" } }];
 				return [
 					{
 						workspace: child,
 						kind,
 						name,
+						leaf,
 						presence: { kind: "present", ...place.facts, marks: this.#marksOf(child) },
 					},
 				];
@@ -431,21 +482,40 @@ export class StandInModel {
 	}
 
 	/**
-	 * Where a target sits as `Locate` answers it (see `LocateAnswer`): the path rows from Pi down to `workspace` and a
-	 * thing's row or the workspace's own, for a person present there (and at `under` when given); denied else, and for a
-	 * person or a group, which the model has none of.
+	 * Where a target sits as `Locate` answers it (see `LocateAnswer`), for a person present at `id` (and at `under`
+	 * when given): the path rows from Pi down to it and a thing's row, a person's or a group's row as the place's Share
+	 * lists it (`people`, as seeded; `through` none), a group at its home (its managing place, else Pi) with no such row
+	 * as itself (`group`), or the workspace's own row; denied else (no World rules: a person present only through a
+	 * group, a group's page for a reader not present at its home, are a browser's). Workspace `id` is taken as given, as
+	 * the things layer's `Locate` takes it: `PI_WORKSPACE` is no place, so nothing is located there.
 	 */
 	located(
-		workspace: WorkspaceId,
-		target: { readonly thing: ThingId; readonly person: string; readonly group: string; readonly under: WorkspaceId },
+		id: WorkspaceId,
+		target: {
+			readonly thing: ThingId;
+			readonly person: PersonId;
+			readonly group: GroupId;
+			readonly under: WorkspaceId;
+		},
 	): StandInValue<LocateAnswer> {
-		const id = this.resolved(workspace);
 		const { thing, person, group, under } = target;
 		return this.#value(`located:${id}:${thing}:${person}:${group}:${under}`, (): LocateAnswer => {
 			const path = this.#path(id);
 			const present = (at: WorkspaceId) => path?.some((row) => row.workspace === at && row.present) === true;
-			if (path === undefined || !present(id) || person !== "" || group !== "") return DENIED;
-			if (under !== "" && !present(this.resolved(under))) return DENIED;
+			if (path === undefined || !present(id)) return DENIED;
+			if (under !== "" && !present(under)) return DENIED;
+			if (person !== "" || group !== "") {
+				const key = person !== "" ? `person/${person}` : `group/${group}`;
+				const found = this.#sharingRows(id, "").find((each) => each.partyKey === key);
+				if (found !== undefined) {
+					const { inherited: _, whenPrivate: __, ...row } = found;
+					return { kind: "ready", placement: "people", path, row, through: null };
+				}
+				const seed = this.group(group);
+				return seed !== undefined && this.#homeOf(seed.info) === id
+					? { kind: "ready", placement: "group", path, row: seed.info }
+					: DENIED;
+			}
 			if (thing === "") return { kind: "ready", placement: "workspace", path, row: path.at(-1)! };
 			const row: ManagedRow | undefined = this.#thingRows(id).find((each) => each.thing === thing);
 			if (row === undefined) return DENIED;
@@ -500,27 +570,65 @@ export class StandInModel {
 	 */
 	sharing(workspace: WorkspaceId, thing: ThingId | ""): StandInRows<typeof ShareRowOrder.schema> {
 		const id = this.resolved(workspace);
-		return this.#rowsOf(`sharing:${id}:${thing}`, ShareRowOrder, () => {
-			if (thing === "") return this.#places.get(id)?.people ?? [];
-			for (let place = this.#places.get(id); place !== undefined; place = this.#parentOf(place)) {
-				const found = place.things.find((each) => each.thing === thing);
-				if (found !== undefined) return found.people ?? [];
-			}
-			return [];
-		});
+		return this.#rowsOf(`sharing:${id}:${thing}`, ShareRowOrder, () =>
+			this.#sharingRows(id, thing).map(({ inherited: _, whenPrivate: __, ...row }) => row),
+		);
+	}
+
+	/** The parties Private would stop at place `workspace` (its rows whose `whenPrivate` is `none`), live, by key. */
+	leaving(workspace: WorkspaceId): StandInRows<typeof PrivateLeavingOrder.schema> {
+		const id = this.resolved(workspace);
+		return this.#rowsOf(`leaving:${id}`, PrivateLeavingOrder, () =>
+			this.#sharingRows(id, "")
+				.filter((row) => row.whenPrivate === "none")
+				.map(({ partyKey, party, name, unnamed, role }) => ({ partyKey, party, name, unnamed, role })),
+		);
+	}
+
+	/**
+	 * What party `party` would have at place `workspace`, or on `thing` there, without its own row (its row's), live.
+	 */
+	inherited(workspace: WorkspaceId, thing: ThingId | "", party: PartyKey): StandInValue<InheritedRole> {
+		const id = this.resolved(workspace);
+		return this.#value(
+			`inherited:${id}:${thing}:${party}`,
+			() => this.#sharingRows(id, thing).find((row) => row.partyKey === party)?.inherited ?? null,
+		);
+	}
+
+	/** The share rows of place `id`, or of `thing` there (found up its path), as seeded. */
+	#sharingRows(id: WorkspaceId, thing: ThingId | ""): readonly StandInShareRow[] {
+		if (thing === "") return this.#places.get(id)?.people ?? [];
+		for (let place = this.#places.get(id); place !== undefined; place = this.#parentOf(place)) {
+			const found = place.things.find((each) => each.thing === thing);
+			if (found !== undefined) return found.people ?? [];
+		}
+		return [];
 	}
 
 	/** Place `workspace`'s open invite links, live, by key. */
 	invites(workspace: WorkspaceId): StandInRows<typeof LinkRowOrder.schema> {
 		const id = this.resolved(workspace);
-		return this.#rowsOf(`invites:${id}`, LinkRowOrder, () => this.#places.get(id)?.invites ?? []);
+		return this.#rowsOf(`invites:${id}`, LinkRowOrder, () =>
+			(this.#places.get(id)?.invites ?? []).map(({ people: _, ...link }) => link),
+		);
+	}
+
+	/** The people open link `invite` of place `workspace` brought (none for a link not open there), live, by key. */
+	linkPeople(workspace: WorkspaceId, invite: string): StandInRows<typeof LinkPersonOrder.schema> {
+		const id = this.resolved(workspace);
+		return this.#rowsOf(
+			`link-people:${id}:${invite}`,
+			LinkPersonOrder,
+			() => this.#places.get(id)?.invites.find((link) => link.invite === invite)?.people ?? [],
+		);
 	}
 
 	/** Every place's open invite links, each with the place it was made at and its name, live, by key. */
 	allInvites(): StandInRows<typeof PiLinkRowOrder.schema> {
 		return this.#rowsOf("all-invites", PiLinkRowOrder, () =>
 			[...this.#places.values()].flatMap(({ workspace, name, invites }) =>
-				invites.map((link): PiLinkRow => ({ invite: link.invite, link, workspace, place: name })),
+				invites.map(({ people: _, ...link }): PiLinkRow => ({ invite: link.invite, link, workspace, place: name })),
 			),
 		);
 	}
@@ -533,13 +641,17 @@ export class StandInModel {
 
 	/**
 	 * The places at or below `under` where the person is present and has a rung (the nearest own role row on their way,
-	 * `role`), of `kinds` (`,`-joined; `""`: every kind), and where `makes` names a kind, only those making it, each with
-	 * its path from Pi, live, by key.
+	 * `role`), of `kind` (`""`: every kind), with `containers` (the stand-ins' workspace kinds holding workspaces) only
+	 * of one of those, and where `makes` names a kind, only those making it, each with its path from Pi, live, by key.
 	 */
-	rolePlaces(under: WorkspaceId, kinds: string, makes: string): StandInRows<typeof RolePlaceRowOrder.schema> {
+	rolePlaces(
+		under: WorkspaceId,
+		kind: string,
+		containers: ReadonlySet<KindName> | undefined,
+		makes: string,
+	): StandInRows<typeof RolePlaceRowOrder.schema> {
 		const id = this.resolved(under);
-		const asked = kinds === "" ? undefined : kinds.split(",");
-		return this.#rowsOf(`role-places:${id}:${kinds}:${makes}`, RolePlaceRowOrder, () => {
+		return this.#rowsOf(`role-places:${id}:${kind}:${containers !== undefined}:${makes}`, RolePlaceRowOrder, () => {
 			const rows: RolePlaceRow[] = [];
 			const visit = (workspace: WorkspaceId, below: boolean) => {
 				const place = this.#places.get(workspace)!;
@@ -548,7 +660,8 @@ export class StandInModel {
 				if (
 					role !== undefined &&
 					typeof this.standing(workspace) !== "string" &&
-					(asked === undefined || asked.includes(place.kind)) &&
+					(kind === "" || place.kind === kind) &&
+					(containers === undefined || containers.has(place.kind)) &&
 					(makes === "" || place.makes.some((kind) => kind === makes))
 				) {
 					const path = this.#path(workspace)!.map(({ workspace: step, name }) => ({ workspace: step, name }));
@@ -563,7 +676,16 @@ export class StandInModel {
 
 	/** The Pi's people, as the owners' All people lists them (the seed's rows), by key. */
 	people(): StandInRows<typeof PiPersonRowOrder.schema> {
-		return this.#rowsOf("people", PiPersonRowOrder, () => this.#people);
+		return this.#rowsOf("people", PiPersonRowOrder, () => this.#people.map(({ roles: _, ...row }) => row));
+	}
+
+	/** Person `person`'s role rows as their sheet lists them (`PersonRoles`; none for no such person), live, by key. */
+	personRoles(person: PersonId): StandInRows<typeof PersonRoleRowOrder.schema> {
+		return this.#rowsOf(
+			`person-roles:${person}`,
+			PersonRoleRowOrder,
+			() => this.#people.find((each) => each.person === person)?.roles ?? [],
+		);
 	}
 
 	/**
@@ -581,6 +703,22 @@ export class StandInModel {
 	}
 
 	/**
+	 * The seeded agents the agents picker offers for `query` (`AgentsPicker`, as the server's view orders them): newest
+	 * first, or those whose folded name starts with it, by folded name. The seed never changes: rows made per question,
+	 * kept by nobody here.
+	 */
+	agents(query: string): AgentPickRow[] {
+		const prefix = foldName(query.trim());
+		return this.#agents.flatMap(({ session, name, touchedAt }): AgentPickRow[] => {
+			const party = { kind: "agent" as const, session };
+			const shown = { partyKey: partyKey(party), party, name, unnamed: false };
+			if (prefix === "") return [{ ...shown, rank: -touchedAt, sort: "" }];
+			const sort = foldName(name);
+			return sort.startsWith(prefix) ? [{ ...shown, rank: 0, sort }] : [];
+		});
+	}
+
+	/**
 	 * What the picker offers for `purpose`: the Pi's people and groups (`people`), or its groups (`inviteGroup`), each by
 	 * its party, its name, ranked alike, by key.
 	 */
@@ -588,13 +726,13 @@ export class StandInModel {
 		return this.#rowsOf(`picker:${purpose}`, PickerRowOrder, () => {
 			const groups = this.#groups.map(({ info: { group, name } }): PickerRow => {
 				const party = { kind: "group" as const, group };
-				return { partyKey: partyKey(party), party, name, unnamed: false, rank: 0 };
+				return { partyKey: partyKey(party), party, name, unnamed: false };
 			});
 			if (purpose === "inviteGroup") return groups;
 			return [
 				...this.#people.map(({ person, name }): PickerRow => {
 					const party = { kind: "person" as const, person };
-					return { partyKey: partyKey(party), party, name, unnamed: false, rank: 0 };
+					return { partyKey: partyKey(party), party, name, unnamed: false };
 				}),
 				...groups,
 			];
@@ -639,10 +777,14 @@ export class StandInModel {
 			this.#groups.flatMap(({ info, members }): PersonGroup[] => {
 				const member = members.find((each) => each.person === person);
 				if (member === undefined) return [];
-				const home = info.managedBy.kind === "workspace" ? info.managedBy.workspace : this.#pi;
-				return [{ ...info, home, source: member.source }];
+				return [{ ...info, home: this.#homeOf(info), source: member.source }];
 			}),
 		);
+	}
+
+	/** A group's home: its managing place, else Pi. */
+	#homeOf(info: GroupInfoRow): WorkspaceId {
+		return info.managedBy.kind === "workspace" ? info.managedBy.workspace : this.#pi;
 	}
 
 	/** Group `group`'s seed (`undefined`: none such). */
@@ -709,6 +851,12 @@ export class StandInModel {
 		this.#changed();
 	}
 
+	/** What the person may make at place `workspace` (`make` granted while it offers anything), sorted as `Makes` is. */
+	setMakes(workspace: WorkspaceId, makes: Makes): void {
+		this.#places.get(this.resolved(workspace))!.makes = makes.toSorted();
+		this.#changed();
+	}
+
 	/** Renames place or thing `row`. */
 	rename(row: ThingOrWorkspaceId, name: string): void {
 		const place = this.#places.get(row as WorkspaceId);
@@ -741,7 +889,7 @@ export class StandInModel {
 	}
 
 	/** Sets the parties with a role at place `row`, or on thing `row`, as its Share lists them. */
-	setPeople(row: ThingOrWorkspaceId, people: readonly ShareRow[]): void {
+	setPeople(row: ThingOrWorkspaceId, people: readonly StandInShareRow[]): void {
 		const place = this.#places.get(this.resolved(row as WorkspaceId));
 		if (place !== undefined) place.people = people;
 		else this.#changeThing(row as ThingId, (thing) => ({ ...thing, people }));
@@ -752,7 +900,7 @@ export class StandInModel {
 	 * Sets the Pi's people (the owners' All people, `Person`, the people picker; the signed-in person's own row is who
 	 * they are, `me`).
 	 */
-	setPiPeople(people: readonly PiPersonRow[]): void {
+	setPiPeople(people: readonly StandInPiPerson[]): void {
 		this.#people = people;
 		this.#changed();
 	}
@@ -763,8 +911,8 @@ export class StandInModel {
 		this.#changed();
 	}
 
-	/** Sets place `workspace`'s open invite links. */
-	setInvites(workspace: WorkspaceId, invites: readonly LinkRow[]): void {
+	/** Sets place `workspace`'s open invite links, each with the people it brought. */
+	setInvites(workspace: WorkspaceId, invites: readonly StandInLink[]): void {
 		this.#places.get(this.resolved(workspace))!.invites = invites;
 		this.#changed();
 	}
@@ -805,7 +953,8 @@ export class StandInModel {
 			private: seed.private ?? false,
 			showsThings: seed.showsThings ?? true,
 			facts: { ...NO_FACTS, ...seed.facts },
-			makes: seed.makes ?? [],
+			makes: seed.makes?.toSorted() ?? [],
+			roles: seed.roles ?? NO_ROLES,
 			role: seed.role,
 			people: seed.people ?? [],
 			invites: seed.invites ?? [],

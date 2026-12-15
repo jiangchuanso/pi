@@ -96,6 +96,7 @@ function served(
 				ModelProviderModels,
 				({ provider }, _principal, _admitted, self) => ({
 					providerName: constant(`${provider} name`),
+					refreshedAt: constant({ kind: "none" as const }),
 					models:
 						provider === delta
 							? self.list("models", self.get(DeltaRows, {}).rows).value
@@ -196,6 +197,13 @@ const at = (selector: string) => document.querySelector<HTMLElement>(selector)!;
 /** Waits until `selector` is drawn (`message` names the wait). */
 const drawn = (selector: string, message = selector) =>
 	waitFor(() => assert.ok(document.querySelector(selector) !== null, message));
+
+/**
+ * The levels open, their high level: Base UI's select keeps its popup in the document while closed, its positioner then
+ * taking no pointer (`pointer-events: none`), so a level is there before it can be picked; a person waits for the
+ * popup to open (`data-open`).
+ */
+const OPEN_HIGH = '[data-providers-levels][data-open] [data-providers-level="high"]';
 
 /** Waits until `selector` is gone (`message` names the wait). */
 const gone = (selector: string, message = `${selector} gone`) =>
@@ -298,17 +306,16 @@ describe("the model picker on the picker page", () => {
 		assert.equal(text(LEVEL), "medium");
 		// A level keeps the model.
 		await p.user.click(at(LEVEL));
-		await drawn('[data-providers-levels] [data-providers-level="high"]', "the levels");
-		await p.user.click(at('[data-providers-levels] [data-providers-level="high"]'));
+		await drawn(OPEN_HIGH, "the levels open");
+		await p.user.click(at(OPEN_HIGH));
 		await waitFor(() => assert.equal(choice(), "a/sonnet/high"));
 		await waitFor(() => assert.equal(at(LEVEL).getAttribute("aria-expanded"), "false", "the levels closed"));
 		assert.equal(text(LEVEL), "high");
 		// The level and the model there are, picked again, change nothing.
 		const changes = text("[data-changes]");
 		await p.user.click(at(LEVEL));
-		// The levels' popup stays in the document, hidden (Base UI's select): its trigger says it opened.
-		await waitFor(() => assert.equal(at(LEVEL).getAttribute("aria-expanded"), "true", "the levels open again"));
-		await p.user.click(at('[data-providers-levels] [data-providers-level="high"]'));
+		await drawn(OPEN_HIGH, "the levels open again");
+		await p.user.click(at(OPEN_HIGH));
 		await waitFor(() => assert.equal(at(LEVEL).getAttribute("aria-expanded"), "false"));
 		await p.user.click(at(MODEL));
 		await drawn(`${MODELS} [data-providers-model="sonnet"]`);
@@ -358,7 +365,7 @@ describe("the model picker on the picker page", () => {
 		await p.user.click(at(`${MODELS} [data-providers-model="sonnet"]`));
 		await drawn(level);
 		await p.user.click(at(level));
-		await drawn('[data-providers-levels] [data-providers-level="high"]');
+		await drawn(OPEN_HIGH, "the levels open");
 		await p.user.keyboard("{Escape}");
 		await waitFor(() => assert.equal(at(level).getAttribute("aria-expanded"), "false", "the levels closed"));
 		assert.ok(document.querySelector(model) !== null, "Escape in the levels left the form");

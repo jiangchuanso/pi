@@ -49,6 +49,7 @@ import {
 	ModelProviderV1,
 	ModelProviderV2,
 	ModelProviderV3,
+	ModelProviderV4,
 	type ProviderId,
 } from "../contract.ts";
 import { labelsOf, piAiFlow, type SignInLabels } from "../credential-flows.ts";
@@ -81,7 +82,8 @@ export function testProviderKind(name: string) {
 		})
 		.evolve((e) => e.state("source", LoginSourceInfo), { input: ModelProviderInput })
 		.evolve((e) => e, { implements: ModelProviderV2 })
-		.evolve((e) => e, { implements: ModelProviderV3 });
+		.evolve((e) => e, { implements: ModelProviderV3 })
+		.evolve((e) => e, { implements: ModelProviderV4 });
 }
 
 /** A person's principal. */
@@ -281,6 +283,14 @@ export function storedProvider(w: Pick<World, "path">, provider: ProviderId) {
 	return db
 		.prepare(`SELECT * FROM "pi.providers.model-providers:pi.providers.model-providers" WHERE provider = ?`)
 		.get(provider);
+}
+
+/** Every model provider's id in the store's persisted rows, in key order. */
+export function storedProviderIds(w: Pick<World, "path">): ProviderId[] {
+	using db = new DatabaseSync(w.path, { readOnly: true });
+	const rows = db.prepare(`SELECT provider FROM "pi.providers.model-providers:pi.providers.model-providers"`).all();
+	// The column holds model provider ids.
+	return rows.map((row) => row.provider as ProviderId);
 }
 
 /** Whether `value` is attempt `attempt` waiting for an answer, done, or ended. */

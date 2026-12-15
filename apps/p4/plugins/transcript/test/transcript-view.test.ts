@@ -315,7 +315,7 @@ describe("the transcript on a page", { skip: BROWSER_SKIP }, () => {
 
 			// Blink reports an inherited `user-select` as the element's computed value, and reads `-webkit-user-select` as
 			// an alias of `user-select`: the prefix Safari needs is not seen here.
-			it("selects what was said and answered, code and the draft; never the page, a message's or an answer's chrome", async () => {
+			it("selects what was said and answered, their times, code and the draft; never the page, a message's or an answer's chrome; the cursor follows", async () => {
 				await w.show(deploy);
 				await w.shows('[data-transcript-answer="final"] [data-transcript-markdown] [data-code-snippet] button');
 				await w.shows("[data-transcript-user] time");
@@ -330,6 +330,8 @@ describe("the transcript on a page", { skip: BROWSER_SKIP }, () => {
 						const button = document.body.appendChild(document.createElement("button"));
 						const label = button.appendChild(document.createElement("code"));
 						const drawn = {
+							// No inherited cursor: \`auto\` shows the text cursor exactly over what selects.
+							cursor: getComputedStyle(answer.querySelector("[data-transcript-markdown] p")).cursor,
 							page: of(document.body),
 							answer: of(answer.querySelector("[data-transcript-markdown] p")),
 							answerCode: of(answer.querySelector("[data-transcript-markdown] [data-code-snippet] code")),
@@ -348,14 +350,15 @@ describe("the transcript on a page", { skip: BROWSER_SKIP }, () => {
 					})()`,
 				);
 				assert.deepEqual(selects, {
+					cursor: "auto",
 					page: "none",
 					answer: "text",
 					answerCode: "text",
 					answerCodeCopy: "none",
-					answerTime: "none",
+					answerTime: "text",
 					answerCopy: "none",
 					said: "text",
-					saidTime: "none",
+					saidTime: "text",
 					draft: "text",
 					code: "text",
 					buttonCode: "none",
@@ -617,14 +620,19 @@ describe("the transcript on a page", { skip: BROWSER_SKIP }, () => {
 			// other.
 			it("stays at the end on every painted frame (opening, a new entry, streaming); a new entry renders only its row", async () => {
 				const id = await beforeLoad(w.page.browser, PAINTED_GAPS);
-				// Deploy fix's newest entry a message first, as the cases before this one left it until ERNDL-1768 moved them
-				// to page stand-ins: the first message after the seed's last turn renders that turn's answer again (seen as
-				// "rows drawn before rendered again"), which is no new entry's cost; this case measures the next one.
-				await w.writer(deploy, (probe) => probe.say({ from: w.reader, text: "the turn before" }, context));
 				await w.show(deploy);
 				await settled(w);
 				assert.deepEqual(await shortFrames(w), [], "opening: frames short of the end (px)");
 				const before = new Set((await scrolled(w.page.browser)).rows.map((row) => row.key));
+				// The pointer on the composer, off the rows: a desktop case before left it where the last answer's code
+				// opens, and a row the list moves from under a still pointer renders its hover state (the code's scroll
+				// area hides its bar), which is no new entry's cost.
+				const field = await read<{ x: number; y: number }>(
+					w,
+					`(() => { const r = document.querySelector("[data-composer] [data-message]").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+				);
+				await w.page.browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...field });
+				await frames(w.page.browser, 2);
 				await read(w, "(window.rowRenders = {}, window.rowUpdates = {}, window.paintedGaps = [])");
 				await w.writer(deploy, (probe) => probe.say({ from: w.reader, text: "one new entry" }, context));
 				await w.page.browser.wait(`document.body.textContent.includes("one new entry")`);

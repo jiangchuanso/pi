@@ -1,15 +1,8 @@
-// The views of workspaces, persons and groups (target §8, §19, §21): all-workspace views (`workspaceView`, on every
-// workspace of every workspace kind, kinds installed later too, or with `kinds` on those workspace kinds only: a view
-// on other plugins' workspace kinds), and the views of persons and groups (`personView`, `groupView`). A workspace
-// kind's own views come with its `workspacePage` (`thing-page.ts`), a thing kind's with its `thingPage`; apps, which
-// draw the whole main area for a path, with `appView` (`apps.ts`).
-// Every view gets what its host holds, and its host draws loading, unavailable and failed (`drawn`), so a view renders
-// only once that is ready: a workspace's view the workspace held with the members its registration's `read` names
-// (`held`, as a thing's view gets its thing), a person's or a group's view where `Locate` placed them (`located`: a
-// person or a group as the reader sees them at the place, never their own object, which most readers may not hold).
-// Every view gets its piece of the address through its host as a `ViewRoute` over the `RouteShape` it registered (none:
-// no segments of its own). An entry is kept with its route erased (`HostedEntry`): the host parses the piece with the
-// entry's own shape and hands the view that shape's value. Tokens and data, in the base's page code (`/v1/web`).
+// The views of workspaces, persons and groups (target §8, §19, §21): `workspaceView`, `personView`, `groupView`.
+// Its host draws loading, unavailable and failed, so a view renders only once what it gets is ready. A person's or a
+// group's view gets them as the reader sees them where `Locate` placed them, never their own object, which most readers
+// may not hold. An entry is kept with its route erased (`HostedEntry`): the host parses the piece with the entry's own
+// shape and hands the view that shape's value.
 
 import type {
 	FacetHost,
@@ -42,13 +35,13 @@ import { type NotReady, useLocate } from "./lists-page.ts";
 import { thingsPlugin } from "./plugin.ts";
 import { Workspace, type WorkspaceKind } from "./workspace.ts";
 
-/**
- * What a workspace's view gets: the workspace it shows, the workspace as the person reads it (`held`: the values of the
- * members `R` names, what each granted tick lets them do), and its piece of the address (of value `P`).
- */
+/** What a workspace's view gets. */
 export type WorkspaceViewProps<R extends Read<typeof Workspace> = readonly [], P = undefined> = {
+	/** The workspace it shows. */
 	readonly workspace: WorkspaceId;
+	/** The workspace as the person reads it: the values of the members `R` names, what each granted tick allows. */
 	readonly held: Held<typeof Workspace, R>;
+	/** Its piece of the address (of value `P`). */
 	readonly route: ViewRoute<P>;
 };
 
@@ -58,25 +51,25 @@ export type LocatedPerson = Extract<LocateAnswer, { readonly kind: "ready"; read
 /** A group as the reader sees it at a place: its row in Share's list there, or the group itself at its home. */
 export type LocatedGroup = Extract<LocateAnswer, { readonly kind: "ready"; readonly placement: "people" | "group" }>;
 
-/**
- * What a person's view gets: where the person is seen from, the person, where `Locate` placed them (`located`: their
- * row, `through` and the path), and its piece of the address.
- */
+/** What a person's view gets. */
 export type PersonViewProps<P = undefined> = {
+	/** Where the person is seen from. */
 	readonly workspace: WorkspaceId;
 	readonly person: PersonId;
+	/** Where `Locate` placed them: their row, `through` and the path. */
 	readonly located: LocatedPerson;
+	/** Its piece of the address. */
 	readonly route: ViewRoute<P>;
 };
 
-/**
- * What a group's view gets: where the group is seen from, the group, where `Locate` placed it (`located`: its row, or
- * the group at its home, and the path), and its piece of the address.
- */
+/** What a group's view gets. */
 export type GroupViewProps<P = undefined> = {
+	/** Where the group is seen from. */
 	readonly workspace: WorkspaceId;
 	readonly group: GroupId;
+	/** Where `Locate` placed it: its row, or the group at its home, and the path. */
 	readonly located: LocatedGroup;
+	/** Its piece of the address. */
 	readonly route: ViewRoute<P>;
 };
 
@@ -124,6 +117,8 @@ export type HostedEntry<P> = {
 	readonly route: AnyRouteShape | undefined;
 	readonly area: "main" | "page";
 	readonly nests: boolean;
+	/** Whether a pane grid keeps it mounted, hidden, while another pane shows (a thing's view's `keepMounted`). */
+	readonly keepMounted: boolean;
 };
 
 /** What a host hands a workspace's view: the workspace and its route (its value of the view's own shape). */
@@ -143,13 +138,14 @@ export type HostedGroupProps = {
 	readonly route: ErasedRoute;
 };
 
-/**
- * A workspace view as hosts keep it, holding the workspace itself; `kinds`, the workspace kinds an all-workspace view is
- * offered on (`undefined`: every one; a workspace kind's own view has none); `read`, what it reads of the workspace (the
- * page host holds an address's asked view's with its first hold).
- */
+/** A workspace view as hosts keep it, holding the workspace itself. */
 export type WorkspaceEntry = HostedEntry<HostedWorkspaceProps> & {
+	/**
+	 * The workspace kinds an all-workspace view is offered on (`undefined`: every one; a workspace kind's own view has
+	 * none).
+	 */
 	readonly kinds: readonly KindName[] | undefined;
+	/** What it reads of the workspace (the page host holds an address's asked view's with its first hold). */
 	readonly read: Read<typeof Workspace>;
 };
 
@@ -206,7 +202,9 @@ export function workspaceView<const R extends Read<typeof Workspace> = readonly 
 	]);
 }
 
-/** Registers a view of persons (the first is a person's default view). It gets the person where `Locate` placed them. */
+/**
+ * Registers a view of persons (the first is a person's default view). It gets the person where `Locate` placed them.
+ */
 export function personView<P = undefined>(self: FacetSelf, view: ViewOf<PersonViewProps<P>, P>): void {
 	collect(self, PersonViews, [entryOf(view, locatingPerson(view.component))]);
 }
@@ -229,12 +227,16 @@ export function workspaceEntry<R extends Read<typeof Workspace>, P>(
 	return { ...entryOf(view, holdingWorkspace(view.component, read, `the workspace view ${view.id}`)), kinds, read };
 }
 
-/** `view` as hosts keep it, drawn by `component`: its route's type erased, its defaults filled (`main`, nesting allowed). */
+/**
+ * `view` as hosts keep it, drawn by `component`: its route's type erased, its defaults filled (`main`, nesting allowed,
+ * not kept mounted).
+ */
 export function entryOf<V>(
-	view: Omit<HostedEntry<V>, "component" | "route" | "area" | "nests"> & {
+	view: Omit<HostedEntry<V>, "component" | "route" | "area" | "nests" | "keepMounted"> & {
 		readonly route?: AnyRouteShape;
 		readonly area?: "main" | "page";
 		readonly nests?: boolean;
+		readonly keepMounted?: boolean;
 	},
 	component: ComponentType<V>,
 ): HostedEntry<V> {
@@ -245,6 +247,7 @@ export function entryOf<V>(
 		route: view.route,
 		area: view.area ?? "main",
 		nests: view.nests ?? true,
+		keepMounted: view.keepMounted ?? false,
 	};
 }
 
@@ -274,7 +277,9 @@ function locatingPerson<P>(View: ComponentType<PersonViewProps<P>>): ComponentTy
 	};
 }
 
-/** `View`, getting the group where `Locate` places it (among the place's people, or at its home); else, Not available. */
+/**
+ * `View`, getting the group where `Locate` places it (among the place's people, or at its home); else, Not available.
+ */
 function locatingGroup<P>(View: ComponentType<GroupViewProps<P>>): ComponentType<HostedGroupProps> {
 	return function LocatedGroupView({ workspace, group, route }: HostedGroupProps) {
 		const shown = useLocatedAt<LocatedGroup>({ kind: "group", workspace, group }, GROUP_PLACES);

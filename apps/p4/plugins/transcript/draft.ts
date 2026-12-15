@@ -1,20 +1,15 @@
-// A person's unsent message (words and chips) per draft key, with the composer's notices about it. Its words are a
-// stored page slot (`DraftWords`): kept for the page's life (a reload of this plugin finds them, and two composers of
-// one draft, one transcript in two panes, show one value) and in browser storage per person and device, given up last
-// when storage is full (`evict: "last"`: the person's own words outlast every layout and width), so a page load or a
-// closed tab keeps them; what storage couldn't keep (refused, or full even then) is said (`unsaved`, from the slot's
-// `set`). Every change is written at once: a 400 KB draft (a 5,000-line paste) takes 1 ms to write, 2 ms with the CPU
-// four times slower (Chrome), well inside a frame, so no write is deferred and none is lost when the page goes. An
-// emptied draft's record is removed. An upload's chip is never stored (`uploads.ts`: a page load ends the upload):
-// while a draft has one, the draft as the composer holds it is page state beside the stored words, which leave the chip
-// out (an old record holding one has it dropped when read back). The rest (the last failure, the sends put back, the
-// send count) is page state in a slot beside it (`Drafts`). What acts on both is this module's functions over the slots
-// (`DraftStore`, made per slot part by the running code). A send refused after its composer went (a reload, a closed
-// pane) still comes back into the draft, before what was written since.
+// A person's unsent message (words and chips) per draft key, with the composer's notices about it.
+// The words are a stored page slot (`DraftWords`): a reload of this plugin finds them, two composers of one draft (one
+// transcript in two panes) show one value, kept in browser storage per person and device and given up last when storage
+// is full (`evict: "last"`: the person's own words outlast every layout and width); what storage couldn't keep is said
+// (`unsaved`). Every change is written at once: a 400 KB draft (a 5,000-line paste) takes 1 ms to write, 2 ms with the
+// CPU four times slower, well inside a frame, so no write is deferred and none is lost when the page goes.
 //
-// p4 (Astra, round 2): refused sends come back in the order they were sent, also when answered out of order or with an
-// edit between them. A send not yet answered lives only in this page's memory: a page closed or loaded before it was
-// answered loses it, as p2 does.
+// An upload's chip is never stored (a page load ends the upload): while a draft has one, the draft as the composer
+// holds it is page state beside the stored words. A send refused after its composer went (a reload, a closed pane)
+// still comes back into the draft, before what was written since; refused sends come back in the order they were sent,
+// also when answered out of order or with an edit between them. A send not yet answered lives only in this page's
+// memory: a page closed or loaded before it was answered loses it.
 
 import { checkValue, type Host, type PersonId, type SessionId } from "@earendil-works/p4/v1";
 import type { ConversationKey } from "@earendil-works/p4/v1/harness";
@@ -55,6 +50,13 @@ export type DraftStore = {
 	readonly takenBack: (message: Message) => void;
 	/** Calls `focus` when a message is taken back into the draft (`takenBack`); answers how to stop. */
 	readonly onTakenBack: (focus: () => void) => () => void;
+	/**
+	 * Queued item `item` is withdrawn by its sender here (Edit, Cancel): its withdrawal is theirs, so a Stop's take-back
+	 * (`taking`) leaves it be. Kept by the running code, for the page's life.
+	 */
+	readonly takes: (item: number) => void;
+	/** Whether queued item `item` was withdrawn by its sender here (`takes`). */
+	readonly taking: (item: number) => boolean;
 	/** A stop or a withdrawal failed for `reason`. */
 	readonly failed: (reason: string) => void;
 	/** Closes the failure's notice. */
@@ -135,6 +137,7 @@ type Restored = { readonly send: number; readonly message: Message };
  */
 function draftStore(words: SlotHandle<Message>, state: SlotHandle<DraftState>): DraftStore {
 	const focusers = new Set<() => void>();
+	const taken = new Set<number>();
 	let shown: { readonly words: Message; readonly state: DraftState; readonly draft: Draft } | undefined;
 	const read = (): Draft => {
 		const stored = words.read();
@@ -217,6 +220,10 @@ function draftStore(words: SlotHandle<Message>, state: SlotHandle<DraftState>): 
 				focusers.delete(focus);
 			};
 		},
+		takes: (item) => {
+			taken.add(item);
+		},
+		taking: (item) => taken.has(item),
 		failed: (reason) => change({ failure: reason }),
 		dismiss: () => {
 			if (state.read().failure !== undefined) change({ failure: undefined });

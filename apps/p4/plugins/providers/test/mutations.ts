@@ -150,7 +150,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "activation removes unselected credentials (the secrets plugin's keepOnly)",
 		file: "plugins/secrets/server.ts",
-		find: "if (token !== kept) await removeValue(things, values, { token, thing }, context);",
+		find: "if (!kept.has(token)) await removeValue(things, values, { token, thing }, context);",
 		replace: "void kept;",
 		tests: [`${P}/test/model-provider-store.test.ts`],
 		fails: "activation retained an unused credential",
@@ -695,6 +695,38 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "if (false) {",
 		tests: [`${P}/test/model-provider-store.test.ts`],
 		fails: "refused as needing a sign-in",
+	},
+	{
+		rule: "a request that asks for its own cache retention keeps it",
+		file: `${P}/held-provider.ts`,
+		find: "cacheRetention: options?.cacheRetention ?? ref.promptCache.value.retention",
+		replace: "cacheRetention: ref.promptCache.value.retention",
+		tests: [`${P}/test/held-provider.test.ts`],
+		fails: "the thing's retention, a compaction's none kept",
+	},
+	{
+		rule: "a prompt cache refresh repeats no auth",
+		file: `${P}/cache-warming.ts`,
+		find: "\t\t\tapiKey: _apiKey,\n",
+		replace: "",
+		tests: [`${P}/test/cache-warming.test.ts`],
+		fails: "the refresh asks for its own auth: no apiKey repeated",
+	},
+	{
+		rule: "an idle conversation is warmed only where it is top-level",
+		file: `${P}/cache-warming.ts`,
+		find: "if (!top || run.entryAt + run.delayMs",
+		replace: "if (run.entryAt + run.delayMs",
+		tests: [`${P}/test/cache-warming.test.ts`],
+		fails: "a refresh sent although it idles where it isn't top-level (a subagent's)",
+	},
+	{
+		rule: "a conversation whose context starts differently is not warmed",
+		file: `${P}/cache-warming.ts`,
+		find: "if (!startsWith(current, request.messages)) return undefined;",
+		replace: "",
+		tests: [`${P}/test/cache-warming.test.ts`],
+		fails: "a refresh sent although the context starts differently (a reset, a compaction)",
 	},
 ];
 

@@ -1,12 +1,8 @@
-// The SSH host's make form, as rows under the make step's frame (`MakeProps`): the address (Host, Port, User), the
-// sign-in, then Test connection, its steps shown live; the frame's name follows `user@host` until the person edits it
-// (`MakeState.name`). Leaving Host or Port starts the host-key check by itself; a new key waits for the person's Trust,
-// which tests again with it. Of tests that overlap, only the one started last shows, and none once a field changed. The
-// frame's Make is held until a test passed, or, when the test failed (a host offline now), until the person chose Save
-// anyway (not offered while Pi's key is to be installed with a password: only a test installs it). Secrets reach the
-// server only as `SshDraft` stages them (at a test, or at Save anyway): the make's input carries their handles. A
-// draft refused or failed says so, and holds Make. While the frame makes the host the fields are frozen. One column,
-// desktop and phone alike.
+// The SSH host's make form, as rows under the make step's frame (`MakeProps`). One column, desktop and phone alike.
+// Of tests that overlap, only the one started last shows, and none once a field changed. Make is held until a test
+// passed or, after a failed one (a host offline now), the person chose Save anyway; that is not offered while Pi's key
+// is to be installed with a password: only a test installs it. Secrets reach the server only as `SshDraft` stages
+// them: the make's input carries their handles.
 
 import { Button, Stack, Text } from "@earendil-works/elanor-react";
 import {
@@ -36,8 +32,8 @@ export function SshHostMake({ workspace, onState, blocked }: MakeProps<SshHostIn
 	const staging = useAction(draft);
 	const testing = useAction(draft);
 	const saving = useAction(draft);
-	// One act at a time: a test and Save anyway stage the sign-in typed, which a staging under way is still making. While
-	// the frame makes the host (`blocked`), nothing changes what it was handed.
+	// One act at a time: a test and Save anyway stage the sign-in typed, which a staging under way is still making.
+	// While the frame makes the host (`blocked`), nothing changes what it was handed.
 	const busy = staging.pending || testing.pending || saving.pending;
 	const frozen = busy || blocked;
 	const [address, setAddress] = useState<AddressDraft>(NO_ADDRESS);
@@ -50,10 +46,10 @@ export function SshHostMake({ workspace, onState, blocked }: MakeProps<SshHostIn
 	);
 	// The sign-in staged by Save anyway, while nothing changed and no test ran since.
 	const [anyway, setAnyway] = useState<SignInChoice | undefined>(undefined);
-	// Taken by each test and Save anyway the form starts and by each change: only the newest, with nothing changed since,
-	// may land. Tests overlap (the fields' own check, Test, Trust on an earlier run's panel) and their answers may come
-	// in any order: an older one landing last would leave the panel on a run the server already replaced, or choose a
-	// sign-in for an address edited since.
+	// Taken by each test and Save anyway the form starts and by each change: only the newest, with nothing changed
+	// since, may land. Tests overlap (the fields' own check, Test, Trust on an earlier run's panel) and their answers
+	// may come in any order: an older one landing last would leave the panel on a run the server already replaced, or
+	// choose a sign-in for an address edited since.
 	const newest = useRef(0);
 	// The address the fields' own check last ran for.
 	const settled = useRef<SshAddress | undefined>(undefined);

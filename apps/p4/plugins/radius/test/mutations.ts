@@ -2,9 +2,9 @@
 // in and turning models on or off are an owner's; a deletion of a kept thing refused leaves the switch on, one that
 // didn't finish is tried again, and version 1's provider over the sign-in (made, or its make interrupted) goes for
 // Radius's models; a start keeps only the selected credential's secret, pi-ai's Radius provider is made once per
-// object, and Radius's models read nothing while signed out. Only OAuth signs the Pi in. A refresh for another
-// principal or organization asks for a sign-in again, an old access's tokens are refused, and a new choice or the
-// object's end stops the commands' sign-in. The machines: nobody makes one by hand, the sync makes a machine Radius
+// object, and Radius's models are checked by nothing while the Pi must sign in again. Only OAuth signs the Pi in. A
+// refresh for another principal or organization asks for a sign-in again, an old access's tokens are refused, and a
+// new choice or the object's end stops the commands' sign-in. The machines: nobody makes one by hand, the sync makes a machine Radius
 // lists, deletes one removed there, follows a rename unless renamed in Pi, changes nothing with the sync off, leaves
 // another organization's machines, remembers a hand delete until an owner adds it back (only a machine Radius lists),
 // syncs at once after an enrollment, a removal and the switch turned on, keeps what it knows across a reload; the
@@ -16,13 +16,14 @@
 // account; only the owner's channels (by principal id and organization, whatever kind) are opened; once replaced the
 // link connects without `replace=1`; a response body goes within the relay's credit, a request body's parts are
 // credited once p4 took them, a head the relay would refuse fails only its channel; only the expected shell frames the
-// page; the sign-in route trusts its marks only on a request the relay admitted. This device's forwards: a private one
-// looks unknown to visitors and every one to anyone but the owner, p4's own port is never reached, another page's
-// WebSocket gets no owner's access, visitors hold at most so many channels and theirs end once the forward is private,
-// a redirect to the program's address points at the forward, and the device forwards only while remote access is on. A
-// Radius machine's forwards: only this Pi's tag makes a forward its, opening a port forwarded already changes that
-// forward, an agent without the feature can't forward. The channel, revocation and end-to-end cases need a pi-env
-// daemon (`P4_PI_ENV_DAEMONS` in a copy, which has no cargo build).
+// page; the sign-in route trusts its marks only on a request the relay admitted; a channel's end closes the loopback
+// socket it paused, reading p4's answer. This device's forwards: a private one looks unknown to visitors and every one
+// to anyone but the owner, p4's own port is never reached, another page's WebSocket gets no owner's access, visitors
+// hold at most so many channels and theirs end once the forward is private, a redirect to the program's address points
+// at the forward, and the device forwards only while remote access is on. A Radius machine's forwards: only this Pi's
+// tag makes a forward its, opening a port forwarded already changes that forward, an agent without the feature can't
+// forward. The channel, revocation and end-to-end cases need a pi-env daemon (`P4_PI_ENV_DAEMONS` in a copy, which has
+// no cargo build).
 // Run by hand (through `heavy.sh test`), not by `npm test`:
 //   node --conditions=source --disable-warning=ExperimentalWarning plugins/radius/test/mutations.ts
 
@@ -103,7 +104,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a start keeps only the selected credential's secret",
 		file: `${R}/credential.ts`,
-		find: "if (row !== undefined) await secrets.keepOnly({ thing: row.thing, token: row.token }, ctx);",
+		find: "if (row !== undefined) await secrets.keepOnly({ thing: row.thing, tokens: [row.token] }, ctx);",
 		replace: "",
 		tests: [`${R}/test/credential.test.ts`],
 		fails: "only the selected one stays",
@@ -117,12 +118,14 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "no provider made for five reads",
 	},
 	{
-		rule: "Radius's models read nothing while the Pi isn't signed in",
+		// Without the pause the schedule is never woken by the sign-in's changes: the check due once the Pi is usable
+		// again never comes, and the case's wait for it is what a timed-out case prints.
+		rule: "the schedule pauses while the Pi must sign in again",
 		file: `${R}/radius-models.ts`,
-		find: 'if (read.value.kind === "read" || login.account.value.status !== "signedIn") return;',
-		replace: 'if (read.value.kind === "read") return;',
-		tests: [`${R}/test/provider-sync.test.ts`],
-		fails: "nothing read while signed out",
+		find: 'self.on(login.account, async ({ value }) => gateway.usable(value.status === "signedIn"));',
+		replace: "self.on(login.account, async () => gateway.usable(true));",
+		tests: [`${R}/test/gateway-models.test.ts`],
+		fails: "checked once usable",
 	},
 	{
 		rule: "sign-out supersedes a pending identity check",
@@ -602,6 +605,14 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "setAsked(answer);",
 		tests: [`${R}/test/account-machines.test.tsx`],
 		fails: "no earlier opening's refusal",
+	},
+	{
+		rule: "a channel's end closes the loopback socket it paused, reading p4's answer to its close",
+		file: `${R}/remote-socket.ts`,
+		find: "\t\tsocket.resume();\n",
+		replace: "",
+		tests: [`${R}/test/remote-socket.test.ts`],
+		fails: "p4's side of the loopback socket closed",
 	},
 ];
 

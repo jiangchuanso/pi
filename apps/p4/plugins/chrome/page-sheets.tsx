@@ -1,11 +1,8 @@
-// The phone's sheets (target §21 "The chrome", phone), every row in the one row look (`ChoiceRow`): the account sheet
-// (the account button: the Plugins chip and the connection when there is something to say, the person's own page, Sign
-// out), the apps sheet (the corner button's on a whole-page view, its one way in: the switcher's
-// Home and apps, then the account's rows) and the View sheet ("This tab", what the top view put into `TopBarSlot`). No
-// entry is in two sheets the same bar opens. Each opens through `useSheet`, so Back closes it first; a pick navigates,
-// the new page taking the sheet's entry.
+// The phone's sheets (target §21 "The chrome", phone): the account sheet and the apps sheet.
+// No entry is in two sheets the same bar opens. Each opens through `useSheet`, so Back closes it first; a pick
+// navigates, the new page taking the sheet's entry.
 
-import { SideNavigation, Text } from "@earendil-works/elanor-react";
+import { Text } from "@earendil-works/elanor-react";
 import type { PluginsStatus } from "@earendil-works/p4/v1/control";
 import {
 	type Action,
@@ -123,20 +120,5 @@ function AccountRows({ action }: { readonly action: Action }) {
 				/>
 			</RowList>
 		</section>
-	);
-}
-
-/** The View sheet: "This tab", an element `TopBarSlot`s portal into while the sheet is open, given to `onSlot`. */
-export function ViewSheet(props: { readonly sheet: Sheet; readonly onSlot: (element: HTMLElement | null) => void }) {
-	const { t } = useMessages(messages);
-	return (
-		<SheetFrame onClose={() => props.sheet.close()} title={t("view")}>
-			<SideNavigation.Root className={styles.list} data-view-sheet="">
-				<SideNavigation.Group>
-					<SideNavigation.GroupLabel>{t("thisTab")}</SideNavigation.GroupLabel>
-					<div ref={props.onSlot} />
-				</SideNavigation.Group>
-			</SideNavigation.Root>
-		</SheetFrame>
 	);
 }

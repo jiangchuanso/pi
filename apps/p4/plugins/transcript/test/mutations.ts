@@ -3,10 +3,13 @@
 // row measured as it is drawn, a row leaving the DOM unobserved, following only the reader's input (our scroll ending
 // never ending the reader's move), the end holding only measured room, and rows memoized; a run's line per step, never
 // per token, a compaction's one marker, an answer of only thinking shown; who sent a message (ERNDL-1485); the session
-// view's composer only with Send; a side entry's route of one type from the entry to its host, parsed by its own shape;
-// an opened step's lines (nothing after a card's own part, Waiting whatever draws, pictures counting as output); a
-// turn's results under their heading (none in place), the cards' summaries joined, a settled script's calls' among them
-// by their cards and tools' subjects; `PathChip` the path's chip; a run's line marked only in its own area.
+// view's composer only with Send, and the composer itself only over a feed granted Send; a side entry's route of one
+// type from the entry to its host, parsed by its own shape; an opened step's lines (nothing after a card's own part,
+// Waiting whatever draws, pictures counting as output); a turn's results under their heading (none in place), the
+// cards' summaries joined, a settled script's calls' among them by their cards and tools' subjects; `PathChip` the
+// path's chip; a run's line marked only in its own area.
+// Held files: handed to a send, back held when it fails, its wait's progress, its files' failure no
+// refusal of its own, Retry sending again.
 // `AgentConversation`'s rules (images as references, who sends) are the sessions plugin's.
 // Run by hand (through `heavy.sh test`; the page rules with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`), not by `npm
 // test`:   node --conditions=source --disable-warning=ExperimentalWarning plugins/transcript/test/mutations.ts
@@ -252,6 +255,14 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "restored.splice(0, 0, { send, message });",
 		tests: COMPOSER_STAND_INS,
 		fails: "third unsent",
+	},
+	{
+		rule: "the session's composer waits for the session's agent thing",
+		file: `${T}/session-composer.tsx`,
+		find: 'if (hold.kind !== "ready" || restore === undefined) return null;',
+		replace: "if (restore === undefined) return null;",
+		tests: COMPOSER_STAND_INS,
+		fails: "no composer while it loads",
 	},
 	{
 		rule: "refusals answered out of order come back by send order",
@@ -566,6 +577,14 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: `document.querySelector("[data-test-composer]") === null`,
 	},
 	{
+		rule: "the session's composer draws only over a feed granted Send",
+		file: `${T}/session-composer.tsx`,
+		find: `if (hold.kind !== "ready" || sender === undefined) return null;`,
+		replace: `if (hold.kind !== "ready") return null;`,
+		tests: [`${T}/test/hold-states.test.tsx`],
+		fails: "nothing where the composer goes without Send",
+	},
+	{
 		rule: "a side entry's component reading a route value needs the shape that parses it",
 		file: `${T}/contract.web.ts`,
 		find: "export function sidePart(entry: SideEntry<undefined> & { readonly route?: undefined }): SessionPart;",
@@ -609,7 +628,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: `${T}/rows/user-row.tsx`,
 		find: "where !== undefined && mentions.some((mention) => inQuote(mention, part.lines))",
 		replace: "false",
-		tests: [`${T}/test/mention-chip.test.ts`],
+		tests: [`${T}/test/mention-chip.stand-ins.test.tsx`],
 		fails: "[data-transcript-quoted] [data-mention-type",
 	},
 	{
@@ -637,19 +656,20 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "the field keeps the focus",
 	},
 	{
-		rule: "ERNDL-1496: a composer where no session is takes no buttons beside Send",
+		rule: "a composer where no session is takes every slot, the buttons beside Send among them",
 		file: `${T}/composer.tsx`,
-		find: "const slots = props.slots ?? (props.where.session === undefined ? NO_SESSION_SLOTS : ALL_SLOTS);",
-		replace: "const slots = props.slots ?? ALL_SLOTS;",
-		tests: [`${T}/test/composer-buttons.test.ts`],
-		fails: "no button beside Send",
+		find: "const slots = props.slots ?? ALL_SLOTS;",
+		replace:
+			'const slots = props.slots ?? (props.where.session === undefined ? ["footer", "suggestions"] : ALL_SLOTS);',
+		tests: [`${T}/test/composer-buttons.stand-ins.test.tsx`],
+		fails: '[data-composer-field] [data-probe-button="voice"]',
 	},
 	{
 		rule: "a Markdown link to the page's own origin goes under the host's link base",
 		file: `${T}/answer-markdown.tsx`,
 		find: "if (url?.origin !== location.origin) return address;",
 		replace: "return address;",
-		tests: [`${T}/test/markdown.test.ts`],
+		tests: [`${T}/test/markdown.stand-ins.test.tsx`],
 		fails: "an own link under the link base",
 	},
 	{
@@ -840,28 +860,172 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "the value merged meanwhile stays",
 	},
 	{
-		rule: "ERNDL-1789: a failed gap is kept while its bounds are shown, also when a merge hands it out as a new item",
+		rule: "ERNDL-1789: a gap the items no longer show loads nothing (a row's effect after a value or a page replaced it)",
 		file: `${T}/conversation-model.ts`,
-		find: "for (const key of this.#gaps.keys()) if (!held.has(key)) this.#gaps.delete(key);",
-		replace: "for (const key of this.#gaps.keys()) this.#gaps.delete(key);",
-		tests: [`${T}/test/conversation-model.test.ts`],
-		fails: "the gap's failure is kept by its bounds",
+		find: "if (this.#gaps.has(gap) || !this.#items.includes(gap)) return;",
+		replace: "if (this.#gaps.has(gap)) return;",
+		tests: [`${T}/test/conversation-model.test.ts`, `${T}/test/edge-row.test.tsx`],
+		fails: "the gap it became asks only after Retry",
 	},
 	{
-		rule: "ERNDL-1789: one load per gap while it is out, whatever item asks",
+		rule: "ERNDL-1789: one load per gap while it is out, whoever asks",
 		file: `${T}/conversation-model.ts`,
-		find: "if (this.#gaps.has(key)) return;",
-		replace: "if (this.gapFailed(gap)) return;",
+		find: "if (this.#gaps.has(gap) || !this.#items.includes(gap)) return;",
+		replace: "if (this.gapFailed(gap) || !this.#items.includes(gap)) return;",
 		tests: [`${T}/test/conversation-model.test.ts`],
 		fails: "one load for the gap while it is out",
 	},
 	{
 		rule: "ERNDL-1789: a gap gone from the items while its load is out records no failure",
 		file: `${T}/conversation-model.ts`,
-		find: 'if (!current) return;\n\t\t\tthis.#gaps.set(key, { kind: "failed" });',
-		replace: 'this.#gaps.set(key, { kind: "failed" });',
+		find: 'if (!this.#items.includes(gap)) {\n\t\t\t\tthis.#gaps.delete(gap);\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tthis.#gaps.set(gap, "failed");',
+		replace: 'this.#gaps.set(gap, "failed");',
 		tests: [`${T}/test/conversation-model.test.ts`],
 		fails: "no failure kept for a gap no longer shown",
+	},
+	{
+		rule: "the session's own view holds its presence (page audit M3)",
+		file: `${T}/session-view.tsx`,
+		find: "\tuseHeld(SessionPresence, { session }, NO_READ);\n",
+		replace: "",
+		tests: [`${T}/test/session-view.stand-ins.test.tsx`],
+		fails: "the session's presence held by the view",
+	},
+	{
+		rule: "ERNDL-1810: a send of held files hands them over to upload where it goes",
+		file: `${T}/uploads.ts`,
+		find: "if (sent.some((job) => job.attach === undefined)) {",
+		replace: "if (false) {",
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "a send of held files hands them over to upload",
+	},
+	{
+		rule: "ERNDL-1810: a failed send puts its landed held files back held",
+		file: `${T}/uploads.ts`,
+		find: "else states = { ...others, [job.chip.id]: pendingOf(job) };",
+		replace: "",
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "the landed one held again",
+	},
+	{
+		rule: "ERNDL-1810: a send waiting on its files says how far they went",
+		file: `${T}/uploads.ts`,
+		find: 'if (state?.kind === "uploading") sent += state.sent;',
+		replace: 'if (state?.kind === "uploading") sent += 0;',
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "its progress said",
+	},
+	{
+		rule: "ERNDL-1810: a send whose held files failed comes back without a refusal of its own",
+		file: `${T}/composer.tsx`,
+		find: "if (files.failed()) store.returned(message, sendNumber);",
+		replace: "if (false) store.returned(message, sendNumber);",
+		tests: [`${T}/test/composer-held-files.test.tsx`],
+		fails: "only the files' notice: no refusal of the send's own",
+	},
+	{
+		rule: "ERNDL-1810: Retry of held files sends again",
+		file: `${T}/composer.tsx`,
+		find: "if (holding) actions.current?.submit();",
+		replace: "if (false) actions.current?.submit();",
+		tests: [`${T}/test/composer-held-files.test.tsx`],
+		fails: "Retry sent again",
+	},
+	{
+		rule: "ERNDL-1810: one failed held file answers the send at once",
+		file: `${T}/uploads.ts`,
+		find: 'if (state?.kind !== "landed") return resolve(undefined);',
+		replace: 'if (state?.kind !== "landed") return;',
+		tests: [`${T}/test/composer-held-files.test.tsx`],
+		fails: "the failure said while slow.txt still uploads",
+	},
+	{
+		rule: "ERNDL-1810: an upload of held files ends with its context",
+		file: `${T}/uploads.ts`,
+		find: "return awaitWithContext(outcomeOf(message, sent), context);",
+		replace: "return outcomeOf(message, sent);",
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "the context's end ends the upload's wait",
+	},
+	{
+		rule: "ERNDL-1810: a failure whose file this code never had says to attach it again",
+		file: `${T}/uploads.ts`,
+		find: '(state.kind === "pending" || state.kind === "failed") && !jobs.has(id);',
+		replace: 'state.kind === "pending" && !jobs.has(id);',
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "listed with the files this code never had",
+	},
+	{
+		rule: "ERNDL-1810: a held file this code never had is said at once as one to attach again",
+		file: `${T}/uploads.ts`,
+		find: '(state.kind === "pending" || state.kind === "failed") && !jobs.has(id);',
+		replace: 'state.kind === "failed" && !jobs.has(id);',
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "said at once, by its name",
+	},
+	{
+		rule: "ERNDL-1810: a chip this code has no job for is named by its file's name, never its internal id",
+		file: `${T}/uploads.ts`,
+		find: "if (!closed.has(id)) unheld.push(state.name);",
+		replace: "if (!closed.has(id)) unheld.push(id);",
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "said at once, by its name",
+	},
+	{
+		rule: "ERNDL-1810: a closed notice of files this code never had hides only the files it named",
+		file: `${T}/uploads.ts`,
+		find: "if (!closed.has(id)) unheld.push(state.name);",
+		replace: "if (closed.size === 0) unheld.push(state.name);",
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "a file the closed notice didn't name is said",
+	},
+	{
+		rule: "ERNDL-1810: a send stopped at files this code never had says them all again",
+		file: `${T}/uploads.ts`,
+		find: "write({ strandedSend: true, unheldClosed: NO_IDS, failedDismissed: false });",
+		replace: "write({ strandedSend: true, failedDismissed: false });",
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "a send stopped at them says them all",
+	},
+	{
+		rule: "ERNDL-1810: the notices are made once per upload data, never at an edit of the draft",
+		file: `${T}/uploads.ts`,
+		find: "if (read.of !== now) read = { of: now, notices: noticesOf(now), waiting: waitingOf(now) };",
+		replace: "read = { of: now, notices: noticesOf(now), waiting: waitingOf(now) };",
+		tests: [`${T}/test/uploads.test.tsx`],
+		fails: "an edit makes no notices again",
+	},
+	{
+		rule: "ERNDL-1810: an upload asked for after its composer ended is refused",
+		file: `${T}/files-at-send.tsx`,
+		find: "if (ended) throw new Error(notUploaded);",
+		replace: "",
+		tests: [`${T}/test/composer-held-files.test.tsx`],
+		fails: "an upload asked for after the composer's end is refused",
+	},
+	{
+		rule: "ERNDL-1810: a file whose name is only spaces is something sent",
+		file: `${T}/composer.tsx`,
+		find: "if (!message.some(isUpload) && parts.every(",
+		replace: "if (parts.every(",
+		tests: [`${T}/test/composer-held-files.test.tsx`],
+		fails: "a file is no empty message",
+	},
+	{
+		rule: "ERNDL-1810: a later attempt ends the one before at once, before its part reports",
+		file: `${T}/files-at-send.tsx`,
+		find: "if (ended) throw new Error(notUploaded);\n\t\t\tdrop();",
+		replace: "if (ended) throw new Error(notUploaded);",
+		tests: [`${T}/test/composer-held-files.test.tsx`],
+		fails: "the first upload aborted before the second has where to go",
+	},
+	{
+		rule: "ERNDL-1810: an attempt's end aborts its uploads at once",
+		file: `${T}/uploads.ts`,
+		find: 'else signal?.addEventListener("abort", end, { once: true });',
+		replace: "",
+		tests: [`${T}/test/composer-held-files.test.tsx`],
+		fails: "aborted with the context, the host still at work",
 	},
 ];
 

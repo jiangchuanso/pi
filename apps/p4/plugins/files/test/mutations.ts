@@ -63,7 +63,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1659: the page route shows only HTML",
 		file: `${F}/download.ts`,
-		find: 'if (served === "page" && !isPage(name)) return { kind: "error", status: 404 };',
+		find: 'if (served.kind === "page" && !isPage(name)) return { kind: "error", status: 404 };',
 		replace: "",
 		tests: SERVER,
 		fails: "the page route shows only HTML",
@@ -95,7 +95,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1659: a file only the text viewer shows has no preview in place",
 		file: `${F}/file-preview.tsx`,
-		find: "if (listedViewers(name, registered).length === 0) return null;",
+		find: "if (!listedViewers(name, registered).some((viewer) => viewer.previews)) return null;",
 		replace: "",
 		tests: PANE,
 		fails: "the text file is its link only",
@@ -111,7 +111,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1659: a file tapped in the Files pane opens in the File pane",
 		file: `${F}/files-pane.tsx`,
-		find: 'if (entry.kind === "file") return openFile(entry.path);',
+		find: 'if (entry.kind === "file") return openFile(entry.path, tab);',
 		replace: 'if (entry.kind === "file") return go(entry.path);',
 		tests: PANE,
 		fails: "~side/pi.files.file",
@@ -312,10 +312,18 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1438: a folders-only listing lists no file",
 		file: `${F}/folder-listing.ts`,
-		find: 'if (this.#folders && entry.kind !== "directory") continue;',
+		find: 'if (this.#shown.folders && entry.kind !== "directory") continue;',
 		replace: "",
 		tests: SERVER,
 		fails: "only the folders",
+	},
+	{
+		rule: "a listing leaves hidden entries out unless asked",
+		file: `${F}/folder-listing.ts`,
+		find: "if (!this.#shown.hidden && hiddenName(entry.name)) continue;",
+		replace: "",
+		tests: SERVER,
+		fails: "hidden entries left out",
 	},
 	{
 		rule: "ERNDL-1438: the file picker picks a file by a tap",
@@ -684,16 +692,17 @@ const MUTATIONS: readonly Mutation[] = [
 		file: "plugins/transcript/suggestions.tsx",
 		find: '{done ? (error ?? t("nothingFound")) : t("searching")}',
 		replace: '{done ? t("nothingFound") : t("searching")}',
-		tests: ["plugins/mentions/test/mention-search.test.ts"],
-		fails: "the plans are away",
+		tests: ["plugins/mentions/test/web.stand-ins.test.tsx"],
+		fails: "the refusal's words, not Nothing found",
 	},
 	{
 		rule: "the text viewer colors a file in the language its name says",
 		file: "plugins/files/text-viewer.tsx",
-		find: "<CodeText code={text} language={codeLanguage(file.name)} />",
-		replace: "<CodeText code={text} language={undefined} />",
+		find: "<NumberedText language={codeLanguage(file.name)} text={text} />",
+		replace: "<NumberedText language={undefined} text={text} />",
 		tests: ["plugins/files/test/text-viewer.test.tsx"],
-		fails: "the file's keywords in the keyword color",
+		// The case's wait on the keywords' color times out: its expression is what the runner prints.
+		fails: "span.style.color.includes(",
 	},
 	{
 		rule: "a link's chip is the file it leads to: one file, one key",
@@ -722,8 +731,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "an answer names nothing for a file past what a mention carries",
 		file: `${F}/file-path.ts`,
-		find: "return checkValue(FileSubject, answered) === undefined ? answered : undefined;",
-		replace: "return answered;",
+		find: "if (checkValue(FileSubject, answered) !== undefined) return undefined;",
+		replace: "",
 		tests: [`${F}/test/file-path.test.ts`],
 		fails: "no invalid subject",
 	},

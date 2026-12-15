@@ -11,10 +11,10 @@ import { BACKGROUND_CONTEXT as context, sessionOf } from "@earendil-works/p4/v1"
 import { DESKTOP } from "@earendil-works/p4/v1/testing";
 import type { PageStandIns } from "@earendil-works/p4/v1/testing/page";
 import { waitFor } from "@testing-library/dom";
+import { at, codingStandIns, DEPLOY_FIX, P3, PI, sessionModels } from "../../../test/coding-stand-ins.tsx";
 import { type ConversationStandIn, conversationStandIn } from "../../../test/conversation-stand-in.ts";
 import codingParts from "../../../test/plugins/coding-parts/web.tsx";
 import codingPartsSecond from "../../../test/plugins/coding-parts-second/web.tsx";
-import { at, codingStandIns, DEPLOY_FIX, P3, PI, sessionModels } from "./coding-stand-ins.tsx";
 
 let page: PageStandIns | undefined;
 let conversations: ConversationStandIn | undefined;
@@ -63,7 +63,7 @@ describe("the session frame", () => {
 			assert.deepEqual(
 				[
 					...document.querySelectorAll<HTMLElement>(
-						"[data-coding-session-header] :is([data-coding-settings-gear], [data-test-header])",
+						":is([data-coding-session-header], [data-title-bar]) :is([data-coding-settings-gear], [data-test-header])",
 					),
 				].map((e) => e.dataset.testHeader ?? (e.dataset.codingSettingsGear === undefined ? "?" : "gear")),
 				["first", "second", "gear"],
@@ -73,7 +73,10 @@ describe("the session frame", () => {
 		// field; no chip in the header.
 		await present("[data-coding-session] [data-composer]");
 		await present("[data-coding-session] [data-composer-state]");
-		assert.ok(document.querySelector("[data-coding-session-header] [data-providers-picker]") === null, "no chip");
+		assert.ok(
+			document.querySelector(":is([data-coding-session-header], [data-title-bar]) [data-providers-picker]") === null,
+			"no chip",
+		);
 		assert.deepEqual(page.errors, []);
 	});
 

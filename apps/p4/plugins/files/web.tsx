@@ -1,14 +1,17 @@
 // The files plugin's web facet: the Files pane and the File pane as side entries of a session view (`SessionParts`,
-// piece `<machine>/<path…>`; the File pane opened only by what opens a file, apart from the views before it), the
-// registry of viewers (`FileViewers`, by name, the first by plugin name keeping one) with its own (text, picture,
-// sound, video, PDF, page), the tokens' implementations (`FilePreview`: a file shown in place; the pickers),
-// the `file` mention type's page side (`file-mention-web.tsx`: `@` lists files), the composer's `attach` part
-// (`attach.tsx`: a file from the browser uploaded to the session's uploads folder), and the plugin's texts.
+// piece `<machine>/<path…>`; the File pane opened only by what opens a file, a tab per file named after it, grouped
+// beside the chat), the registry of viewers (`FileViewers`, by name, the first by plugin name keeping one) with its
+// own (text, picture, sound, video, PDF, page, Markdown rendered), the registry of file types (`FileTypes`, by
+// extension, the same rule) with the extensions it knows, the tokens' implementations (`FilePreview`: a file shown in
+// place; the pickers), the `file` mention type's page side (`file-mention-web.tsx`: `@` lists files), the composer's
+// `attach` part (`attach.tsx`: a file from the browser uploaded to the session's uploads folder), and the plugin's
+// texts.
 
-import { collectedByKey, defineFacet, Translations } from "@earendil-works/p4/v1";
+import { collectedByKey, defineFacet, lastName, Translations } from "@earendil-works/p4/v1";
 import { Components, componentOf, DescriptionIcon, FolderIcon } from "@earendil-works/p4/v1/web";
 import { SessionParts, sidePart } from "@earendil-works/p4/v1/web/transcript";
 import { attachPart } from "./attach.tsx";
+import { type FileType, FileTypes, fileTypes } from "./contract.ts";
 import {
 	FilePane,
 	FilePicker,
@@ -22,7 +25,9 @@ import {
 import { fileMentionPage } from "./file-mention-web.tsx";
 import { FilePaneView } from "./file-pane.tsx";
 import { FilePreviewPart } from "./file-preview.tsx";
+import { KNOWN_TYPES } from "./file-type.ts";
 import { FilesPane as FilesPaneView } from "./files-pane.tsx";
+import { MARKDOWN_VIEWER } from "./markdown-viewer.tsx";
 import { SOUND_VIEWER, VIDEO_VIEWER } from "./media-viewer.tsx";
 import { messages } from "./messages.ts";
 import { PAGE_VIEWER } from "./page-viewer.tsx";
@@ -35,7 +40,12 @@ export default defineFacet((host, self) => {
 	host.serve(FileViewers, {
 		compose: (table, { report }) => collectedByKey<FileViewer>(table, (entry) => entry.viewer, report),
 	});
-	for (const viewer of [PICTURE_VIEWER, SOUND_VIEWER, VIDEO_VIEWER, PDF_VIEWER, PAGE_VIEWER]) fileViewer(self, viewer);
+	host.serve(FileTypes, {
+		compose: (table, { report }) => collectedByKey<FileType>(table, (entry) => entry.extension, report),
+	});
+	fileTypes(self, KNOWN_TYPES);
+	for (const viewer of [PICTURE_VIEWER, SOUND_VIEWER, VIDEO_VIEWER, PDF_VIEWER, PAGE_VIEWER, MARKDOWN_VIEWER])
+		fileViewer(self, viewer);
 	self.contribute(SessionParts, [
 		sidePart({
 			token: FilesPane,
@@ -50,8 +60,10 @@ export default defineFacet((host, self) => {
 			icon: DescriptionIcon,
 			component: FilePaneView,
 			route: filesRoute,
-			placement: "apart",
+			placement: "grouped",
 			opens: "open",
+			tabs: "each",
+			tabTitle: (spot) => (spot === undefined ? undefined : lastName(spot.path)),
 		}),
 	]);
 	self.contribute(Components, [

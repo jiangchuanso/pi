@@ -1,15 +1,7 @@
-// A kind's page side (target §5): `thingPage` tells the page how to name, show and make things of a kind,
-// `workspacePage` workspaces of a workspace kind (target §8), `pluginTitle` how to head a plugin's kinds in the add
-// dialog, and `useThing`/`useWorkspace` hold one thing or workspace by id. What a Settings face shows around a kind's
-// own parts (Share, the Manage rows) is the kind's `face` (`ThingFace`, `WorkspaceFace`), an interface's owner's for
-// the kinds implementing it (`interfaceHeading`), else derived from the kind (`thingFaceOf`, `workspaceFaceOf`); a kind
-// its page registration says is configuration (`configuration: true`, `isConfiguration`) is shared through its place,
-// and a workspace kind's "+ New" may fold it. A kind's views and its Settings parts get the thing as the person reads
-// it (`ThingViewProps.held`, a `Held` snapshot with the members the registration names in `read`): `thingPage` holds it
-// and draws loading, unavailable and failed itself, so a view renders only once its hold is ready; its hosts key it by
-// its target (another thing is another mount: `HostedShown`, `ThingPart`). Every call of a facet's setup goes into the
-// facet's one contribution to `pi.things.pages` (the collector, target §19); the first by plugin name wins a kind, a
-// second is reported. Tokens, data and hooks, in the base's page code (`/v1/web`).
+// A kind's page side (target §5): `thingPage`, `workspacePage`, `pluginTitle`, and `useThing`/`useWorkspace`.
+// `thingPage` holds the thing and draws loading, unavailable and failed itself, so a view renders only once its hold
+// is ready; its hosts key it by its target, so another thing is another mount. All of a facet's calls go into one
+// contribution to `pi.things.pages`: the first by plugin name wins a kind, a second is reported.
 
 import type {
 	Contract,
@@ -18,6 +10,7 @@ import type {
 	MessageData,
 	ParamsOf,
 	PluginName,
+	PluginPath,
 	TableItem,
 	ThingId,
 	ViewId,
@@ -77,8 +70,9 @@ export type ThingSettingsProps<
 
 /**
  * One way to look at things of a kind: its id, its title under "Open with", where it sits, its component, the state
- * members it reads (`read`: its hold follows them from the first answer, its `held.data` has their values) and the
- * shape of its piece of the address (none: no segments).
+ * members it reads (`read`: its hold follows them from the first answer, its `held.data` has their values), the
+ * shape of its piece of the address (none: no segments) and whether a pane grid keeps it mounted while hidden
+ * (`keepMounted`).
  */
 export type ThingView<
 	K extends AnyKind = AnyKind,
@@ -93,6 +87,12 @@ export type ThingView<
 	readonly route?: RouteShape<P>;
 	/** The state members the view reads; none, `held.data` is empty. */
 	readonly read?: R;
+	/**
+	 * Kept mounted, hidden, while its pane is open and another pane shows (for a view whose state lives only in the
+	 * page, an HTML page's frame); it costs what the view costs while hidden. Left out, its pane unmounts it when another
+	 * shows.
+	 */
+	readonly keepMounted?: boolean;
 };
 
 /** A kind's view as `thingPage` takes it before its types are checked against its component (`ThingViews`). */
@@ -250,13 +250,14 @@ export type SettingsPartTarget = ThingTarget & { readonly readOnly: boolean };
 export type HostedThingProps = ThingTarget & { readonly route: ErasedRoute };
 
 /**
- * A kind's page entry as `pi.things.pages` holds it: the kind's data with its version chain (what a
- * holder through an interface selects a binding from), its contract and, where it gives a look, its title, icon, views
- * and Settings parts (holding the thing themselves) with what each view reads (`reads`, by view id), and its make step.
+ * A kind's page entry as `pi.things.pages` holds it. `info` carries the kind's version chain (what a holder through an
+ * interface selects a binding from); title, icon, views and Settings parts only where the kind gives a look, its views
+ * and Settings parts holding the thing themselves.
  */
 export type ThingPage = {
 	readonly kind: KindName;
 	readonly info: KindInfo;
+	/** The kind's contract. */
 	readonly contract: Contract;
 	/** Each view's read set, by view id (a view reading nothing has no entry). */
 	readonly reads: ReadonlyMap<string, readonly string[]>;
@@ -265,6 +266,7 @@ export type ThingPage = {
 	readonly views: readonly HostedEntry<HostedThingProps>[];
 	readonly settings?: ComponentType<SettingsPartTarget>;
 	readonly status?: ComponentType<SettingsPartTarget>;
+	/** The kind's make step, where it gives a look. */
 	readonly make?: ComponentType<MakeProps<unknown>>;
 	readonly hiddenLine?: MessageData;
 	readonly face?: ThingFace;
@@ -281,9 +283,20 @@ export const ThingPages = thingsPlugin.registry<readonly ThingPage[], ReadonlyMa
 /** A plugin's title and icon, by its name as it declares it: the add dialog's heading for its kinds. */
 export type PluginTitle = { readonly plugin: PluginName; readonly title: MessageData; readonly icon: ComponentType };
 
-/** The plugins' titles by plugin name (`pluginTitle`); of two for one name, the later contribution's. */
-export const PluginTitles = thingsPlugin.registry<PluginTitle, ReadonlyMap<PluginName, PluginTitle>>("plugin-titles", {
-	version: 1,
+/**
+ * The plugins' titles (`pluginTitle`): by the name a plugin declares (`byName`: its kinds' heading, a row's source) and
+ * by its folder's path (`byPath`: the Plugins page's rows, whose plugin is a folder); of two for one key, the later
+ * contribution's.
+ */
+export type PluginTitlesByKey = {
+	readonly byName: ReadonlyMap<PluginName, PluginTitle>;
+	readonly byPath: ReadonlyMap<PluginPath, PluginTitle>;
+};
+
+/** The plugins' titles (see `PluginTitlesByKey`). */
+export const PluginTitles = thingsPlugin.registry<PluginTitle, PluginTitlesByKey>("plugin-titles", {
+	// 2: by name and by folder (`PluginTitlesByKey`), not by name alone.
+	version: 2,
 });
 
 /**
@@ -389,8 +402,8 @@ function holding<K extends AnyKind, P>(
 	name: string,
 ): ComponentType<HostedThingProps> {
 	return function HeldThingView({ workspace, thing, route }: HostedThingProps) {
-		// The view host draws a kind's view only for a thing of that kind, and parses the piece with the view's own shape,
-		// so its route only ever holds values of `P`.
+		// The view host draws a kind's view only for a thing of that kind, and parses the piece with the view's own
+		// shape, so its route only ever holds values of `P`.
 		const own = thing as IdOf<K>;
 		return drawn(
 			useNamedHeld<K["contract"], Read<K["contract"]>>(name, Kind.contract, paramsOf<K>(workspace, own), read),

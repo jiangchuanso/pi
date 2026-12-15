@@ -3,15 +3,16 @@
 // a place's invite links for a Share holder (`useInviteLinks`, `setInvites`), unavailable without Share; the archive
 // paged by 50 with `more` recorded (`useArchived`, `setArchived`), for a person inert there too; the places the person
 // has a role in under a place, with their nearest rung and path, filtered by kinds and by what they make
-// (`useRolePlaces`); the pickers (`usePicker`: people and groups, or groups for an invite; `useAgentsPicker` answered
-// by the case); the owners' lists (`useAllPeople`, `useAllGroups` with each group's place and count,
-// `useAllInviteLinks` with each link's place), unavailable to anyone else; a person (`usePerson`: info and groups,
-// Rename for themself) and a group (`Group`: info, members, the seed's ticks). The Pi's people and groups change live
-// (`setPiPeople`, `setGroups`) in every list showing them; a person the Pi's people don't have is no `Person`, the
-// signed-in one neither, and their own row is who `Me` says they are (a seed naming them otherwise than `as` refused).
-// Share's lists and the pickers take a place's id as given (`PI_WORKSPACE` refused, as the things layer's admissions
-// look it up), the archive and `RolePlaces` resolve it; a thing's parties are seen from a place on its path only
-// (ERNDL-1738 review, Opus and Astra).
+// (`useRolePlaces`); the pickers (`usePicker`: people and groups, or groups for an invite; `useAgentsPicker` over the
+// seeded agents, searched, newest first or by folded name); the owners' lists (`useAllPeople`, `useAllGroups` with each
+// group's place and count, `useAllInviteLinks` with each link's place), unavailable to anyone else; a person
+// (`usePerson`: info and groups, Rename for themself) and a group (`Group`: info, members, the seed's ticks). The Pi's
+// people and groups change live (`setPiPeople`, `setGroups`) in every list showing them; `Locate` places a party by its
+// row of a place's Share list and a group at its home as itself (Pi's own id, never `PI_WORKSPACE`); a person the
+// Pi's people don't have is no `Person`, the signed-in one neither, and their own row is who `Me` says they are (a
+// seed naming them otherwise than `as` refused). Share's lists and the pickers take a place's id as given (`PI_WORKSPACE` refused, as the things layer's
+// admissions look it up), the archive and `RolePlaces` resolve it; a thing's parties are seen from a place on its path
+// only (ERNDL-1738 review, Opus and Astra).
 
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
@@ -32,14 +33,14 @@ import {
 	until,
 	type WorkspaceId,
 } from "@earendil-works/p4/v1";
-import { ids } from "@earendil-works/p4/v1/testing";
+import { ids, Place } from "@earendil-works/p4/v1/testing";
 import {
 	type PageStandIns,
 	pageStandIns,
 	type StandInGroup,
 	type StandInPlace,
 } from "@earendil-works/p4/v1/testing/page";
-import { useArchived, useHeld, usePeople, usePerson, useRolePlaces } from "@earendil-works/p4/v1/web";
+import { useArchived, useHeld, useLocate, usePeople, usePerson, useRolePlaces } from "@earendil-works/p4/v1/web";
 import {
 	useAgentsPicker,
 	useAllGroups,
@@ -49,6 +50,7 @@ import {
 	usePicker,
 } from "@earendil-works/p4/v1/web/kit";
 import { waitFor } from "@testing-library/dom";
+import { StandInRows } from "../src/api/v1/testing/page/sources.ts";
 import { useMe } from "../src/things/people-page.ts";
 
 const pi = ids.workspace("pi");
@@ -61,6 +63,7 @@ const leo = ids.person("leo");
 const PLACE = ids.kind("pi.test-places.place");
 const PROJECT = ids.kind("pi.coding.project");
 const crew = ids.group("crew");
+const admins = ids.group("admins");
 
 /** A person with a role as a Share row lists them. */
 function shared(person: PersonId, name: string): ShareRow {
@@ -76,9 +79,8 @@ function shared(person: PersonId, name: string): ShareRow {
 		by: { kind: "system", as: "maker" },
 		set: "editor",
 		rowHere: true,
-		inherited: null,
-		whenPrivate: null,
 		opens: true,
+		extrasHere: [],
 		owner: false,
 	};
 }
@@ -95,7 +97,6 @@ function link(invite: string, note: string): LinkRow {
 		group: null,
 		expiresAt: 1 as EpochMs,
 		by: { kind: "system", as: "owner" },
-		people: [],
 	};
 }
 
@@ -112,7 +113,7 @@ function archived(n: number): ArchivedRow {
 
 /** A person of the Pi as All people lists them. */
 function piPerson(person: PersonId, name: string, owner = false): PiPersonRow {
-	return { person, name, owner, machineOwner: false, roles: [], groups: [] };
+	return { person, name, owner, machineOwner: false, firstRole: null, roleCount: 0 };
 }
 
 /** Leo, a member of Crew. */
@@ -122,6 +123,13 @@ const LEO_IN_CREW: GroupMember = { person: leo, name: "Leo", source: { kind: "ma
 const CREW: StandInGroup = {
 	info: { group: crew, name: "Crew", managedBy: { kind: "workspace", workspace: team } },
 	members: [LEO_IN_CREW],
+	ticks: ["change"],
+};
+
+/** Admins, a group no place manages (the owners'), with no one in it. */
+const ADMINS: StandInGroup = {
+	info: { group: admins, name: "Admins", managedBy: { kind: "people" } },
+	members: [],
 	ticks: ["change"],
 };
 
@@ -249,17 +257,27 @@ describe("page stand-ins: the people lists", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("lists the places the person has a role in under a place, with their rung and path, by kind and what they make", async () => {
-		page = await opened();
+	it("lists the places the person has a role in under a place, with their rung and path, the containers and what they make", async () => {
+		// Place holds workspaces; Docs' project kind is no registered workspace kind here: no container.
+		page = await pageStandIns(
+			{
+				as: { person: anna, name: "Anna" },
+				tree: TREE,
+				people: [piPerson(anna, "Anna"), piPerson(leo, "Leo")],
+				groups: [CREW],
+				workspaceKinds: [Place],
+			},
+			context,
+		);
 		function Places({
-			kinds,
+			containers,
 			makes,
 		}: {
-			readonly kinds?: readonly { readonly name: KindName }[];
+			readonly containers?: true;
 			readonly makes?: { readonly name: KindName };
 		}) {
 			const hold = useRolePlaces(pi, {
-				...(kinds === undefined ? {} : { kinds }),
+				...(containers === undefined ? {} : { containers }),
 				...(makes === undefined ? {} : { makes }),
 			});
 			return (
@@ -271,27 +289,31 @@ describe("page stand-ins: the people lists", () => {
 		page.render(<Places />);
 		// Secret left out: Anna is none there.
 		await shows("Docs:editor:Root/Team/Docs,Root:editor:Root,Team:editor:Root/Team");
-		page.render(<Places kinds={[{ name: PROJECT }]} />);
-		await shows("Docs:editor:Root/Team/Docs");
+		page.render(<Places containers />);
+		await shows("Root:editor:Root,Team:editor:Root/Team");
 		page.render(<Places makes={{ name: PLACE }} />);
 		await shows("Docs:editor:Root/Team/Docs");
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("offers people and groups, groups alone for an invite, for a Share holder; the agents' pages answered by the case", async () => {
+	it("offers people and groups, groups alone for an invite, for a Share holder; the seeded agents, searched", async () => {
 		page = await pageStandIns(
 			{
 				tree: TREE,
 				people: [piPerson(anna, "Anna"), piPerson(leo, "Leo")],
 				groups: [CREW],
-				answers: ({ method }) => (method === "agents" ? { rows: [], next: null } : undefined),
+				agents: [
+					{ session: ids.session("older"), name: "Bravo", touchedAt: 1 },
+					{ session: ids.session("newer"), name: "Alpha", touchedAt: 2 },
+				],
 			},
 			context,
 		);
+		let query = "";
 		function Pickers() {
 			const people = usePicker(team, { purpose: "people" });
 			const groups = usePicker(team, { purpose: "inviteGroup" });
-			const agents = useAgentsPicker(team, { query: "" });
+			const agents = useAgentsPicker(team, { query });
 			return (
 				<p data-shown="">
 					{`${shown(people, (row) => row.name)} | ${shown(groups, (row) => row.name)} | ${shown(agents, (row) => row.name)}`}
@@ -300,12 +322,74 @@ describe("page stand-ins: the people lists", () => {
 		}
 		page.render(<Pickers />);
 		// By key: groups' keys before people's.
-		await shows("Crew,Anna,Leo | Crew | none");
+		// The agents newest first; searched, by folded name.
+		await shows("Crew,Anna,Leo | Crew | Alpha,Bravo");
+		query = "br";
+		page.render(<Pickers />);
+		await shows("Crew,Anna,Leo | Crew | Bravo");
 		assert.deepEqual(
 			page.log.calls.map(({ method, args }) => ({ method, args })),
-			[{ method: "agents", args: { query: "" } }],
+			[
+				{ method: "search", args: { query: "" } },
+				{ method: "search", args: { query: "br" } },
+			],
 		);
 		assert.deepEqual(page.errors, []);
+	});
+
+	// M2b recheck (Astra must 6): the searched input was keyed by the screen alone (two workspaces' pickers on one
+	// screen shared it), and every query's rows were kept for the page's life, computed again at every change.
+	it("searches each workspace's agents apart on one screen, keeping no query's rows after its list", async (t) => {
+		const other = ids.workspace("other");
+		page = await pageStandIns(
+			{
+				tree: {
+					...TREE,
+					children: [...(TREE.children ?? []), { workspace: other, kind: PLACE, name: "Other", ticks: ["share"] }],
+				},
+				agents: [
+					{ session: ids.session("a"), name: "Alpha", touchedAt: 1 },
+					{ session: ids.session("b"), name: "Bravo", touchedAt: 2 },
+				],
+			},
+			context,
+		);
+		const set = t.mock.method(StandInRows.prototype, "set");
+		const renamed = (name: string) => {
+			const before = set.mock.callCount();
+			page!.behavior.rename(team, name);
+			return set.mock.callCount() - before;
+		};
+		const baseline = renamed("Team 1");
+		let queries: readonly [string, string | undefined] = ["al", undefined];
+		function Agents({ at, query }: { readonly at: WorkspaceId; readonly query: string }) {
+			return <span data-agents={at}>{shown(useAgentsPicker(at, { query }), (row) => row.name)}</span>;
+		}
+		function Pickers() {
+			const [here, there] = queries;
+			return (
+				<p data-shown="">
+					<Agents at={team} query={here} />
+					{there === undefined ? null : <Agents at={other} query={there} />}
+				</p>
+			);
+		}
+		page.render(<Pickers />);
+		await shows("Alpha");
+		queries = ["al", "br"];
+		page.render(<Pickers />);
+		await shows("AlphaBravo");
+		for (const query of ["a", "al", "alp", "alph", "b", "br", "bra"]) {
+			queries = [query, "br"];
+			page.render(<Pickers />);
+			await waitFor(() =>
+				assert.equal(
+					document.querySelector(`[data-agents="${team}"]`)?.textContent,
+					query[0] === "a" ? "Alpha" : "Bravo",
+				),
+			);
+		}
+		assert.equal(renamed("Team 2"), baseline, "the searches' rows, computed again at a rename");
 	});
 
 	it("lists the Pi's people, groups and invite links for an owner, and denies them to anyone else", async () => {
@@ -433,11 +517,52 @@ describe("page stand-ins: the Pi's people and groups, live", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("takes a place's id as given in Share's lists and the pickers, and resolves Pi's for the archive and RolePlaces", async () => {
+	it("locates a party by its row of a place's Share list and a group at its home as itself, live; no one else", async () => {
+		page = await opened();
+		function Located() {
+			const answer = (located: ReturnType<typeof useLocate>) =>
+				located.kind !== "ready"
+					? located.kind
+					: located.placement === "people"
+						? `people ${located.row.name}`
+						: located.placement === "group"
+							? `group ${located.row.name}`
+							: located.placement;
+			const leoHere = useLocate({ kind: "person", workspace: team, person: leo });
+			const annaHere = useLocate({ kind: "person", workspace: team, person: anna });
+			const crewHome = useLocate({ kind: "group", workspace: team, group: crew });
+			const crewElsewhere = useLocate({ kind: "group", workspace: docs, group: crew });
+			return <p data-shown="">{[leoHere, annaHere, crewHome, crewElsewhere].map(answer).join(" | ")}</p>;
+		}
+		page.render(<Located />);
+		await shows("people Leo | unavailable | group Crew | unavailable");
+		page.behavior.setPeople(team, [shared(leo, "Leo"), shared(anna, "Anna")]);
+		await shows("people Leo | people Anna | group Crew | unavailable");
+		assert.deepEqual(page.errors, []);
+	});
+
+	// Locate takes its workspace as given, as the things layer does
+	// (`test/things/locate.test.ts`, "denies a group asked at the empty workspace marker"), so a page asking at the
+	// marker by mistake fails here as it would in production.
+	it("places a group no place manages at Pi's own id, never at the empty workspace marker", async () => {
 		page = await pageStandIns(
-			{ tree: TREE, answers: ({ method }) => (method === "agents" ? { rows: [], next: null } : undefined) },
+			{ as: { person: anna, name: "Anna", owner: true }, tree: TREE, groups: [CREW, ADMINS] },
 			context,
 		);
+		const answer = (located: ReturnType<typeof useLocate>) =>
+			located.kind === "ready" && located.placement === "group" ? `group ${located.row.name}` : located.kind;
+		function Located() {
+			const atPi = useLocate({ kind: "group", workspace: pi, group: admins });
+			const atMarker = useLocate({ kind: "group", workspace: PI_WORKSPACE, group: admins });
+			return <p data-shown="">{`${answer(atPi)} | ${answer(atMarker)}`}</p>;
+		}
+		page.render(<Located />);
+		await shows("group Admins | unavailable");
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("takes a place's id as given in Share's lists and the pickers, and resolves Pi's for the archive and RolePlaces", async () => {
+		page = await pageStandIns({ tree: TREE }, context);
 		function AtPi() {
 			const at = PI_WORKSPACE;
 			const literal = [
