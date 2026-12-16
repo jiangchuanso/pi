@@ -89,7 +89,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a restart is refused where the checkout would not start",
 		file: `${C}/restart.ts`,
-		find: 'if (check.kind === "unbuilt") {',
+		find: 'if (check.kind !== "ready") {',
 		replace: "if (false) {",
 		tests: [`${C}/test/plugins-object.test.ts`],
 	},
@@ -103,8 +103,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the chip's status is the server's rule over the live marks and failures",
 		file: `${C}/plugins-object.ts`,
-		find: "status: self.derive([marks, failures, policy], ([given, failed, device]) =>\n\t\t\t\t\tpluginsStatus(given, failed, device),\n\t\t\t\t),",
-		replace: 'status: self.derive([marks, failures], () => ({ kind: "none" as const })),',
+		find: "pluginsStatus(given, failed, device, updates),",
+		replace: '({ kind: "none" as const }),',
 		tests: [`${C}/test/plugins-object.test.ts`],
 	},
 	{
@@ -125,7 +125,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "an apply that failed somewhere is the agents' error result",
 		file: `${C}/worker.ts`,
-		find: "isError: failedApply(applied),",
+		find: "isError: recordFailed(applied.record),",
 		replace: "isError: false,",
 		tests: [`${C}/test/agent-tools.test.ts`],
 		fails: "a failed apply is an error result, its record still the value",

@@ -25,7 +25,8 @@ import type { NameScope, PluginRows } from "../../plugin-rows.ts";
 import type { PluginSources } from "../../plugin-sources/plugin-sources.ts";
 import type { StartCheck } from "../../start-check.ts";
 import type { Session } from "./index.ts";
-import type { FolderPath, SessionId, SignInId } from "./shared/ids.ts";
+import type { FolderPath, PluginName, SessionId, SignInId } from "./shared/ids.ts";
+import type { PluginOrigin } from "./shared/plugin-manifest.ts";
 import type {
 	ApplyRecord,
 	BaseComparison,
@@ -34,9 +35,11 @@ import type {
 	PluginMarks,
 	PluginRow,
 	PluginSourceKey,
+	PluginSwitch,
 	PluginsPolicy,
 	ProblemRow,
 	SourceOutcomeEntry,
+	SwitchRequest,
 } from "./shared/plugin-state.ts";
 // `/v1` evaluates first: the things layer's files this module exports import it and call its `plugin()` at their top
 // level, so a module whose first import is this one finds `/v1` loaded.
@@ -126,7 +129,8 @@ export {
 } from "@earendil-works/pi-env";
 // pi-mcp's client, for the MCP servers Pi's server connects to (the mcp plugin): over HTTP or as a program on This
 // device, with the errors a failed connect tells apart and the revision whose tool changes need a subscription; and a
-// server's namespace as pi names it, which a server's key (its sign-in's) starts with.
+// server's namespace as pi names it, which a server's key (its sign-in's) starts with; the check of one entry of pi's
+// `mcpServers` shape (this Pi's `mcp.json`).
 export {
 	McpAuthRequiredError,
 	McpClient,
@@ -141,6 +145,7 @@ export {
 	STATELESS_PROTOCOL_VERSION,
 	StdioTransport,
 	StreamableHttpTransport,
+	validateMcpServerConfig,
 } from "@earendil-works/pi-mcp";
 // pi-mcp's OAuth, for the MCP servers that sign in (the mcp plugin): the sign-in's two halves with the loopback address
 // the browser returns to, a server's challenge, the errors a sign-in tells apart, and the auth provider a connection
@@ -207,13 +212,13 @@ export {
 // sources").
 export type { SourceCase } from "../../plugin-sources/effective.ts";
 export type { ListedSource, ListedState, SourcesListing } from "../../plugin-sources/listing.ts";
-export type { PluginSources, RequestRead, SourceChange, Submitted } from "../../plugin-sources/plugin-sources.ts";
+export type { PluginSources, RequestRead, Submitted } from "../../plugin-sources/plugin-sources.ts";
+export type { SourceChange } from "../../plugin-sources/publication.ts";
 export type { Staged, StagedPlugin, StageResult } from "../../plugin-sources/staging.ts";
 // The base's docs agents read (`pi:<topic>`), for the docs plugin.
 export { readShippedDoc, SHIPPED_DOCS, type ShippedDoc, statShippedDoc } from "../../shipped-docs.ts";
 export type { StartCheck } from "../../start-check.ts";
 export type { Block } from "../../things/block.ts";
-export { policySnapshot } from "../../things/blocks.ts";
 export { callerOf, callerOfPrincipal } from "../../things/callers.ts";
 export {
 	abortWhenLost,
@@ -296,8 +301,16 @@ export {
 	writeBlock,
 } from "../../things/policy.ts";
 export { sameRuns, type ThingRuns } from "../../things/policy-compile.ts";
+export { policySnapshot } from "../../things/policy-serve.ts";
 export type { Requirement } from "../../things/requires.ts";
 export { serveSelections } from "../../things/selection-list.ts";
+export {
+	documentSource,
+	type SourceArgs,
+	type SourceEdits,
+	type TextSource,
+	type TextStoreHandle,
+} from "../../things/text-source.ts";
 export { type InterfaceHolder, thingAs } from "../../things/thing-as.ts";
 export { thingInterface } from "../../things/thing-interface.ts";
 export {
@@ -363,6 +376,12 @@ export type ServerRuntime = {
 	readonly workerIdleMs: number;
 	/** The worker plugins' current scripts: what a worker starts with, and what a reload ships. */
 	workerScripts(context: Context): Promise<readonly PluginScript[]>;
+	/**
+	 * The plugins excluded on purpose (off, denied), from the discovery Chord installed, sorted: what other plugins
+	 * contribute to their registries or wait for of their types is expected, and each host's reporter drops it
+	 * (a worker gets them from its runner with its start and whenever they change).
+	 */
+	excluded(): readonly PluginName[];
 	/** Where the server listens, once it does. */
 	listening(): ListenAddress | undefined;
 	/**
@@ -383,7 +402,10 @@ export type ServerRuntime = {
 		 * wait for the turn (aborted before it: the change is dropped, nothing written) and then only the wait for the
 		 * answer: from its turn on the change runs in the server's own context to its end.
 		 */
-		change(change: PluginChange, context: Context): Promise<ChangeAnswer>;
+		change: {
+			(change: PublishChange, context: Context): Promise<SettledAnswer>;
+			(change: PluginChange, context: Context): Promise<ChangeAnswer>;
+		};
 		/**
 		 * The plugin sources (target §21, "Plugin sources"): the effective list followed, a request read from text, the
 		 * inert preview, and every change of a source after the start through `submit`, at its turn of `change`.
@@ -490,17 +512,27 @@ export type ApplyResult = RolloutResult & {
 };
 
 /**
- * A change of what runs, through `ServerRuntime.plugins.change`: a plugin source's publication (an install, update,
- * removal or retry). At its turn `publish` writes it, in the server's context: its checks, one transaction over the
- * sources' tables, the links flipped. It answers the repositories it published (only those are owed) and each source's
- * outcome. Every change refused: it throws before any commit (nothing written, nothing owed); nothing to change: it
- * answers `published: []`.
+ * A change of what runs, through `ServerRuntime.plugins.change`: plugins switched on or off, or a plugin source's
+ * publication (an install, update, removal or retry). A switch is checked whole at its turn and refused with why
+ * (nothing written), or written. A publication's `publish` writes it at its turn, in the server's context: its checks,
+ * one transaction over the sources' tables, the links flipped. It answers the repositories it published (only those are
+ * owed) and each source's outcome. Every change refused: it throws before any commit (nothing written, nothing owed);
+ * nothing to change: it answers `published: []`.
  */
-export type PluginChange = {
-	readonly kind: "source";
-	readonly sources: readonly { readonly source: PluginSourceKey; readonly repository: string }[];
-	publish(context: Context): Promise<SourcePublished>;
-};
+export type PluginChange =
+	/** Plugins switched on or off (`SwitchRequest`): checked whole at its turn, refused with why, or written. */
+	| { readonly kind: "switch"; readonly request: SwitchRequest }
+	| {
+			readonly kind: "source";
+			readonly sources: readonly { readonly source: PluginSourceKey; readonly repository: string }[];
+			publish(context: Context): Promise<SourcePublished>;
+	  };
+
+/** A plugin source's publication through the queue (see `PluginChange`). */
+export type PublishChange = Extract<PluginChange, { readonly kind: "source" }>;
+
+/** The answer of a change that is never refused: a source change's (it throws instead, nothing written). */
+export type SettledAnswer = Exclude<ChangeAnswer, { readonly kind: "refused" }>;
 
 /** What a source change's `publish` did: the repositories it published, and each source's outcome. */
 export type SourcePublished = {
@@ -545,9 +577,10 @@ export type WorkerPluginsReport =
 	| { readonly kind: "exited"; readonly incarnation: WorkerIncarnation };
 
 /** The server's process values (`ServerRuntime`), served by the base. */
-// Version 8: `plugins.rows`, `plugins.applied` and the judged `plugins.discovery`; version 9: `plugins.sources`; version
-// 10: `configDir` removed (a plugin reads its own config file through `configFile`); version 11: `plugins.policy`.
-export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 11 });
+// Version 6: `config`; version 7: `plugins.change` and `plugins.owed`; version 8: `plugins.rows`, `plugins.applied` and the
+// judged `plugins.discovery`; version 9: `plugins.sources`; version 10: `configDir` removed (a plugin reads its own
+// config file through `configFile`); version 11: `plugins.policy`; version 12: `excluded`.
+export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 12 });
 
 /**
  * A started session worker as the route gets it: the link to its host, and what to do when the route does not take that
@@ -688,6 +721,31 @@ export const ServerCommands = defineRegistry<ServerCommand, ReadonlyMap<string, 
  * JSON as it crosses the data directory's socket.
  */
 export type ApplyAnswer = ApplyRecord & { lines: string[] };
+
+/**
+ * The control plugin's answer to the command `plugin-switch` (`p4 plugin on|off`): what it prints, a line each, and
+ * whether the switch was delivered (`ok`; refused or owed: exit 1). JSON as it crosses the socket.
+ */
+export type SwitchAnswer = { readonly ok: boolean; readonly lines: string[] };
+
+/**
+ * One plugin as `p4 plugin list` lists it (and the agents' `list` tool): its name, title and description, where it
+ * comes from, its switch (`null`: refused or shadowed), its state on the Plugins page (its kind), the plugins it
+ * requires and those of them that are off.
+ */
+export type PluginListRow = {
+	readonly name: PluginName;
+	readonly title: string;
+	readonly description: string;
+	readonly origin: PluginOrigin;
+	readonly switch: PluginSwitch | null;
+	readonly state: string;
+	readonly requires: PluginName[];
+	readonly needs: PluginName[];
+};
+
+/** The control plugin's answer to the command `plugin-list`: the rows (`--json`) and the lines it prints. */
+export type PluginListAnswer = { readonly plugins: PluginListRow[]; readonly lines: string[] };
 
 /** A fresh random token of `bytes` bytes, base64url. */
 export function newToken(bytes = 32): string {

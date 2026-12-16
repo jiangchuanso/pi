@@ -34,6 +34,7 @@ export const catalog = {
 		ownersOnly: "Nur Eigentümer können das tun.",
 		ownerNotRemoved: "Eigentümer können hier nicht entfernt werden.",
 		personPluginManaged: "Diese Person wird von einem Plugin verwaltet.",
+		personLocallyManaged: "Diese Person wird in Pi verwaltet.",
 		machineOwnerStays: "Der eigene Eigentümer dieses Pi bleibt Eigentümer: Der Eigentümer-Link meldet ihn an.",
 		fromAboveOnly: "Nur geerbte Dinge können hier deaktiviert oder aktiviert werden.",
 		staysPrivate: "Dies bleibt privat, solange seine Agenten außerhalb davon eine Rolle haben.",
@@ -140,5 +141,13 @@ export const catalog = {
 					? "Etwas darin wird von der Richtlinie deiner Organisation gehalten: verschiebe es zuerst hinaus."
 					: "Etwas darin wird von der Geräterichtlinie gehalten: verschiebe es zuerst hinaus.",
 		renameFailed: (why: string) => `Das hat nicht funktioniert: ${why}`,
+		textTooLong: "Der Text wäre länger als erlaubt.",
+		textUnconfirmed:
+			"Bearbeitungen, während diese Seite lange weg war, konnten nicht bestätigt werden und wurden nicht übernommen.",
+		textSplitsCharacter: "Eine Ersetzung würde ein Zeichen teilen.",
+		textMoved: "Der Text wurde inzwischen neu geordnet: versuche es erneut.",
+		textAgent: "Agent",
+		textNotFound: "Der zu ersetzende Text steht nicht im Text.",
+		textNotUnique: "Der zu ersetzende Text steht mehrmals im Text.",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;

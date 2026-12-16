@@ -2,11 +2,13 @@
 
 Each recipe is a task: how, the code, the rules that bite, a test, and where to read more. Read them by heading;
 [`plugins.md`](plugins.md), [`things.md`](things.md) and the other area docs keep the rules, and
-[`target-api.md`](target-api.md) is the design. The code is five small plugins in [`recipes/`](recipes/): `rc-counter`
-(the smallest whole plugin: a kind with a view), `rc-tally` (a kind: a number people and agents count up), `rc-team`
+[`target-api.md`](target-api.md) is the design. The code is six small plugins in [`recipes/`](recipes/): `rc-counter`
+(the smallest whole plugin: a kind with a view), `rc-pad` (a text people and agents edit at once), `rc-tally` (a kind:
+a number people and agents count up), `rc-team`
 (workspace kinds, apps and the page), `rc-gauge` (an interface) and `rc-ops` (server code and people driving a real
 server). Every block below is an excerpt from those checked files,
-with the imports it uses; `cd apps/p4 && npm run check` type-checks them and `npm run test:recipes` runs their tests.
+with the imports it uses; `cd apps/p4 && npm run check` type-checks them and `npm run test:recipes` runs their tests
+(`rc-pad` has none of its own: its tests are the base's, named in its section).
 They aren't installed: copy one into a plugin root (its own repository: one plugin, no `package.json` needed
 without dependencies), or into `apps/p4/plugins/<name>/` (fixing its relative test imports), and rename. Every name they
 declare is their plugin name's (`acme.counter`, `acme.tally`, `acme.team`, `acme.gauge`, `acme.ops`), made by their
@@ -207,6 +209,107 @@ it("lets a Viewer read the count, not increment it", async () => {
 
 Next: [a kind with a state and a method](#i-want-a-kind-with-a-state-and-a-method) (`rc-tally`: input, events, a
 setting, an agent tool, a later version).
+
+### I want a text several people and agents edit at once
+
+A kind whose thing is a text (a pad, a document's Markdown) that everyone with Write types into at the same time, each
+seeing the others' text and cursors live; readers watch it, their cursor shown too. Three lines on each side: the
+members in the contract, the server side in `thingServer`, one hook and one component on the page.
+
+```ts
+// rc-pad/contract.ts
+// The pad kind (`acme.pad.pad`): a text several people and agents edit at once. Read follows it (and shows the
+// reader's cursor); Write edits it, replaces exact text in it (what an agent's tool calls) and includes Read. Data only:
+// every facet imports it.
+import { arr, editor, int, method, obj, participant, TextReplacement, viewer } from "@earendil-works/p4/v1";
+import { messages } from "./messages.ts";
+import { padPlugin } from "./plugin.ts";
+
+/** A pad's one view (`acme.pad.pad`). */
+export const PadView = padPlugin.view("pad");
+
+/** The pad's shared text: its members `text`, `textOpen`, `textEdit`, `textSelect`, `textCursors`. */
+export const PadText = padPlugin.text("text");
+
+/** A pad: its shared text. */
+export const PadKind = padPlugin.thing("pad", {
+  version: 1,
+  make: { atLeast: editor },
+  state: { ...PadText.state },
+  methods: {
+    ...PadText.methods,
+    /** Replaces exact text in the text now, merged with whoever types (an agent's edit); answers the row's counter. */
+    replace: method(obj({ edits: arr(TextReplacement, { min: 1 }) }), int({ min: 0 })),
+  },
+  events: { ...PadText.events },
+  ticks: {
+    read: { label: messages.message("tickRead"), gives: [...PadText.reads], atLeast: viewer },
+    write: {
+      label: messages.message("tickWrite"),
+      gives: ["read", "replace", ...PadText.writes],
+      atLeast: participant,
+    },
+  },
+});
+```
+
+```ts
+// rc-pad/server.ts
+// The pad kind on the server: its text, kept by the base (one per pad, stored, retired with the pad), and what a pad
+// is for one caller (the things layer admits; nothing here checks a caller).
+import { defineFacet } from "@earendil-works/p4/v1";
+import { thingServer } from "@earendil-works/p4/v1/server";
+import { PadKind, PadText } from "./contract.ts";
+import { padPlugin } from "./plugin.ts";
+
+/** Every pad's text, in the base's store (`documentSource`, the default source). */
+const Text = padPlugin.textServer(PadKind, PadText);
+
+export default defineFacet((host) => {
+  thingServer(host, PadKind, {
+    texts: [Text],
+    implement: ({ thing, caller, self }) => {
+      const text = Text.at(self, thing, caller);
+      // An agent's replacement shows on every page as its cursor, named by its session, for a moment.
+      return { ...text.members, replace: async ({ edits }, ctx) => (await text.replace(edits, ctx)).counter };
+    },
+  });
+});
+```
+
+```tsx
+// rc-pad/web.tsx (the view)
+/** A pad: its text, open while shown. */
+function PadScreen({ held }: ThingViewProps<typeof PadKind, []>) {
+  const text = useCollabText(PadText, held.can.read, held.can.write);
+  const errorText = useErrorText();
+  const { t } = useMessages(messages);
+  switch (text.kind) {
+    case "none":
+    case "loading":
+      return null;
+    case "failed":
+      return <ErrorLine text={errorText(text.error)} />;
+    case "open":
+      return <TextEditor label={t("text")} language="markdown" text={text} />;
+  }
+}
+```
+
+- **An agent's edit** goes through the same text: in `implement`, `Text.at(self, thing, caller).replace([{ old, new }],
+  ctx)` (the pad's `replace`) replaces on the text as it is now, merged with whoever types; never a whole-text write
+  from an older read. Every page shows it as the agent's cursor, named by its session, for a few seconds.
+- **Its own words in a method** take the server's writers the same way: `read(ctx)` for the text now (a "Save version"
+  writing it into a table of your own), `setText(text, ctx)` for a whole new text as its difference.
+- **A text on a kind that exists already** goes into its next version by `evolve`: `e.addMembers(PadText)` adds the
+  text's members, typed, and the ticks' `gives` spread `reads` and `writes` (target-api §4, "A text on an existing
+  kind").
+- **A text kept elsewhere** (a file): `textServer`'s `source`, which loads, persists and brings in outside changes
+  (target-api §4, "A text per thing").
+
+Test: the editor on page stand-ins with the owner's rules in the test (`test/text-editor.stand-ins.test.tsx`), two
+browsers typing at once (`test/text-editor.test.ts`), the server side through real holds
+(`test/things/thing-text.test.ts`). Read more: target-api §4, "A text per thing".
 
 ### I want a kind with a state and a method
 
@@ -526,6 +629,43 @@ Test: `rc-team/test/server.test.ts`, "the message of the day".
 
 See: target [§3](target-api.md#3-things-definething),
 [§8](target-api.md#things-a-workspace-is-made-with) (its last paragraph).
+
+### I want my kind to be restrictable by an admin
+
+Device policy (`/etc/pi/pi.json`'s `kinds`) binds a kind only when its server says it may. For `make` alone (no more
+of these made, the existing ones blocked):
+
+```ts
+thingServer(host, ModelProviderKind, { policy: { restrict: {} }, implement: ... });
+```
+
+For a kind whose things connect somewhere, `allow` and `deny` judge what each thing runs. The kind gives a `prepared`
+value (its input placed once, after the caller's permission), what that value runs, and how to settle a thing whose
+row an older version or a crash left unjudged:
+
+```ts
+thingServer(host, ServerKind, {
+  policy: { restrict: { runs: {
+    prepared: ServerPrepared,                                   // checked when a keeper hands one in
+    prepare: async ({ url }, { workspace, by }, ctx) => ({ url }),
+    runsOf: ({ url }) => ({ kind: "url", url }),                 // pure
+    recover: (thing, ctx) => store.recover(thing, ctx),         // mark, read the document, settle
+  } } },
+  making: async ({ prepared }) => ...,                          // gets the prepared value
+  implement: ...,
+});
+```
+
+- A change of what a thing runs after its make goes through one write: `Things.markRuns`, the document's write with
+  `writeBlock` in its `tx.check`, then `Things.settleRuns` with what committed (target §4, "What a thing runs").
+- A blocked thing gives no answer anywhere, server code included: nothing to check in its methods. A connection kept
+  open holds `ThingBlocks { thing, kind }` and runs an attempt only while `runBlock(judged, captured)` admits it.
+- Seeded kinds and workspace kinds can't be restricted; an entry naming one is reported, never applied.
+
+Test: `test/things/policy-answers.test.ts` (a blocked thing, a registration change, what follows a judgement),
+`test/things/runs-facts.test.ts` (the mark and the settle).
+
+See: target [§4](target-api.md), "Device policy: a kind an admin may restrict".
 
 ### I want to tell holders something happened: events
 
@@ -1093,7 +1233,8 @@ export function MotdSettings({ held, readOnly }: ThingSettingsProps<typeof MotdK
 - Each control needs its tick: without it a row is read only, never hidden.
 - A Settings face can show in a pane (a session's area shows a kind with no view of its own by its face): a row that
   opens a sheet or another page is a button or a link (`onChoose`, `href`), so a press on it there is that open alone.
-- An install-wide setting of Pi's own, not a thing, is a row in This Pi: `PiSettings` (`/v1/web`), owners only.
+- An install-wide setting uses `PiSettings` (`/v1/web`), owners only. Its row appears in This Pi by default, or in
+  Pi's Things section with `section: "things"`.
 
 See: target [§20 "A place's Settings"](target-api.md#a-places-settings), [apps.md "Settings
 screens"](apps.md#settings-screens).
@@ -2354,7 +2495,7 @@ describe("a secret", () => {
 
 - Never the value in state, a make input, a log or a feature plugin's store row: a credential comes into a make as a
   one-time sign-in attempt that `making` puts into `Secrets` (the model provider kinds).
-- Every `put` uses Pi's active vault. The owner can change it under Settings → This Pi → Secrets. To offer a vault,
+- Every `put` uses Pi's active vault. The owner can change it under Settings → Things → Vault. To offer a vault,
   serve a `VaultV1` kind and contribute its backend to `VaultBackends` on compatible hosts. Set `migration.label` for
   the name shown in Settings and provide `migration.input` if the kind's make needs input beyond an empty object.
 - Secrets stores authenticated ciphertext and the vault's expected key fingerprint; the file vault stores its one
@@ -2375,7 +2516,7 @@ See: target [§15](target-api.md#15-secrets-the-vault).
 
 ### I want to keep Pi's vault key in macOS Keychain
 
-When the Pi server itself runs on macOS, open **Settings → This Pi → Secrets**, expand **Current vault**, choose
+When the Pi server itself runs on macOS, open **Settings → Things → Vault**, expand **Current vault**, choose
 **macOS Keychain**, and select **Migrate vault**. If macOS prompts for access, respond on the Mac that runs the server.
 Opening Settings does not read the key. Pi creates a fresh key and moves the saved secrets without changing their
 bindings. If migration stops before the switch, you can resume or cancel it; after the switch, resume to move the
@@ -2672,7 +2813,7 @@ with `route.go` (a history step) or `route.replace`; it never writes the address
 
 ```tsx
 // rc-tally/web.tsx
-import { BuildIcon, pluginTitle, thingPage } from "@earendil-works/p4/v1/web";
+import { BuildIcon, thingPage } from "@earendil-works/p4/v1/web";
 import { TallyKind, TallyView } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { tallyPlugin } from "./plugin.ts";
@@ -2680,7 +2821,6 @@ import { TallyRoute } from "./tally-route.ts";
 import { SETTINGS_READ, TallySettings } from "./tally-settings.tsx";
 import { TALLY_READ, TallyScreen } from "./tally-view.tsx";
 
-  pluginTitle(self, { plugin: tallyPlugin.name, title: messages.message("plugin"), icon: BuildIcon });
   thingPage(self, TallyKind, {
     title: messages.message("kindTitle"),
     icon: BuildIcon,
@@ -2821,8 +2961,8 @@ See: target [§21 "Views and apps", "Which app or view draws"](target-api.md#vie
 
 ### I want an app for home
 
-Home is drawn by an app with no path and no focus: `?app=`, the install's default (an owner's Start app on Pi's
-Settings face), the first listed app in plugin order. A Pi's default is the home plugin's launcher (`pi.home.app`, set
+Home is drawn by an app with no path and no focus: `?app=`, the install's default (an owner's Start app in
+Preferences under This Pi), the first listed app in plugin order. A Pi's default is the home plugin's launcher (`pi.home.app`, set
 at its first start), so a new app shows there as a tile and in Switch app (unless it registers `listed: false`), and
 draws home only by its tile or entry (`?app=`), or when an owner makes it the start app. Every app is an `appView`; it
 also draws anywhere the address names it.
@@ -2848,8 +2988,8 @@ export function TeamsHome({ path }: AppProps) {
 ```
 
 - At home it gets `{ root: null, path: [], focus: null }`.
-- Link to it with `homePath(piece, app)`: the chrome's Plugins chip links the coding app's Plugins page so,
-  `homePath(["~plugins"], CodingApp)`, the app's id as data.
+- Link to it with `homePath(piece, app)`: the chrome's Plugins chip links its own Plugins app so,
+  `homePath([], PluginsApp)`; another plugin links an app it can't import by the app's id as data.
 - The global apps to read are the coding app (`plugins/coding/web.tsx`) and the home app (`plugins/home`).
 
 See: target [§21 "Home"](target-api.md#home).
@@ -2884,9 +3024,10 @@ See: target [§18](target-api.md#18-reusing-built-ins); [`testing.md`](testing.m
 ### I want a control in the window's title bar
 
 The window's top row is the chrome's title bar ([`page.md`](page.md) "Phone and desktop"): the chrome's statuses and
-the account at its end, the same for every app, and no title. A control that must stay in reach while your main area
-changes goes in a `TitleBarItem` at its start; it shows while the screen declaring it is mounted. Your screen names
-itself in its content. The hub app at the hub itself:
+the account at its end, the same for every app; the chrome names nothing itself. A control that must stay in reach
+while your main area changes goes in a `TitleBarItem` at its start; it shows while the screen declaring it is mounted.
+Your screen names itself in its content, or in the bar with `TitleBarTitle` where nothing else on screen says where the
+reader is (below). The hub app at the hub itself:
 
 ```tsx
 // rc-team/hub-app.tsx
@@ -2917,13 +3058,19 @@ import { TitleBarItem } from "@earendil-works/p4/v1/web/chrome";
 - A folded item's own content shows in ⋯ as it shows in the bar; a press of a button or link there closes ⋯ first, but
   for one opening a popup of its own (`aria-haspopup`).
 - In a hosted view (a pane's view) an item renders nothing: only the page's top view fills the bar.
-- The built-in apps put in the bar only what must stay in reach (the coding app's ☰ on a phone); their rails say where
-  the page is.
+- `TitleBarTitle { title, subtitle?, icon? }` names the screen in the bar after the items: a heading, the icon before
+  it, the title on the bar's text baseline (centred on the bar as the host's controls are, whatever the subtitle), the
+  subtitle under it in Elanor's smallest UI type and the secondary colour, within the bar; any content. It
+  takes only the room the items leave, never making one fold: as that room shrinks it truncates, drops its icon below 8rem, and goes below 4rem (the title's own width, a container query: the bar's room, not the viewport's). The latest mounted shows; with none the bar has no title. Give one only where nothing else on
+  screen names what shows: the coding app's rail selects the session or the focus, so it gives a title only while the
+  rail is out of view (a phone, a collapsed sidebar: `plugins/coding/screen-title.tsx`).
+- The built-in apps put in the bar only what must stay in reach (the coding app's ☰ on a phone) and, while their rail
+  is out of view, the screen's title.
 - A control on every page, not one screen's, is a `TitleBarItem` your page hold renders ([`page.md`](page.md) "Phone
   and desktop"): it shows after the app's and the screen's items and folds first.
 
 Test your items where they show: `[data-title-bar] <your hook>` (folded ones are under `[data-title-bar-panel]` while
-⋯ is open). Where the bar sits in an app's window is the chrome's to test (`plugins/chrome/test/frame.test.ts`).
+⋯ is open; a title under `[data-title-bar-title]`). Where the bar sits in an app's window is the chrome's to test (`plugins/chrome/test/frame.test.ts`).
 
 See: target [§18](target-api.md#18-reusing-built-ins), [§21 "The chrome"](target-api.md#the-chrome).
 
@@ -3343,8 +3490,8 @@ describe("counting", () => {
 - `kindServer`, `refused` and `within` are `/v1/testing`'s, as are `testPlugin`, `testServer` and `testHarness`; a
   workspace kind or several plugins beside the kind's: `kindServer`'s `beside` (another plugin as it ships:
   `pluginFacet`).
-- The recipe plugins have no plan test and no browser test: copy Markdown documents' plans
-  (`plugins/markdown-documents/test/plans.test.ts`) and its view's browser test
+- The recipe plugins have no plan test and no browser test: copy HTML widgets' plans
+  (`plugins/html-widgets/test/plans.test.ts`) and Markdown documents' view's browser test
   (`plugins/markdown-documents/test/document-view.test.ts`).
 
 See: [`testing.md`](testing.md).

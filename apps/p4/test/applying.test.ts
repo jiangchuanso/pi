@@ -33,6 +33,7 @@ import {
 import { type SurfaceBuilt, type WebSurface, webSurface } from "@earendil-works/chord/surfaces";
 import {
 	type ApplyRecord,
+	type ApplyScope,
 	createHost,
 	epochNow,
 	type HostFailures,
@@ -48,6 +49,7 @@ import { BASE_RECORD_MS, BaseRecords, type BaseRecordsOptions, type Bases, INSTA
 import { ObservedPlugins } from "../src/observed-plugins.ts";
 import { PluginFailures } from "../src/plugin-failures.ts";
 import { PluginSelection } from "../src/plugin-selection.ts";
+import { SelectionHook, type SelectionInputs } from "../src/selection-hook.ts";
 import { recording } from "./observer.ts";
 import { deadlines, eventually } from "./until.ts";
 
@@ -122,6 +124,12 @@ function chordApply(
 			})();
 			rolling = rolled.catch(() => {});
 			return rolled;
+		},
+		/** The names a targeted apply took, each in a set of its Chord names as asked: what it would build. */
+		taken: [] as ((name: string) => boolean)[],
+		applyOnly: (which: (name: string) => boolean, steps: readonly RolloutStep[], ctx: Context) => {
+			chord.taken.push(which);
+			return chord.apply(steps, ctx);
 		},
 	};
 	return chord;
@@ -205,21 +213,30 @@ function baseRecords(dir: string, page: BaseRecordsOptions["page"]) {
 	return { bases, recorded };
 }
 
-/** Chord's plugins component over `dir`'s `plugins` root, building the page's web scripts. */
-/** The observed component over `webPlugins(dir)`, its folders judged as someone's own (a failed judgement fails its first use). */
+/** The observed component over `dir`'s `plugins` root, its folders judged as someone's own by the selection's hook. */
 function observedWeb(dir: string): ObservedPlugins {
 	const selection = new PluginSelection(
 		[{ path: join(dir, "plugins"), origin: "yours", required: false, layer: undefined }],
 		NO_SOURCES_ROOT,
 		"9.9.9",
 	);
-	return new ObservedPlugins(webPlugins(dir), failures, selection, () => {});
+	const hook = new SelectionHook(selection, NOTHING_SWITCHED);
+	return new ObservedPlugins(webPlugins(dir, hook), failures, hook);
 }
 
-function webPlugins(dir: string) {
+/** No switch set: every plugin on by its default. */
+const NOTHING_SWITCHED: SelectionInputs = {
+	denied: new Map(),
+	file: { off: new Map(), on: new Map() },
+	switches: new Map(),
+};
+
+/** Chord's plugins component over `dir`'s `plugins` root, building the page's web scripts, `hook` choosing. */
+function webPlugins(dir: string, hook: SelectionHook) {
 	return createPlugins(
 		{
 			roots: [{ path: join(dir, "plugins"), required: false }],
+			select: hook.select,
 			kinds: { web: { platform: "browser", hostPackages: [] } },
 			onError: () => {},
 		},
@@ -771,5 +788,21 @@ describe("the one apply path", () => {
 		turn.resolve();
 		await assert.rejects(applied, /the server closed/);
 		assert.equal(records.followed.value, null);
+	});
+});
+
+describe("a targeted apply", () => {
+	it("rolls out what its predicate takes and records its scope; Apply's record has none", async () => {
+		const chord = chordApply(Promise.resolve());
+		const path = applying(chord);
+		const scope: ApplyScope = { kind: "switch", plugins: [ids.plugin("acme.polls")] };
+		const targeted = await path.applyOnly(scope, (name) => name === "polls", context);
+		assert.deepEqual(targeted.record.scope, scope, "the targeted apply's scope recorded");
+		assert.deepEqual(
+			chord.taken.map((which) => [which("polls"), which("ports")]),
+			[[true, false]],
+		);
+		const full = await path.apply(context);
+		assert.equal(full.record.scope, undefined);
 	});
 });

@@ -13,10 +13,10 @@
 // discovery it installs, `discovery.choices`), so the rows the base publishes are the ones Chord ran.
 
 import type { Context } from "@earendil-works/chord/context";
-import type { Discovery, PluginChoice, PluginsDiscovery } from "@earendil-works/chord/plugins";
-import type { PluginName, PluginRow, PluginSwitch, RequiredWhy } from "@earendil-works/p4/v1";
+import type { Discovery, PluginChoice } from "@earendil-works/chord/plugins";
+import type { PluginName, PluginOnOff, PluginRow, PluginSwitch, RequiredWhy } from "@earendil-works/p4/v1";
 import { unread } from "./observed-plugins.ts";
-import type { PluginSelection, SelectionSnapshot } from "./plugin-selection.ts";
+import { type PluginSelection, type SelectionSnapshot, shadowedByChord } from "./plugin-selection.ts";
 import { type ListedPlugin, type SwitchInputs, selected, selectionOf } from "./plugin-switches.ts";
 
 /** What the switches read besides the required set: the device policy's deny, the Pi's file, the app's switches. */
@@ -39,17 +39,36 @@ export type SelectionSteps = {
 
 /** Chord's `select` over the selection, the steps and the switches' inputs. */
 export class SelectionHook {
-	readonly #selection: Pick<PluginSelection, "judge">;
+	readonly #selection: Pick<PluginSelection, "judge" | "adopt">;
 	readonly #steps: SelectionSteps;
-	/** The switches' inputs, as the start read them. */
-	readonly #inputs: SelectionInputs;
+	/**
+	 * The switches' inputs: the device policy's deny and the Pi's `pi.json` as the start read them, the app's switches
+	 * as the start read them and as each switch since wrote them (`switched`).
+	 */
+	#inputs: SelectionInputs;
 	/** Each judgement, by the choices it answered: what the installed discovery's `choices` finds again. */
 	readonly #judged = new WeakMap<ReadonlyMap<string, PluginChoice>, SelectionSnapshot>();
 
-	constructor(selection: Pick<PluginSelection, "judge">, inputs: SelectionInputs, steps: SelectionSteps = {}) {
+	constructor(
+		selection: Pick<PluginSelection, "judge" | "adopt">,
+		inputs: SelectionInputs,
+		steps: SelectionSteps = {},
+	) {
 		this.#selection = selection;
 		this.#inputs = inputs;
 		this.#steps = steps;
+	}
+
+	/** The switches' inputs now. */
+	get inputs(): SelectionInputs {
+		return this.#inputs;
+	}
+
+	/** Takes `switches`, written to the selection store, as the app's: the next discovery chooses by them. */
+	switched(switches: readonly PluginOnOff[]): void {
+		const stored = new Map(this.#inputs.switches);
+		for (const { plugin, on } of switches) stored.set(plugin, on);
+		this.#inputs = { ...this.#inputs, switches: stored };
 	}
 
 	/** Which plugins of `found` load (Chord's hook): the file's head, in order. */
@@ -68,27 +87,29 @@ export class SelectionHook {
 		return choices;
 	};
 
-	/**
-	 * The judgement of `discovery` as Chord installed it: the one `select` made for its choices, as that discovery's;
-	 * one no hook chose for (the component's empty first discovery) judged now.
-	 */
-	judge(discovery: PluginsDiscovery, context: Context): Promise<SelectionSnapshot> {
-		const judged = discovery.choices === undefined ? undefined : this.#judged.get(discovery.choices);
-		return judged === undefined
-			? this.#selection.judge(discovery, context)
-			: Promise.resolve({ ...judged, discovery });
+	/** The judgement that answered `choices` (`ObservedPlugins` takes the installed discovery's), if this hook made it. */
+	of(choices: ReadonlyMap<string, PluginChoice>): SelectionSnapshot | undefined {
+		return this.#judged.get(choices);
+	}
+
+	/** Takes `snapshot`'s claims as the folders' last (`PluginSelection.adopt`): its discovery is the installed one. */
+	adopt(snapshot: SelectionSnapshot): void {
+		this.#selection.adopt(snapshot);
 	}
 }
 
 /**
  * The plugins the switches decide among, by name: each chosen row's, and each name only refused or shadowed rows claim
  * (by their manifests: a refused duplicate's) so that turning it off reaches them too. A folder whose manifest can't be
- * read claims no name here.
+ * read claims no name here, nor does a copy Chord shadowed.
  */
 function listedOf(snapshot: SelectionSnapshot): ListedPlugin[] {
 	const listed = new Map<PluginName, ListedPlugin>();
-	for (const { verdict, manifest } of snapshot.rows) {
-		if (manifest === null || (listed.has(manifest.name) && verdict.kind !== "chosen")) continue;
+	for (const row of snapshot.rows) {
+		const { verdict, manifest } = row;
+		// A copy Chord shadowed is no candidate: it claims nothing.
+		if (manifest === null || shadowedByChord(row) || (listed.has(manifest.name) && verdict.kind !== "chosen"))
+			continue;
 		listed.set(manifest.name, { name: manifest.name, manifest });
 	}
 	return [...listed.values()];
@@ -134,6 +155,8 @@ function choicesOf(
 		);
 	}
 	for (const row of rows) {
+		// A copy Chord shadowed was never handed to the hook: no choice names it.
+		if (shadowedByChord(row)) continue;
 		const current = row.manifest === null ? undefined : switches.get(row.manifest.name);
 		if (current === undefined || selected(current) || choices.has(row.plugin)) continue;
 		choices.set(row.plugin, { kind: "exclude", reason: offWhy(current) });

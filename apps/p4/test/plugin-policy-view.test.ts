@@ -130,6 +130,29 @@ describe("the reports", () => {
 		assert.deepEqual(
 			reports.map(({ generation }) => generation),
 			[3],
+			"an overtaken generation reports nothing",
+		);
+		view.close();
+	});
+
+	// Astra, W1 review: a generation delivered before the attachment answered was rolled back to the attachment's value.
+	it("keeps a generation delivered while its attachment answers, never going back to the older value", async () => {
+		const read = reader(stateOf(1));
+		const view = new PluginsPolicyView({
+			policy: NO_PLUGIN_POLICY,
+			places: NO_ADMIN,
+			home: "/home/ana",
+			config: read.config,
+			listed: { has: () => false },
+		});
+		const starting = view.start(context);
+		read.state.set(json(stateOf(2, { deny: ["pi.ssh"] })));
+		await starting;
+		await Promise.race([read.reported(1), read.reported(2)]);
+		assert.deepEqual(
+			read.reports.map(({ generation }) => generation),
+			[2],
+			"the newer generation kept",
 		);
 		view.close();
 	});

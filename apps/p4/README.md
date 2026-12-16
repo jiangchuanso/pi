@@ -22,6 +22,16 @@ p4 config [check]  its config files: each layer's sources, what they may show, p
                    each entry; check reads everything again and waits for the owners (exit 1 on a problem); --json
 p4 plugin check    check a plugin's repository (the working folder by default) as p4 would load it, no Pi asked: one
                    line per finding (--json: the findings), exit 1 on an error
+p4 plugin off|on   turn plugins off or on in the running Pi (--only: the named ones alone); refused with why when
+                   another plugin needs one or one needs another; a stopped Pi takes pi.json's plugins.off and plugins.on
+p4 plugin list     the running Pi's plugins: where each comes from, on or off, what locks it (--json: for programs)
+p4 plugin install <source> [--yes]
+                   install a plugin source (npm:, git:, a git URL, a folder) on the running Pi: it shows what it found
+                   and asks first (--yes: doesn't)
+p4 plugin remove|update|retry [<source>]
+                   remove an added source, update one (or every source with an update), try one again
+p4 plugin check-updates|sources [--json]
+                   every plugin source with its version and state; check-updates asks their registries first
 ```
 
 `--pi <name>` names a Pi; without an option it is the default Pi, named `default`, on port 8799. A Pi keeps each kind
@@ -67,7 +77,8 @@ Linux, `/Library/Application Support/Pi/…` and the managed preferences `com.ea
 root's (macOS: also the `admin` group's) and writable by nobody else, every link and folder on the way included. A
 device policy `pi.json` that doesn't read or validate refuses the start, with the file, the place in it and why.
 Admins replace files atomically (a rename, a link swap, as NixOS and home-manager do): an edit seen half-written is
-waited out for half a second, never longer. `pi.json` and `keybindings.json` take `//` comments and trailing commas.
+waited out for half a second, never longer. `pi.json`, `keybindings.json` and `models.json` take `//` comments and
+trailing commas.
 
 A session that names no folder works in This device's home folder: the server user's home (`os.homedir()`, so `$HOME`
 on POSIX systems, `%USERPROFILE%` on Windows). Folders keep their machine's spelling (`/home/anna`, `C:\Users\anna`).
@@ -142,7 +153,7 @@ first apply; a release records none, its code changes by an upgrade).
   transcript and the composer, with its parts: buttons, completions and how files attach; the conversation's drop
   zone for files); `mentions` (mention types: `@` in the composer,
   mentions stored in an input and expanded for the agent at send, people and agents as the first type);
-  `markdown-documents` (Markdown documents the agents and people write, every version kept, and a
+  `markdown-documents` (Markdown documents the agents and people write and edit live at once, and a
   person's comments on one sent to the session's agent); `canvas` (shared boards people and agents sketch on together:
   items with a box, a rotation and a style, who has a board open through Chord's presence, cursors and what is being
   drawn as events, snapshots its admins keep, a person's selection sent to the session's agent); `tools` (the coding tools: read, write, edit, bash, and the file tools' cards); `files` (a machine's

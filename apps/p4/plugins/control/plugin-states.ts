@@ -10,6 +10,7 @@ import {
 	type HostFailures,
 	manifestFields,
 	type PluginMarks,
+	type PluginName,
 	type PluginPath,
 	type PluginRow,
 	type PluginsPolicy,
@@ -37,11 +38,11 @@ export function entryState(row: PluginRow, inputs: EntryInputs): PluginEntryStat
 /** The rows as the page lists them, each with its state, by Chord name then root. */
 export function entryRows(rows: readonly PluginRow[], inputs: EntryInputs): PluginEntry[] {
 	const lookups = lookupsOf(inputs);
-	const off = new Set<string>();
+	const holders = new Map<string, PluginRow>();
 	for (const row of rows)
-		if (row.verdict.kind === "chosen" && row.manifest !== null && switchedOff(row)) off.add(row.manifest.name);
+		if (row.verdict.kind === "chosen" && row.manifest !== null) holders.set(row.manifest.name, row);
 	return rows
-		.map((row) => entryOf(row, stateOf(row, inputs, lookups), off))
+		.map((row) => entryOf(row, stateOf(row, inputs, lookups), (name) => holders.get(name)))
 		.sort((a, b) => compare(a.plugin, b.plugin) || compare(a.root, b.root));
 }
 
@@ -105,10 +106,25 @@ export function switchedOff(row: PluginRow): boolean {
 }
 
 /**
- * `row` as the page lists it, in `state`: its manifest's display fields, how many warnings, how many of its
- * requirements are among the plugins switched `off`, its switch.
+ * The requirements of `row` that don't run with it, in its manifest's order: switched off, or held by no chosen plugin
+ * (`holderOf` answers none: missing). The one rule for the page's count, `details` and `p4 plugin list`.
  */
-function entryOf(row: PluginRow, state: PluginEntryState, off: ReadonlySet<string>): PluginEntry {
+export function needsOf(row: PluginRow, holderOf: (name: PluginName) => PluginRow | undefined): PluginName[] {
+	return (row.manifest?.requires ?? []).filter((name) => {
+		const holder = holderOf(name);
+		return holder === undefined || switchedOff(holder);
+	});
+}
+
+/**
+ * `row` as the page lists it, in `state`: its manifest's display fields, how many warnings, how many of its
+ * requirements don't run with it (`needsOf`, by the chosen plugins' `holderOf`), its switch.
+ */
+function entryOf(
+	row: PluginRow,
+	state: PluginEntryState,
+	holderOf: (name: PluginName) => PluginRow | undefined,
+): PluginEntry {
 	const { manifest } = row;
 	return {
 		plugin: row.plugin,
@@ -117,7 +133,7 @@ function entryOf(row: PluginRow, state: PluginEntryState, off: ReadonlySet<strin
 		rootRequired: row.rootRequired,
 		manifest: manifest === null ? null : manifestFields(manifest),
 		warnings: row.warnings.length,
-		needs: manifest === null ? 0 : manifest.requires.filter((name) => off.has(name)).length,
+		needs: needsOf(row, holderOf).length,
 		state,
 		switch: row.switch,
 	};
@@ -177,20 +193,23 @@ function compare(a: string, b: string): number {
 }
 
 /**
- * What the chip says over the marks, each running host's failures and the device policy now (see the file's head): a
- * problem in the device policy over plugins before a restart, and a change of it needs one.
+ * What the chip says over the marks, each running host's failures, the device policy and how many plugin sources have
+ * an update now (see the file's head): a problem in the device policy over plugins before a restart, and a change of it
+ * needs one.
  */
 export function pluginsStatus(
 	marks: PluginMarks,
 	failures: readonly HostFailures[],
 	policy: PluginsPolicy,
+	updates: number,
 ): PluginsStatus {
 	const failed = failingPlugins(failures).size;
 	if (failed > 0) return { kind: "failed", count: failed };
 	if (policy.change.kind === "invalid") return STATUS_POLICY;
 	if (marks.base.length > 0 || policy.change.kind === "changed") return STATUS_RESTART;
 	const changed = new Set([...marks.dirty, ...marks.install]).size;
-	return changed > 0 ? { kind: "changed", count: changed } : STATUS_NONE;
+	if (changed > 0) return { kind: "changed", count: changed };
+	return updates > 0 ? { kind: "updates", count: updates } : STATUS_NONE;
 }
 
 // One object per status without data.

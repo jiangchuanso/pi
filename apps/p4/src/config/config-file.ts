@@ -76,12 +76,20 @@ export type ErasedConfigFile = {
 	readonly schema: Schema;
 	readonly adminSchema: Schema;
 	readonly display: ConfigDisplay;
+	/**
+	 * The schemas of the values a report shows, when the base's refinement changes them (`pi.json`'s Pi layer closes
+	 * its open objects); by default the schema and the admin schema. `display`'s "value" patterns are checked on them.
+	 */
+	readonly shown?: readonly Schema[];
 	readonly reporters: readonly ConfigReporter[];
 	/** The base's own rules (`pi.json`'s); plugins' files have none. */
 	readonly refine?: Refine;
 	/** Hints a device policy's unknown key gets, by pointer (`pi.json`'s). */
 	readonly hints?: Readonly<Record<string, string>>;
 };
+
+/** `ServerConfig`'s attach with the attaching object's read of the declarations (`configFile`'s; not in `/v1`). */
+export const ATTACH_DECLARED: unique symbol = Symbol("pi.config-attach-declared");
 
 /** Where a token keeps its declaration. */
 export const CONFIG_FILE: unique symbol = Symbol("pi.config-file");
@@ -109,9 +117,17 @@ export function defineConfigFile<S extends Schema, A extends Schema = S>(
 export function declaredFile<T, A>(file: ErasedConfigFile): ConfigFileDef<T, A> {
 	// Declaration policy: a name is a file name in one folder, never a path.
 	if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(file.name)) throw new Error(`config: ${file.name} is no file name`);
-	checkDisplay(file.name, file.display, [file.schema, file.adminSchema]);
+	checkDisplay(file.name, file.display, file.shown ?? [file.schema, file.adminSchema]);
 	// The phantom of the values' types exists only in the type: the one place a token becomes a typed definition.
 	return { name: file.name, [CONFIG_FILE]: file } as ConfigFileDef<T, A>;
+}
+
+/**
+ * A token for a file found on disk (an offline check's names): any file name, as no plugin declares it, so no
+ * declaration's naming rule applies.
+ */
+export function foundFile(file: ErasedConfigFile): ConfigFileToken {
+	return { name: file.name, [CONFIG_FILE]: file };
 }
 
 /** Every declaration of each name, with its plugin, in table order: the reader keeps the incumbent. */
@@ -183,9 +199,15 @@ export type ServerConfig = {
 	state<T, A>(file: ConfigFileDef<T, A>): ConfigState<T, A> | undefined;
 	/**
 	 * Follows a file (`self.follow(config.attach(file))`): its state now and every later one. Rejects (`invalid`) for a
-	 * declaration that does not hold its name; `candidates` are the attaching object's read of `ConfigFiles`.
+	 * declaration that does not hold its name.
 	 */
-	attach<T, A>(file: ConfigFileDef<T, A>, candidates?: ConfigCandidates): FollowAttach<ConfigState<T, A>>;
+	attach<T, A>(file: ConfigFileDef<T, A>): FollowAttach<ConfigState<T, A>>;
+	/**
+	 * `configFile`'s attach: the declarations the attaching object read (`ConfigFiles`) taken first, then `attach`.
+	 * The reader gets the registry only after the plugins load, while a keeper attaches during it; the key is not in
+	 * `/v1`, so only the base's `configFile` hands its read over.
+	 */
+	[ATTACH_DECLARED]<T, A>(file: ConfigFileDef<T, A>, candidates: ConfigCandidates): FollowAttach<ConfigState<T, A>>;
 	/** Whether `generation` is file `name`'s newest: synchronous, for a committing transaction's `tx.check`. */
 	current(name: string, generation: ConfigGeneration): boolean;
 	/** Keeps `report` beside file `name`'s state; `false` (dropped) when its generation isn't current. */
@@ -216,7 +238,8 @@ export function configFile<T, A>(
 	const runtime = self.registry(ServerRuntime);
 	const candidates: RegistryValue<ConfigCandidates> = self.registry(ConfigFiles);
 	return {
-		attach: async (observer, context) => runtime.value.config.attach(file, candidates.value)(observer, context),
+		attach: async (observer, context) =>
+			runtime.value.config[ATTACH_DECLARED](file, candidates.value)(observer, context),
 		current: (generation) => runtime.value.config.current(file.name, generation),
 		report: (report) => runtime.value.config.report(file.name, report),
 	};

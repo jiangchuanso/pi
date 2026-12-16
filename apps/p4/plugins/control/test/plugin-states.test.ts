@@ -113,7 +113,7 @@ const POLICY_INVALID: PluginsPolicy = {
 
 describe("the chip's status", () => {
 	it("is none when nothing changed, failed or needs a restart", () => {
-		assert.deepEqual(pluginsStatus(MARKS, CLEAN, POLICY), { kind: "none" });
+		assert.deepEqual(pluginsStatus(MARKS, CLEAN, POLICY, 0), { kind: "none" });
 	});
 
 	it("counts changed plugins and those needing install, each once", () => {
@@ -126,6 +126,7 @@ describe("the chip's status", () => {
 				},
 				CLEAN,
 				POLICY,
+				0,
 			),
 			{
 				kind: "changed",
@@ -136,7 +137,7 @@ describe("the chip's status", () => {
 
 	it("says a restart is needed over changed plugins", () => {
 		assert.deepEqual(
-			pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("a")], base: ["src/server.ts"] }, CLEAN, POLICY),
+			pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("a")], base: ["src/server.ts"] }, CLEAN, POLICY, 0),
 			{
 				kind: "restart",
 			},
@@ -145,30 +146,38 @@ describe("the chip's status", () => {
 
 	it("says the apply failed while a running host has a failing plugin, over a restart needed and changes", () => {
 		assert.deepEqual(
-			pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("coding")], base: ["src/server.ts"] }, FAILING, POLICY),
+			pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("coding")], base: ["src/server.ts"] }, FAILING, POLICY, 0),
 			{
 				kind: "failed",
 				count: 1,
 			},
 			"the failure first",
 		);
-		assert.deepEqual(pluginsStatus(MARKS, RUNNING, POLICY), { kind: "failed", count: 3 });
-		assert.deepEqual(pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("coding")] }, CLEAN, POLICY), {
+		assert.deepEqual(pluginsStatus(MARKS, RUNNING, POLICY, 0), { kind: "failed", count: 3 });
+		assert.deepEqual(pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("coding")] }, CLEAN, POLICY, 0), {
+			kind: "changed",
+			count: 1,
+		});
+	});
+
+	it("counts plugin sources with an update last, after every other status", () => {
+		assert.deepEqual(pluginsStatus(MARKS, CLEAN, POLICY, 2), { kind: "updates", count: 2 });
+		assert.deepEqual(pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("a")] }, CLEAN, POLICY, 2), {
 			kind: "changed",
 			count: 1,
 		});
 	});
 
 	it("says a restart is needed when the device policy over plugins changed, over changed plugins", () => {
-		assert.deepEqual(pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("a")] }, CLEAN, POLICY_CHANGED), {
+		assert.deepEqual(pluginsStatus({ ...MARKS, dirty: [ids.pluginPath("a")] }, CLEAN, POLICY_CHANGED, 0), {
 			kind: "restart",
 		});
 	});
 
 	it("says the device policy has a problem over a restart needed, below a failure", () => {
 		const restart = { ...MARKS, base: ["src/server.ts"] };
-		assert.deepEqual(pluginsStatus(restart, CLEAN, POLICY_INVALID), { kind: "policy" });
-		assert.deepEqual(pluginsStatus(restart, FAILING, POLICY_INVALID), { kind: "failed", count: 1 });
+		assert.deepEqual(pluginsStatus(restart, CLEAN, POLICY_INVALID, 0), { kind: "policy" });
+		assert.deepEqual(pluginsStatus(restart, FAILING, POLICY_INVALID, 0), { kind: "failed", count: 1 });
 	});
 });
 
@@ -287,16 +296,16 @@ describe("a folder's row", () => {
 		});
 		assert.equal(rows[1]!.switch, null);
 	});
-});
 
-it("tells two single-file plugins of one root apart by Chord name: one running leaves the other refused", () => {
-	const row = {
-		...folder("bad", "/r", { kind: "refused", reason: "a plugin needs a folder with plugin.json" }),
-		dir: "/r",
-	};
-	const applied = { kinds: { server: [{ plugin: ids.pluginPath("good"), root: "/r", dir: "/r", name: null }] } };
-	assert.equal(
-		entryState(row, { marks: marks({}), failures: [], applied, owed: { plugins: {}, repositories: [] } }).kind,
-		"refused",
-	);
+	it("tells two single-file plugins of one root apart by Chord name: one running leaves the other refused", () => {
+		const row = {
+			...folder("bad", "/r", { kind: "refused", reason: "a plugin needs a folder with plugin.json" }),
+			dir: "/r",
+		};
+		const applied = { kinds: { server: [{ plugin: ids.pluginPath("good"), root: "/r", dir: "/r", name: null }] } };
+		assert.equal(
+			entryState(row, { marks: marks({}), failures: [], applied, owed: { plugins: {}, repositories: [] } }).kind,
+			"refused",
+		);
+	});
 });

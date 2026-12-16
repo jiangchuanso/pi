@@ -5,7 +5,6 @@ import { sessionsPlugin } from "./plugin.ts";
 /** The sessions plugin's texts, by key. */
 export const messages = sessionsPlugin.messages({
 	en: {
-		plugin: "Sessions",
 		agentTitle: "Agent",
 		defaultsTitle: "Session defaults",
 		// What hiding the session defaults from above means at a place (`thingPage`'s `hiddenLine`).
@@ -28,6 +27,12 @@ export const messages = sessionsPlugin.messages({
 		agentNameTaken: (name: string) => `A subagent named ${name} exists already.`,
 		noConversation: "This conversation is not one of this session's.",
 		tooManyMentions: (max: number) => `A message can mention at most ${max} people and things.`,
+		// A compaction asked by hand that made no summary: the conversation is short or compacted just now, or a plugin's
+		// hook declined it; no reason given, as it may be either.
+		nothingToCompact: "Nothing to compact yet.",
+		// Name the command: Durable's error already says what failed ("Summarization failed: …").
+		compactionFailed: (error: string) => `Compact context: ${error}`,
+		compactionRunning: "A compaction is already running.",
 		modelNotOffered: "This model is not offered to this session.",
 		modelNotOfferedHere: "This could not be made: its model is not offered here any more. Choose another.",
 		notFullPath: "The folder must be a full path.",

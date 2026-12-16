@@ -5810,6 +5810,12 @@ Refines "References share one wire hold".
   discovered (no row, no path owner, no name holder). A `Built` is not replayed across a selection change (a stated rule
   for direct `build`/`rollout`/`reload` callers, no fence in `ship`: the rollout's accounting would still adopt what a
   fence skipped).
+  - **A scoped apply:** `applyOnly(which, steps, ctx)` builds and removes only the plugins whose Chord names `which`
+    takes, on `apply`'s queue with its verify and discovery: a switch rolls out the switched plugin alone, an update
+    one source's plugins, and every other edit stays pending. `which` is a predicate over names, not a list of
+    plugins: a pending removal (a stray) has only a name, and a source is a prefix. Its one limit is the lazy first
+    set: a kind used for the first time takes every chosen plugin of it (no earlier build to keep; a facet built earlier
+    is reused, its edit since pending).
   - **Membership of made kinds:** a chosen plugin with a facet of a made kind whose current set lacks it is dirty. The
     case: `a` off, its removal shipped into the worker set and the worker step failed, so its records stayed; `a` on
     again and any discovery before the next apply (an install's): its record matched disk, so it was not dirty, no
@@ -5829,3 +5835,20 @@ Refines "References share one wire hold".
 - **Cost:** the hook once per discovery (2-8 ms today plus the app's reads), one pass to split; a discovery waits for
   the one before it (milliseconds). A hook that never settles holds later discoveries until it settles, its caller
   aborts (that ends the active discovery) or the close; a first-use caller's abort ends only its own wait.
+
+## A group of members added at once (ERNDL-1868, 2026-12-16; the owner: "addMembers is fine")
+
+- **Problem:** a member group a plugin spreads into a new declaration (p4's shared text: a state member, three
+  methods, an event member, and the names its ticks give) is added to an existing kind's next version one member at a
+  time, each name and schema written out by hand (`addState("text", Text.state.text)`, `addMethod("textOpen",
+  Text.methods.textOpen.args, Text.methods.textOpen.result)`, …). A helper outside Chord can't do it typed: the editor's
+  types after a chain of edits are Chord's own, so a helper would have to cast away the members' types that holders
+  rely on.
+- **Rule:** the member editor gets `addMembers({ state?, methods?, events? })`. Each entry is added as `addState`,
+  `addMethod` and `addEvent` add it, in that order, with their checks (a name declared already is refused, a method is
+  read, an event is JSON only), and the same changes recorded: the version's fingerprint and changes equal the single
+  adds'. The types put each added member on its side exactly as the single adds do. Other properties of the argument
+  are not read, so the group itself is passed. Ticks stay tick edits of the same version. Keyed members keep
+  `addKeyed` (a local contract's, with its key).
+- (Design §27 "Versions and adapters"; tests: `evolve.test.ts`, "adding a group of members".)
+

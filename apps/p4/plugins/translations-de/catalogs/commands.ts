@@ -7,7 +7,6 @@ export const catalog = {
 	namespace: "pi.commands",
 	locale: "de",
 	messages: {
-		plugin: "Befehle",
 		open: "Befehlsmenü",
 		logKeys: "Tastendrücke protokollieren",
 		search: "Befehle und Orte suchen",
@@ -53,6 +52,8 @@ export const catalog = {
 		editorFileHeld: (path: string, problems: string) =>
 			`${path} kann nicht gelesen werden: ${problems}. Seine letzten guten Tasten gelten.`,
 		editorFileUnread: (path: string, problems: string) => `${path} kann nicht gelesen werden: ${problems}.`,
+		editorFileKept: (path: string) =>
+			`${path} hat eine Änderung, die nicht verwendet werden kann; seine letzten guten Tasten gelten.`,
 		editorPiSkipped: (path: string, command: string, reason: string) => `${path} überspringt ${command}: ${reason}`,
 		editorUnknown: "Kein Plugin deklariert diesen Befehl",
 		editorUnknownGroup: "Von keinem Plugin deklariert",

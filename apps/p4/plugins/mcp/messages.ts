@@ -5,8 +5,6 @@ import { mcpPlugin } from "./plugin.ts";
 /** The mcp plugin's texts, by key. */
 export const messages = mcpPlugin.messages({
 	en: {
-		// The plugin's title (its `pluginTitle`: the Plugins page, the add sheet's rows).
-		plugin: "MCP servers",
 		kindTitle: "MCP server",
 		tickRead: "See its status and tools",
 		tickUse: "Use its tools",
@@ -63,6 +61,8 @@ export const messages = mcpPlugin.messages({
 		sourceFixed:
 			"This server's address and how Pi signs in to it come from another part of Pi, and can't be changed here.",
 		sourceGoneLabel: "an account no longer here",
+		// A server kept from an mcp.json file (this Pi's or its administrator's): its address is the file's.
+		keptField: (file: string) => `Its address is set in ${file}: edit the file to change it.`,
 		sourceGoneProblem: "The account Pi signs in to this server with is no longer in Pi.",
 		signedInThrough: (label: string) => `Signed in through ${label}`,
 		filesTitle: "mcp.json",

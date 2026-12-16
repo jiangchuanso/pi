@@ -431,8 +431,6 @@ export class World {
 	readonly #previews = new Set<AskedSource>();
 	/** The Share lists of a thing (`ShareList` with a `thing`), by it: asked again whole when it is judged again. */
 	readonly #thingShares = new Map<ThingId, Set<AskedSource>>();
-	/** Each such list's thing, to unfile it. */
-	readonly #shareThing = new Map<AskedSource, ThingId>();
 	/** The pulses of the values read from the store (`MovePreview`'s report, `HasWorkspaceOfKind`; `pulses.ts`). */
 	readonly #pulses: Pulses;
 	/** When each invite links list's earliest link expires: it is asked again then. */
@@ -667,50 +665,41 @@ export class World {
 		for (const kind of change.kinds)
 			for (const row of this.c.things.index("byKind").get(kind).values()) pending.judged.add(row.thing);
 		for (const thing of change.things) pending.judged.add(thing);
-		this.#rejudge(pending, NO_VIEWS);
+		// The catalog first: a view re-answered for its things takes its own answer (its `makes`) in the same copy.
+		const own = change.catalog ? this.#policyRecataloged() : "kept";
+		const reanswered = this.#rejudge(pending, NO_VIEWS, own);
+		if (own === "again")
+			for (const view of this.#views) if (!reanswered.has(view)) this.#reanswer(view, NO_THINGS, own);
 		if (this.#lists.size > 0) this.#askLists(pending, NO_WORKSPACES);
 		if (pending.judged.size > 0) {
 			this.#pulses.askAll();
 			this.views.judged(pending.judged);
 		}
-		if (change.catalog) this.#policyRecataloged();
 	}
 
 	/**
-	 * A make refusal of device policy changed: the catalog built again; where only refusals differ, each view's own
-	 * answer (its `makes`) asked again and the `RolePlaces` views asking for a kind whose refusal changed built again,
-	 * nothing else (no thing's answer, list or Selection reads a refusal); another registration difference asks every
-	 * reader (`catalogChanged`).
+	 * A make refusal of device policy changed: the catalog built again. Where only refusals differ, the `RolePlaces`
+	 * views asking for a kind whose refusal changed are built again and every view's own answer (its `makes`) is to be
+	 * asked again (`"again"`), nothing else (no thing's answer, list or Selection reads a refusal); another registration
+	 * difference asks every reader (`catalogChanged`).
 	 */
-	#policyRecataloged(): void {
+	#policyRecataloged(): OwnAnswer {
 		const before = this.#catalog;
+		// No catalog read since the last registration change: nothing to ask.
+		if (before === undefined) return "kept";
 		const next = this.#makeCatalog();
-		const changed = before === undefined ? undefined : policyChangesOf(before, next);
+		const changed = policyChangesOf(before, next);
 		if (changed === undefined) {
 			this.catalogChanged([]);
-			return;
+			return "kept";
 		}
-		if (changed.size === 0) return;
+		if (changed.size === 0) return "kept";
 		this.#catalog = next;
-		for (const view of this.#views) this.#askOwn(view);
 		for (const view of this.#rolePlaces) {
 			const { makes } = view.source;
 			if (makes !== undefined && changed.has(makes)) view.catalogChanged(this.#context);
 		}
-	}
-
-	/** `view`'s own answer (the workspace's, with its `makes`) asked again; told when it changed. */
-	#askOwn(view: View): void {
-		if (!this.#views.has(view) || view.caller.kind === "new-agents") return;
-		const own = this.#accessOf(view.workspace).own;
-		if (own === undefined) return;
-		const answer = this.rules.ownAnswer(view.workspace, own, this.rules.who(view.caller), view);
-		const was = view.last[own];
-		if (answer === undefined ? was === undefined : sameAnswer(was, answer)) return;
-		const after = { ...view.last };
-		if (answer === undefined) delete after[own];
-		else after[own] = answer;
-		this.#tell(view, after);
+		return "again";
 	}
 
 	/**
@@ -737,18 +726,21 @@ export class World {
 
 	/**
 	 * The things `pending` judges again, by key: each `ThingBlocks` watcher of them told a changed judgement; each `Gives`
-	 * view at or below their place (but those in `asked`, answered whole already) re-answered for them.
+	 * view at or below their place (but those in `asked`, answered whole already) re-answered for them, its own answer
+	 * too when `own` says so. Answers the views re-answered.
 	 */
-	#rejudge(pending: Pending, asked: ReadonlySet<View>): void {
+	#rejudge(pending: Pending, asked: ReadonlySet<View>, own: OwnAnswer): ReadonlyMap<View, readonly ThingId[]> {
 		for (const thing of pending.judged) for (const watch of this.#judged.get(thing) ?? []) this.#tellJudged(watch);
 		for (const thing of pending.blocks) for (const watch of this.#judged.get(thing) ?? []) this.#tellJudged(watch);
-		if (pending.judged.size === 0) return;
+		if (pending.judged.size === 0) return NO_ROUTES;
 		let routed = 0;
-		for (const [view, things] of this.#routed(pending.judged, asked, ANY_VIEW)) {
+		const views = this.#routed(pending.judged, asked, ANY_VIEW);
+		for (const [view, things] of views) {
 			routed += things.length;
-			this.#reanswer(view, things);
+			this.#reanswer(view, things, own);
 		}
 		this.#context.telemetry.metrics?.counter(WORLD_REJUDGE_ROUTED).add(routed);
+		return views;
 	}
 
 	/**
@@ -788,8 +780,11 @@ export class World {
 		}
 	}
 
-	/** `view`'s answers with each of `things` answered anew (one copy of its answers); told when one changed. */
-	#reanswer(view: View, things: readonly ThingId[]): void {
+	/**
+	 * `view`'s answers with each of `things` answered anew, and its own (the workspace's, with its `makes`) when `own`
+	 * says so: one copy of its answers, told when one changed.
+	 */
+	#reanswer(view: View, things: readonly ThingId[], own: OwnAnswer): void {
 		if (!this.#views.has(view)) return;
 		const access = this.#accessOf(view.workspace);
 		const before = view.last;
@@ -811,6 +806,16 @@ export class World {
 			after ??= { ...before };
 			if (answer === undefined) delete after[thing];
 			else after[thing] = answer;
+		}
+		const ownKey = own === "again" && who !== undefined ? access.own : undefined;
+		if (ownKey !== undefined) {
+			const answer = this.rules.ownAnswer(view.workspace, ownKey, who!, view);
+			const was = before[ownKey];
+			if (answer === undefined ? was !== undefined : !sameAnswer(was, answer)) {
+				after ??= { ...before };
+				if (answer === undefined) delete after[ownKey];
+				else after[ownKey] = answer;
+			}
 		}
 		if (after === undefined) return;
 		this.#context.telemetry.metrics?.counter(WORLD_REJUDGED).add(1);
@@ -1122,7 +1127,6 @@ export class World {
 		this.#linkPeople.clear();
 		this.#previews.clear();
 		this.#thingShares.clear();
-		this.#shareThing.clear();
 		this.#everywhere.clear();
 		this.#linkExpiries.close();
 		this.#listsAt.clear();
@@ -1350,7 +1354,7 @@ export class World {
 			}
 		}
 		for (const view of asked) this.#ask(view);
-		this.#rejudge(pending, asked);
+		this.#rejudge(pending, asked, "kept");
 		if (pending.renamed.size > 0) this.#renamed(pending.renamed, asked);
 		if (this.#groupViews.size > 0) this.#askGroups(pending, watched);
 		if (this.#lists.size > 0) this.#askLists(pending, watched);
@@ -1591,15 +1595,17 @@ export class World {
 		if (source.list === "linkPeople") this.#linkPeople.set(list, source.invite);
 		if (source.list === "invitePreview" || source.list === "inviteAgents" || source.list === "privateLeaving")
 			this.#previews.add(list);
-		if (source.list === "share" && source.thing !== "") {
-			addTo(this.#thingShares, source.thing, list);
-			this.#shareThing.set(list, source.thing);
-		}
+		const shared = source.list === "share" && source.thing !== "" ? source.thing : undefined;
+		if (shared !== undefined) addTo(this.#thingShares, shared, list);
 		if (piWide) this.#everywhere.add(list);
 		const rows = list.start();
 		this.#show(list);
 		this.#expiresNext(list);
-		return { value: rows, detach: () => this.#detachList(list) };
+		const detach = () => {
+			if (shared !== undefined) removeFrom(this.#thingShares, shared, list);
+			this.#detachList(list);
+		};
+		return { value: rows, detach };
 	}
 
 	/**
@@ -2090,11 +2096,6 @@ export class World {
 			this.#linkExpiries.dropOwner(list);
 		if (list instanceof RowsSource) this.#everywhere.delete(list);
 		this.#previews.delete(list);
-		const shared = this.#shareThing.get(list);
-		if (shared !== undefined) {
-			removeFrom(this.#thingShares, shared, list);
-			this.#shareThing.delete(list);
-		}
 		for (const key of this.#shown.get(list) ?? []) removeFrom(this.#showing, key, list);
 		this.#shown.delete(list);
 		this.#agentsShown.delete(list);
@@ -2681,7 +2682,8 @@ function judgesOtherwise(before: ThingLine, after: ThingLine): boolean {
 	if (before.runsState !== after.runsState || before.runsMark !== after.runsMark) return true;
 	if (before.keptBy !== after.keptBy || before.keptFile !== after.keptFile) return true;
 	// The column holds only what `RunsFacts` writes: a placed value, or none.
-	const [a, b] = [before.runs as ThingRuns | undefined, after.runs as ThingRuns | undefined];
+	const a = before.runs as ThingRuns | undefined;
+	const b = after.runs as ThingRuns | undefined;
 	return a === undefined || b === undefined ? a !== b : !sameRuns(a, b);
 }
 
@@ -2704,6 +2706,15 @@ const GONE_JUDGED: Judged = { block: { reason: "gone" }, runs: null };
 
 /** No views. */
 const NO_VIEWS: ReadonlySet<View> = new Set();
+
+/** No views routed to. */
+const NO_ROUTES: ReadonlyMap<View, readonly ThingId[]> = new Map();
+
+/** No things to answer anew. */
+const NO_THINGS: readonly ThingId[] = [];
+
+/** Whether a re-answer asks a view's own answer (the workspace's, with its `makes`) again too, or keeps it. */
+type OwnAnswer = "again" | "kept";
 
 /** A `ThingBlocks` watcher: its thing and kind, its observer and what it was told last. */
 type JudgedWatch = {

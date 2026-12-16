@@ -51,9 +51,24 @@ export const BaseComparison = union([
 export type BaseComparison = Static<typeof BaseComparison>;
 
 /**
+ * What a targeted apply rolled out (an apply without one is Apply: every pending edit): the plugins a switch or a
+ * `pi.json` change owed, the plugin sources a publication owed, the plugins of one row's "Check again".
+ */
+export const ApplyScope = union([
+	obj({ kind: lit("switch"), plugins: arr(PluginName) }),
+	obj({ kind: lit("config"), plugins: arr(PluginName) }),
+	obj({ kind: lit("source"), sources: arr(str<PluginSourceKey>()) }),
+	obj({ kind: lit("recheck"), plugins: arr(PluginName) }),
+]);
+
+/** What a targeted apply rolled out (see `ApplyScope`). */
+export type ApplyScope = Static<typeof ApplyScope>;
+
+/**
  * One settled apply, as the base's one apply path records it (the Apply button, `p4 apply`, an agent's shell alike):
  * its number (rising across restarts), when it settled, each step's hosts (the server, each worker, the page's
- * publish), the step that stopped it, the base files that need a restart, and whether every base was compared.
+ * publish), the step that stopped it, the base files that need a restart, whether every base was compared, and what it
+ * rolled out when it was targeted (`scope`; absent: Apply, every pending edit; a record from before scopes reads so).
  */
 export const ApplyRecord = obj({
 	seq: int(),
@@ -62,6 +77,7 @@ export const ApplyRecord = obj({
 	stopped: union([nul(), obj({ step: str(), lines: arr(str()) })]),
 	restartNeeded: arr(str()),
 	comparison: BaseComparison,
+	scope: opt(ApplyScope),
 });
 
 /** One settled apply (see `ApplyRecord`). */
@@ -359,12 +375,13 @@ export const SourceOutcomeEntry = obj({ source: PluginSourceKey, outcome: Source
 export type SourceOutcomeEntry = Static<typeof SourceOutcomeEntry>;
 
 /**
- * A change of what runs, answered once it settled: delivered (written, and everything it owed rolled out; `record`
+ * A change of what runs, answered once it settled: refused (a switch, nothing written), delivered (written, and everything it owed rolled out; `record`
  * null when nothing was owed), or owed (written, not rolled out everywhere: the rollout's record when one ran, and why:
  * a rejected discovery or build, a stopped rollout, a failed host). `switched` is the switches it wrote (none for a
  * source change); `sources` each source's outcome as its publication answered it (none for a switch).
  */
 export const ChangeAnswer = union([
+	obj({ kind: lit("refused"), refusals: arr(SwitchRefusal) }),
 	obj({
 		kind: lit("delivered"),
 		switched: arr(PluginOnOff),

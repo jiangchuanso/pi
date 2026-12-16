@@ -15,3 +15,17 @@ export const CONFIG_TOOL = agentTool(ControlPlugins.name, "config");
 
 /** The restart tool, as installed: `pi__control__plugins__restart`. */
 export const RESTART_TOOL = agentTool(ControlPlugins.name, "restart");
+
+/** The list tool, as installed: `pi__control__plugins__list`. */
+export const LIST_TOOL = agentTool(ControlPlugins.name, "list");
+
+/** The switch tool, as installed: `pi__control__plugins__switch`. */
+export const SWITCH_TOOL = agentTool(ControlPlugins.name, "switch");
+
+/** The plugin sources' tools, as installed: `pi__control__plugins__<name>`. */
+export const SOURCES_TOOL = agentTool(ControlPlugins.name, "sources");
+export const INSTALL_TOOL = agentTool(ControlPlugins.name, "install");
+export const REMOVE_TOOL = agentTool(ControlPlugins.name, "remove");
+export const UPDATE_TOOL = agentTool(ControlPlugins.name, "update");
+export const RETRY_TOOL = agentTool(ControlPlugins.name, "retry");
+export const CHECK_UPDATES_TOOL = agentTool(ControlPlugins.name, "check_updates");

@@ -1715,8 +1715,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the Plugins page offers Restart only where a supervisor runs the server (in a browser)",
 		file: `${C}/plugins-page.tsx`,
-		find: '{!restartNeeded || supervised !== true || change.kind === "invalid" ? null : (',
-		replace: '{!restartNeeded || change.kind === "invalid" ? null : (',
+		find: 'supervised === true && change.kind !== "invalid" ? (ctx) => held.plain.restart({}, ctx) : undefined',
+		replace: 'change.kind !== "invalid" ? (ctx) => held.plain.restart({}, ctx) : undefined',
 		tests: [`${C}/test/plugins-restart.test.ts`],
 		fails: "no Restart without a supervisor",
 	},
@@ -1729,12 +1729,12 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "data-things-rename-start",
 	},
 	{
-		rule: "the Plugins page finds a plugin's title by its folder (page audit M3)",
-		file: "plugins/chrome/plugins-page.tsx",
-		find: "titles?.byPath.get(row.plugin)",
-		replace: "titles?.byName.get(row.plugin as never)",
+		rule: "the Plugins page translates only a plugin holding its name: a refused copy reads its own English",
+		file: "plugins/chrome/plugin-view.tsx",
+		find: "return holdsName(row) ? words(manifest) : manifest;",
+		replace: "return words(manifest);",
 		tests: ["plugins/chrome/test/plugins-page.test.tsx"],
-		fails: "team/notes titled by its pluginTitle",
+		fails: "polls titled Polls copy",
 	},
 ];
 

@@ -1,11 +1,13 @@
-// Device policy in the things store, read from a device policy folder of the test's own (`thingsHost`'s `admin`,
-// target §4 "Device policy: a kind an admin may restrict"): a thing of a kind the policy lets nobody make gives no
-// answer, to server code neither, and answers again once the file relaxes; a kind the policy refuses to make is
-// refused to a caller with the policy's reason, and named in `ThingKindsView.policies`; a change of what a thing runs is
-// judged against `allow` at once; the report says what applied. What a thing's answer gives elsewhere (a Viewer's Share
-// list of it, an open invite preview) follows its judgement: withdrawn while it is blocked, back once it is let in. A
-// make refusal changing asks again only each workspace's own offer and the role places asking for that kind. A registration change (a kind uninstalled, or reloaded
-// to take restrictions) is judged at once, also while another kind's seeding holds the kinds' seeding open.
+// Device policy in the things store, read from a device policy folder of the test's own (`thingsHost`'s `admin`, target
+// §4 "Device policy: a kind an admin may restrict"): a thing of a kind the policy lets nobody make gives no answer, to
+// server code neither, and answers again once the file relaxes; a kind the policy refuses to make is refused to a
+// caller with the policy's reason, and named in `ThingKindsView.policies`; a change of what a thing runs is judged
+// against `allow` at once; the report says what applied. What a thing's answer gives elsewhere (a Viewer's Share list
+// of it, an open invite preview, an open move preview) follows its judgement: withdrawn while it is blocked, back once
+// it is let in. A make refusal changing asks again only each workspace's own offer and the role places asking for that
+// kind. A registration change (a kind uninstalled, or reloaded to take restrictions) is judged at once, also while
+// another kind's seeding holds the kinds' seeding open. The judgements' memo lets a superseded snapshot go while the
+// rows it judged live.
 
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -38,12 +40,17 @@ import {
 } from "@earendil-works/p4/v1";
 import { Gives, ServerRuntime, ThingBlocks, Things, thingServer } from "@earendil-works/p4/v1/server";
 import { ids, within } from "@earendil-works/p4/v1/testing";
-import { ThingsStore } from "../../src/things/contract.server.ts";
-import { ShareList } from "../../src/things/lists.ts";
+import { PolicySnapshots, ThingsStore } from "../../src/things/contract.server.ts";
+import { NO_KIND } from "../../src/things/contract.ts";
+import { ShareList, ThingsList } from "../../src/things/lists.ts";
+import { MovePreview } from "../../src/things/moves.ts";
 import { thingsPlugin } from "../../src/things/plugin.ts";
+import type { PolicyReport } from "../../src/things/policy-report.ts";
 import { ROLE_PLACES_LINES } from "../../src/things/role-places.ts";
 import { NO_PARENT } from "../../src/things/tables.ts";
-import { eventually } from "../until.ts";
+import type { Answers } from "../../src/things/world.ts";
+import { recording } from "../observer.ts";
+import { collected, eventually } from "../until.ts";
 import { BOARD_PATH, Board, TestArea } from "./kinds.ts";
 import { type World, world, worldWithEngine } from "./world.ts";
 
@@ -165,6 +172,29 @@ describe("a blocked thing", () => {
 	});
 });
 
+describe("the judgements' memo", () => {
+	it("lets a superseded snapshot go while a row it judged lives, unread since", async () => {
+		const thing = await server();
+		const owner = await store.machineOwner({}, context);
+		const callerKey = callerKeyOf({ kind: "person", person: owner.person });
+		await policy({ [Server.name]: { allow: [{ url: "https://b.test/" }] } });
+		await until(store.policyReport, (r) => allowed(r, 1), within("allow b.test installed", context));
+		// Read through a handle of its own, not kept: a registry keeps the table it last read until it is read again.
+		const snapshot = async () => (await w.host.registry(PolicySnapshots, context)).value;
+		const was = new WeakRef((await snapshot())!);
+		assert.equal(await things.answerOf({ workspace: pi, thing, callerKey }, context), null, "judged under it");
+		await policy({ [Server.name]: { allow: [{ url: "https://b.test/" }, { url: A.url }] } });
+		await until(store.policyReport, (r) => allowed(r, 2), within("the relaxed policy installed", context));
+		assert.notEqual(await snapshot(), was.deref(), "a new snapshot installed");
+		assert.equal(await collected([was]), true, "the superseded snapshot collected");
+	});
+});
+
+/** Whether report `report` has `Server` restricted to `count` allowed matchers. */
+function allowed(report: PolicyReport | null, count: number): boolean {
+	return report?.kinds.find(({ name }) => name === Server.name)?.restriction?.allow === count;
+}
+
 /** A seeded kind whose seed's `making` waits for `seeding.gate`: a kinds change's seeding held open. */
 const Seed = testNames.thing("policed-seed", {
 	version: 1,
@@ -260,6 +290,47 @@ describe("a registration change", () => {
 		fresh.release();
 	});
 
+	it("an uninstalled kind's thing stays listed, unavailable, while its answer and ThingBlocks withhold it", async () => {
+		await policy({ [Server.name]: { allow: [{ url: A.url }] } });
+		await until(
+			store.policyReport,
+			(r) => r?.kinds.some((k) => k.name === Server.name) === true,
+			within("allow", context),
+		);
+		const thing = await server();
+		const owner = await store.machineOwner({}, context);
+		const blocks = await w.host.get(ThingBlocks, { thing, kind: Server.name }, context);
+		const gives = await w.host.get(
+			Gives,
+			{ workspace: pi, callerKey: callerKeyOf({ kind: "person", person: owner.person }) },
+			context,
+		);
+		await w.host.root(
+			async (ctx) => {
+				const list = await ctx.get(ThingsList, { workspace: pi, kind: NO_KIND, from: "" });
+				(await list.list.watch(ctx)).start(async () => {});
+				const rowOf = (rows: typeof list.list.value) => rows.rows.find((row) => row.thing === thing);
+				await until(list.list, (rows) => rowOf(rows)?.available === true, within("listed, available", ctx));
+				await w.reload(
+					SERVER.name,
+					context,
+					defineFacet(() => {}),
+				);
+				await until(blocks.judged, (j) => j.block?.reason === "unregistered", within("unregistered", ctx));
+				await until(gives.answers, (a) => a[thing] === undefined, within("no answer while unregistered", ctx));
+				await until(
+					list.list,
+					(rows) => rowOf(rows)?.available === false,
+					within("still listed, unavailable, while unregistered", ctx),
+				);
+			},
+			context,
+			{ principal: { kind: "person", person: owner.person, name: "Ann" } },
+		);
+		blocks.release();
+		gives.release();
+	});
+
 	it("a kind reloaded to take an installed restriction while another seeds is blocked at once, to server code too", async () => {
 		const thing = await server();
 		await w.reload(
@@ -353,6 +424,38 @@ describe("what a thing's answer gives elsewhere", () => {
 			{ principal: { kind: "person", person: owner.person, name: "Ann" } },
 		);
 	});
+
+	it("an open move preview leaves out a blocked thing, by a mark or the policy, and lists it again", async () => {
+		const area = (name: string, workspace: WorkspaceId) =>
+			store.makeWorkspace({ kind: TestArea.name, name, workspace, input: {}, by: BY }, context);
+		const parent = await area("From", pi);
+		const workspace = await area("Moved", parent);
+		const thing = await store.make(
+			{ kind: Server.name, name: "s", workspace: parent, input: { url: A.url }, by: BY },
+			context,
+		);
+		const first = await things.markRuns({ thing }, context);
+		await things.settleRuns({ thing, token: first.token, current: { kind: "known", runs: A } }, context);
+		const owner = await store.machineOwner({}, context);
+		await w.host.root(
+			async (ctx) => {
+				const preview = await ctx.get(MovePreview, { parent, workspace, to: pi });
+				(await preview.report.watch(ctx)).start(async () => {});
+				const listed = (report: typeof preview.report.value) => report.things.some((row) => row.thing === thing);
+				await until(preview.report, listed, within("the preview lists it", ctx));
+				const { token } = await things.markRuns({ thing }, context);
+				await until(preview.report, (r) => !listed(r), within("left out while marked", ctx));
+				await things.settleRuns({ thing, token, current: { kind: "known", runs: A } }, context);
+				await until(preview.report, listed, within("listed once settled", ctx));
+				await policy({ [Server.name]: { make: "none" } });
+				await until(preview.report, (r) => !listed(r), within("left out while the policy blocks", ctx));
+				await policy({});
+				await until(preview.report, listed, within("listed once the policy relaxes", ctx));
+			},
+			context,
+			{ principal: { kind: "person", person: owner.person, name: "Ann" } },
+		);
+	});
 });
 
 describe("a policy change", () => {
@@ -432,12 +535,39 @@ describe("a make refusal changing", () => {
 			rows: { kind: "kinds", kinds: [Server.name] },
 			sort: [],
 		});
-		const shown = () => view.rows.length;
-		assert.equal(shown(), 1, `the owner's Selection shows ${thing}`);
+		// No watchable shows a Selection's rows here: polled, the last miss printed if it never comes.
+		const shows = (rows: number) =>
+			eventually(() => {
+				if (view.rows.length !== rows)
+					throw new Error(`the owner's Selection shows ${view.rows.length}, not ${rows}`);
+			});
+		assert.equal(view.rows.length, 1, `the owner's Selection shows ${thing}`);
 		await policy({ [Server.name]: { make: "none" } });
-		await eventually(shown, (rows) => rows === 0);
+		await shows(0);
 		await policy({});
-		await eventually(shown, (rows) => rows === 1);
+		await shows(1);
+	});
+
+	it("tells a view once when one install changes its workspace's offer and a thing's answer", async () => {
+		await w.close(context);
+		const caught = await worldWithEngine(context, [SERVER], { admin: { folder: admin } });
+		w = caught.w;
+		store = await w.host.get(ThingsStore, {}, context);
+		things = await w.host.get(Things, {}, context);
+		pi = (await store.workspaces.children.page({ parent: NO_PARENT }, 1, context)).items[0]!.workspace;
+		const thing = await server();
+		const owner = (await store.machineOwner({}, context)).person;
+		const heard = recording<Answers>();
+		const held = (await caught.engine.attach(pi, { kind: "person", person: owner }, heard))!;
+		const told = (answers: Answers) => [answers[thing] !== undefined, answers[pi]?.makes?.includes(Server.name)];
+		assert.deepEqual(told(held.value), [true, true]);
+		await policy({ [Server.name]: { make: "none" } });
+		await eventually(
+			() => heard.values.length,
+			(values) => values > 0,
+		);
+		assert.deepEqual(heard.values.map(told), [[false, false]], "one answer with both");
+		held.detach();
 	});
 
 	it("asks again only what reads it: each workspace's own offer and the role places asking for that kind", async () => {

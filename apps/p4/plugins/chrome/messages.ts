@@ -15,8 +15,6 @@ const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" };
 /** The chrome's messages, by key. */
 export const messages = chromePlugin.messages({
 	en: {
-		// The plugin's title (its `pluginTitle`: the Plugins page, the add sheet's rows).
-		plugin: "Page frame",
 		home: "Home",
 		apps: "Apps",
 		// The app list (`app-tiles.tsx`): each row's way in, and the search above many apps.
@@ -53,7 +51,8 @@ export const messages = chromePlugin.messages({
 		policyChanged: (fields: string, origins: string) => `Device policy changed: ${fields} (${origins})`,
 		policyInvalid: "Device policy has a problem. The next start will refuse until it's fixed:",
 		policyCheck: "p4 config check says more.",
-		ownFolderOff: (origin: string) => `Your plugin folders aren't loaded: set by device policy (${origin})`,
+		ownFolderOff: (origin: string) =>
+			`Your plugin folders (p4 paths: plugins) aren't loaded: set by device policy (${origin})`,
 		problems: "Plugins not loaded",
 		lastApply: (seq: number) => `Last apply #${seq}`,
 		stoppedAt: (step: string) => `Stopped at ${step}`,
@@ -75,6 +74,28 @@ export const messages = chromePlugin.messages({
 		pluginState: "State",
 		pluginFolder: "Folder",
 		pluginRuns: "Runs on",
+		// A plugin's view (`plugin-view.tsx`).
+		pluginVersion: "Version",
+		pluginOrigin: "From",
+		originEarendil: "Shipped with Pi",
+		originInstalled: "Installed",
+		originYours: "Your own",
+		pluginWarnings: "Warnings",
+		pluginNeedsOff: "Needs, turned off",
+		pluginRequires: "Requires",
+		pluginNeededBy: "Needed by",
+		changelog: "Changelog",
+		topics: "Topics",
+		moreTopics: "More topics",
+		pluginGone: "This plugin isn't here any more.",
+		allPlugins: "All plugins",
+		retry: "Retry",
+		unshownTooLarge: "Too large to show here",
+		unshownNotText: "Not text",
+		unshownNotAFile: "Not a file",
+		unshownOutside: "Outside the plugin's folder",
+		unshownUnreadable: "Can't be read",
+		unshownSized: (why: string, size: string) => `${why} (${size})`,
 		failsOn: (host: string) => `Fails on ${host}`,
 		hostServer: "the server",
 		hostPage: "the page",
@@ -121,6 +142,10 @@ export const messages = chromePlugin.messages({
 		light: "Light",
 		dark: "Dark",
 		language: "Language",
+		thisPi: "This Pi",
+		startApp: "Start app",
+		startAppLine: "The app everyone lands on by default",
+		chooseStartApp: "Choose an app",
 		textBigger: "Bigger text",
 		textSmaller: "Smaller text",
 		textReset: "Actual text size",

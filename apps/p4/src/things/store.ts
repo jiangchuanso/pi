@@ -123,6 +123,7 @@ import {
 	PersonColumns,
 	Persons,
 	removableRefusal,
+	revokeDirectAccessRefusal,
 	setOwnerRefusal,
 } from "./people.ts";
 import { servePersonsRemoved } from "./persons-removed.ts";
@@ -137,7 +138,7 @@ import { ThingRestores } from "./restores.ts";
 import { extrasRefusal, openRefusal, RoleWrites, type RowAt, roleRowRefusal } from "./role-rows.ts";
 import { RowFacts } from "./row-facts.ts";
 import { RunsFacts } from "./runs-facts.ts";
-import { RunsPass } from "./runs-pass.ts";
+import { EVERY_KIND, NOTHING_ASKED, type PassOver, RunsPass } from "./runs-pass.ts";
 import { Summaries } from "./summaries.ts";
 import type { SummaryDeclaration } from "./summary.ts";
 import {
@@ -154,6 +155,7 @@ import {
 	type Retired,
 	type Retiring,
 	Roles,
+	SET,
 	Switches,
 	type Tables,
 	ThingColumns,
@@ -340,19 +342,51 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 		});
 		/**
 		 * After an install (`change`: what it changed; none: nothing installed): the snapshot published, the World told,
-		 * the report kept beside `pi.json`'s state (every installed generation reports, an empty one too).
+		 * a new report kept beside `pi.json`'s state (every installed generation reports, an empty one too, and again when
+		 * the kinds change; a change of declarations alone reports nothing new).
 		 */
 		const applyPolicy = (change: PolicyChange | undefined) => {
 			const now = policy.now;
 			if (change === undefined || now === undefined) return;
 			snapshot.set(now);
-			report.set(policy.report!);
 			world?.policyChanged(now, change);
+			if (policy.report === report.value) return;
+			report.set(policy.report!);
 			runtime.value.config.report(PiConfigFile.name, {
 				generation: now.compiled.generation,
 				reporter: POLICY_REPORTER,
 				entries: policy.entries(),
 			});
+		};
+		/**
+		 * The check that a caller's removal or archive of workspace `workspace` takes no thing a locked switch keeps,
+		 * living in its subtree, archived there already too: where each kept thing lives is read from disk now (the
+		 * caches hold live rows only, and a check can't await), decided at the commit by the locks then. The keeps it read
+		 * must still be the installed ones then: a keep added meanwhile has no place read, so the check throws
+		 * `KEEPS_CHANGED` and `keptWrite` runs the write again.
+		 */
+		const keptInside = async (tx: Tx, workspace: WorkspaceId): Promise<() => void> => {
+			const keeps = policy.now!.keeps;
+			const places = keeps.size === 0 ? [] : await tree.placesOf(tx, keeps.keys());
+			return () => {
+				const now = policy.now!;
+				if (now.keeps !== keeps) throw KEEPS_CHANGED;
+				for (const { thing, path } of places) {
+					if (!path.includes(workspace)) continue;
+					const refusal = keptRefusal(now, thing, "inside");
+					if (refusal !== undefined) throw refusal;
+				}
+			};
+		};
+		/** `write`, run again while its `keptInside` check finds the keeps changed since its body read them. */
+		const keptWrite = async <R>(fn: (tx: Tx, changes: Changes) => Promise<R>, ctx: Context): Promise<R> => {
+			for (;;) {
+				try {
+					return await write(fn, ctx);
+				} catch (error) {
+					if (error !== KEEPS_CHANGED) throw error;
+				}
+			}
 		};
 		// A caller-checked write's check: the access rules over the caches through its step (`checks.ts`).
 		const checks = new Checks(caches, {
@@ -679,10 +713,19 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 			kinds: () => kinds.value,
 			hooks: () => hooks.value,
 		});
-		// The pass of what things run, one routine: its first call as the store goes live, then once per ask (folded).
+		// The pass of what things run, one routine: its first call as the store goes live, over every kind, then once per
+		// ask, over the kinds the asks named since the last pass began (folded).
+		let passOver: PassOver = EVERY_KIND;
 		const passAsked = self.writable(0);
-		const askPass = () => passAsked.set(passAsked.value + 1);
-		self.on(passAsked, (_asked, ctx) => runsPass.run(ctx));
+		const askPass = (over: PassOver) => {
+			passOver = RunsPass.folded(passOver, over);
+			passAsked.set(passAsked.value + 1);
+		};
+		self.on(passAsked, (_asked, ctx) => {
+			const over = passOver;
+			passOver = NOTHING_ASKED;
+			return runsPass.run(over, ctx);
+		});
 		self.onLive(async (ctx) => {
 			// Live first: what arrives while the store goes live (a reload, a job's wake) finds it live, never a gap.
 			live = ctx;
@@ -691,8 +734,9 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 			await self.tx((tx) => movePendingSecrets(t.records, pendingSecretsV1, tx), ctx);
 			await seeding.all(ctx);
 		});
-		// The kinds and the interfaces' owners now, installed as the World's snapshot; answers whether they changed
-		// (the World then asked every view and resolved its views again).
+		// The kinds and the interfaces' owners now, installed as the World's snapshot and the policy's together, on every
+		// path that sees them (no `ThingBlocks` watcher keeps a judgement of the registration before); answers whether
+		// they changed (the World then asked every view and resolved its views again).
 		const installKinds = (): boolean => {
 			const snapshot = kinds.value;
 			const owners = interfaces.value;
@@ -702,15 +746,22 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 			installedOwners = owners;
 			lookup = undefined;
 			world?.kindsChanged();
+			applyPolicy(policy.resolveAgain());
 			return true;
 		};
-		// The kinds' seeded things made (a kind loaded may bring one), then what things run settled: once per ask, folded;
-		// the store's going live seeds by itself (`onLive`), so the first call (nothing asked yet) does nothing.
-		const seedAsked = self.writable(0);
-		self.on(seedAsked, async ({ value: asked }) => {
-			if (asked === 0 || live === undefined) return;
-			await seeding.all(live);
-			askPass();
+		// The kinds' seeded things made (a kind loaded may bring one; a restore's end: those it refused), then what things
+		// run settled: once per ask, folded, under the routine's own context (a seeded kind's `making` may `ctx.get`, so
+		// never the context of a routine that already returned, such as `onLive`'s). The store's going live seeds by
+		// itself (`onLive`), so the first call (nothing asked yet) does nothing.
+		const seedAsked = self.writable<SeedAsks>(NO_SEED_ASKS);
+		let seededFor = NO_SEED_ASKS;
+		self.on(seedAsked, async ({ value: asked }, ctx) => {
+			const done = seededFor;
+			seededFor = asked;
+			if (live === undefined) return;
+			if (asked.restores !== done.restores) await seeding.afterRestore(ctx);
+			if (asked.kinds !== done.kinds) await seeding.all(ctx);
+			if (asked !== done) askPass(EVERY_KIND);
 		});
 		// A plugin loaded, reloaded or removed: the summaries judged, the new kinds installed (ticks read anew, every
 		// view asked again, the World's views resolved again) and the policy with them, synchronously, so no other
@@ -719,15 +770,14 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 		self.on(kinds, (_kinds, ctx) => {
 			const summariesChanged = notifySummaries(ctx);
 			if (!installKinds()) world?.views.redeclaredFor(summariesChanged);
-			applyPolicy(policy.kindsChanged());
-			if (live !== undefined) seedAsked.set(seedAsked.value + 1);
+			if (live !== undefined) seedAsked.set({ ...seedAsked.value, kinds: seedAsked.value.kinds + 1 });
 		});
 		// A kind's hooks changed (what its things run): the declarations resolved again.
-		self.on(hooks, () => applyPolicy(policy.kindsChanged()));
+		self.on(hooks, () => applyPolicy(policy.resolveAgain()));
 		// A keeper's declarations, or a switch's locked keeps, changed: resolved and installed at once (a withdrawn
 		// declaration blocks in the change that withdraws it).
-		self.on(declarations, () => applyPolicy(policy.declarationsChanged()));
-		self.on(lockedKeeps, () => applyPolicy(policy.declarationsChanged()));
+		self.on(declarations, () => applyPolicy(policy.resolveAgain()));
+		self.on(lockedKeeps, () => applyPolicy(policy.resolveAgain()));
 		// An interface's owner registered, gone or replaced: what each kind is listed as implementing (answers, the
 		// interfaces' Make offers) follows it, installed as the kinds are.
 		self.on(interfaces, () => {
@@ -755,7 +805,7 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 		self.on(workspaceKinds, (_kinds, ctx) => {
 			const summariesChanged = notifySummaries(ctx);
 			world?.catalogChanged(summariesChanged);
-			applyPolicy(policy.kindsChanged());
+			applyPolicy(policy.resolveAgain());
 		});
 		return {
 			...q,
@@ -806,7 +856,7 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 							}
 							removeRefusal(asks.reads, args, caller);
 							// Every removal, server code's too: a thing a locked switch keeps stays (target §4, "Policy").
-							const held = keptRefusal(policy.now!, args.thing, false);
+							const held = keptRefusal(policy.now!, args.thing, "thing");
 							if (held !== undefined) throw held;
 						},
 					),
@@ -825,20 +875,24 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 			setArchived: ({ caller, archived, ...args }, ctx) => {
 				const permission = permitted(caller, (c) => tickCheck(args.parent, "move", c));
 				const check = (tx: Tx) => (checked: Checked) => checks.put(tx, checked);
-				// A caller's archive takes no thing a locked switch keeps; server code's may (target §4, "Policy").
-				const kept = (things: readonly ThingId[]) => {
-					if (permission === undefined) return;
-					for (const thing of things) {
-						const refusal = keptRefusal(policy.now!, thing, true);
-						if (refusal !== undefined) throw refusal;
-					}
-				};
-				if (archived) return write((tx) => archive.archive(tx, args, permission, check(tx), kept), ctx);
+				// A caller's archive takes no thing a locked switch keeps, live or archived below already; server code's may
+				// (target §4, "Policy").
+				if (archived)
+					return keptWrite(async (tx) => {
+						const kept = permission === undefined ? NOTHING_KEPT : await keptInside(tx, args.workspace);
+						return archive.archive(tx, args, permission, check(tx), kept);
+					}, ctx);
 				const restored = write((tx, changes) => archive.restore(tx, args, permission, check(tx), changes), ctx);
-				// The rows a restore brings back were skipped by the pass while archived: what they run is settled now.
-				return restored.then((done) => {
-					if (live !== undefined) askPass();
-					return done;
+				// The rows a restore brings back were skipped by the pass while archived: what they run is settled now, by a
+				// pass over the kinds of those still to settle (none: no pass).
+				return restored.then(({ after, things }) => {
+					const kinds = new Set<KindName>();
+					for (const thing of things) {
+						const row = caches.things.get({ thing });
+						if (row !== undefined && row.runsState !== SET) kinds.add(row.kind);
+					}
+					if (live !== undefined && kinds.size > 0) askPass({ kind: "kinds", kinds });
+					return after;
 				});
 			},
 			moveWorkspace: ({ caller, ...args }, ctx) =>
@@ -889,10 +943,7 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 				stuck.set(null);
 				// The seeded things a restore refused are made now (a kind loaded meanwhile is usable at once), and what the
 				// restored things run is settled.
-				if (live !== undefined) {
-					void seeding.afterRestore(live);
-					askPass();
-				}
+				if (live !== undefined) seedAsked.set({ ...seedAsked.value, restores: seedAsked.value.restores + 1 });
 				return null;
 			},
 			markRestoreStuck: async ({ restore, problem }) => {
@@ -934,23 +985,18 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 					),
 				),
 			removeWorkspace: async ({ workspace, parent, caller }, ctx) => {
-				await write(async (tx, changes) => {
+				await keptWrite(async (tx, changes) => {
 					const permission =
 						parent === undefined ? undefined : permitted(caller, (c) => tickCheck(parent, "move", c));
-					// A caller's removal takes no thing a locked switch keeps: where each kept thing lives, read from disk
-					// before the cut (an archived one too), decided at the commit by the lock then (target §4, "Policy").
-					const kept = permission === undefined ? [] : await tree.placesOf(tx, policy.now!.keeps.keys());
+					// A caller's removal takes no thing a locked switch keeps (target §4, "Policy").
+					const kept = permission === undefined ? NOTHING_KEPT : await keptInside(tx, workspace);
 					// What the cut read on disk decides its refusal, after the caller's Move there.
 					const refusal = await tree.cut(tx, changes, workspace, parent);
 					checks.put(tx, {
 						permission,
 						structure: () => {
 							if (refusal !== null) throw refusal;
-							for (const { thing, path } of kept) {
-								if (!path.includes(workspace)) continue;
-								const held = keptRefusal(policy.now!, thing, true);
-								if (held !== undefined) throw held;
-							}
+							kept();
 						},
 					});
 					return null;
@@ -1047,6 +1093,12 @@ export function serveStore(host: FacetHost<P4Principal>): void {
 					(tx, changes) => cleanup.removePeople(tx, changes, [person]),
 					ctx,
 					guarded(caller, ownerCheck, (asks) => removableRefusal(asks.reads, { person })),
+				),
+			revokeDirectAccess: ({ caller, person }, ctx) =>
+				write(
+					(tx) => roles.revokeDirectAccess(tx, person),
+					ctx,
+					guarded(caller, ownerCheck, (asks) => revokeDirectAccessRefusal(asks.reads, person)),
 				),
 			setOwner: ({ caller, person, owner }, ctx) =>
 				write(
@@ -1325,6 +1377,12 @@ function deleteOf(hooks: ReadonlyMap<KindName, TableItem<KindHook>>, { kind }: R
 /** A transaction of the store under a context: its own (`self.tx`), or one a restore refuses (`gated`). */
 type Transact = <T>(body: (tx: Tx) => Promise<T>, ctx: Context) => Promise<T>;
 
+/** The seeding the store's routine is asked for: after each kinds change, and after each restore's end. */
+type SeedAsks = { readonly kinds: number; readonly restores: number };
+
+/** Nothing asked yet. */
+const NO_SEED_ASKS: SeedAsks = { kinds: 0, restores: 0 };
+
 /** A kind without a hook, and one waiting for its kind (`DeleteOf`). */
 const NONE: DeleteOf = { kind: "none" };
 const WAIT: DeleteOf = { kind: "wait" };
@@ -1567,3 +1625,9 @@ function namedQueries(self: StoreSelf<P4Principal>, t: Tables, pi: () => Workspa
 		),
 	};
 }
+
+/** A `keptInside` check that refuses nothing: server code's removals and archives. */
+const NOTHING_KEPT = (): void => {};
+
+/** Thrown by a `keptInside` check whose keeps changed since its write's body read them: `keptWrite` runs it again. */
+const KEEPS_CHANGED = new Error("things: the locked keeps changed during the write");

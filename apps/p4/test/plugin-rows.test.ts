@@ -1,8 +1,9 @@
 // The judged rows' lookups (`src/plugin-rows.ts`): by manifest name (chosen rows only), by Chord name and root, the
 // plugins requiring a name, and what a by-name action takes: refused `moved` when a kind runs the name at another
 // folder (a renamed folder, the Pi's own copy appearing over a shared one that runs, or going), or runs another folder
-// or another plugin under a Chord name the scope would rebuild; `ambiguous` for two claimants; Check again on a
-// shadowed row `shadowed`; else the winner and the other claimants. A snapshot's index goes with the snapshot.
+// or another plugin under a Chord name the scope would rebuild, or runs its folder under another Chord name;
+// `ambiguous` for two claimants; Check again on a shadowed row `shadowed`; else the winner and the other claimants. A
+// snapshot's index goes with the snapshot.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -224,21 +225,41 @@ describe("scopeOf", () => {
 		);
 		assert.equal(said(rows.folderScope("gone" as PluginPath, "/own")), "unlisted");
 	});
-});
 
-it("a copy refused for a reserved name claims nothing: the shipped plugin is the name's scope", () => {
-	const snapshot = snapshotOf([
-		{ name: "notes", root: "/shipped", claims: "pi.notes" },
-		{ name: "copy", root: "/own", claims: "pi.notes" },
-	]);
-	const candidates = snapshot.verdicts.map((v) => v.candidate);
-	const shipped = candidates[0]!;
-	const verdicts = judgeFolders([{ ...shipped, root: { ...shipped.root, origin: "earendil" } }, candidates[1]!]);
-	const rows = pluginRows(
-		{ ...snapshot, verdicts, rows: snapshot.rows.map((r, i) => ({ ...r, verdict: verdicts[i]!.verdict })) },
-		running(["notes", "/shipped", "pi.notes"]),
-	);
-	const name = "pi.notes" as PluginName;
-	assert.equal(rows.byName(name)?.plugin, "notes");
-	assert.equal(said(rows.scopeOf(name)), "scope /shipped/notes");
+	it("refuses moved for a folder some kind runs under another Chord name (its link renamed), named now or not", () => {
+		const snapshot = snapshotOf([{ name: "a", root: "/own", claims: X }]);
+		// Every kind runs the same folder as `old`, which served no name: a build of `a` would leave `old` running.
+		const renamed: AppliedIdentity = {
+			kinds: { worker: [{ plugin: "old" as PluginPath, root: "/own", dir: "/own/a", name: null }] },
+		};
+		const rows = pluginRows(snapshot, renamed);
+		assert.equal(said(rows.scopeOf(X)), "moved", "the named winner");
+		assert.equal(said(rows.folderScope("a" as PluginPath, "/own")), "moved", "the folder alone");
+		// A single-file plugin's folder is its whole root, which every single file there shares: left out.
+		const files = {
+			...snapshot,
+			verdicts: snapshot.verdicts.map((verdict) => ({
+				...verdict,
+				candidate: { ...verdict.candidate, plugin: { ...verdict.candidate.plugin, layout: "file" as const } },
+			})),
+		};
+		assert.equal(said(pluginRows(files, renamed).folderScope("a" as PluginPath, "/own")), "scope /own/a");
+	});
+
+	it("a copy refused for a reserved name claims nothing: the shipped plugin is the name's scope", () => {
+		const snapshot = snapshotOf([
+			{ name: "notes", root: "/shipped", claims: "pi.notes" },
+			{ name: "copy", root: "/own", claims: "pi.notes" },
+		]);
+		const candidates = snapshot.verdicts.map((v) => v.candidate);
+		const shipped = candidates[0]!;
+		const verdicts = judgeFolders([{ ...shipped, root: { ...shipped.root, origin: "earendil" } }, candidates[1]!]);
+		const rows = pluginRows(
+			{ ...snapshot, verdicts, rows: snapshot.rows.map((r, i) => ({ ...r, verdict: verdicts[i]!.verdict })) },
+			running(["notes", "/shipped", "pi.notes"]),
+		);
+		const name = "pi.notes" as PluginName;
+		assert.equal(rows.byName(name)?.plugin, "notes");
+		assert.equal(said(rows.scopeOf(name)), "scope /shipped/notes");
+	});
 });

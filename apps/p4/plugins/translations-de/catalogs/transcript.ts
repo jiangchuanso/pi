@@ -37,7 +37,6 @@ export const catalog = {
 	namespace: "pi.transcript",
 	locale: "de",
 	messages: {
-		plugin: "Gesprächsverlauf",
 		sessionView: "Unterhaltung",
 		denied: "Du kannst diese Unterhaltung nicht lesen.",
 		missing: "Diese Unterhaltung ist hier nicht vorhanden.",
@@ -134,6 +133,12 @@ export const catalog = {
 		stopCommand: "Agent stoppen",
 		stopRun: "Lauf stoppen",
 		detailCommand: "Detailgrad…",
+		compactCommand: "Kontext zusammenfassen…",
+		compactTitle: "Eigene Anweisungen für die Zusammenfassung (optional)",
+		compactNow: "Jetzt zusammenfassen",
+		compactWith: (instructions: string) => `Zusammenfassen mit: ${instructions}`,
+		commandsTitle: "Befehle",
+		compactHint: "[Anweisungen] · Den Kontext der Sitzung von Hand zusammenfassen",
 		close: "Schließen",
 		draftNotSaved:
 			"Dieser Entwurf kann auf diesem Gerät nicht gespeichert werden: Der Browserspeicher ist voll oder deaktiviert.",

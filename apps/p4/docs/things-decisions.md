@@ -2501,7 +2501,8 @@ builds it.
        tick's and `one`'s sources) stores the declared plugin name, taken from the kind's name (`pluginOfName`:
        everything before its last dot), never Chord's name of the plugin. Two brands: `PluginName` (declared:
        `plugin().name`, `pluginOfName`; stored sources, kind views, plugin titles) and `PluginPath` (Chord's: its
-       folder's path in its root; the Plugins tab, marks, reports; never stored). `pluginTitle` takes the declared name.
+       folder's path in its root; the Plugins tab, marks, reports; never stored). A plugin's title is its manifest's,
+       read by its declared name (`PluginInfo`; `pluginTitle` is gone).
      - **Diagnostics name a plugin as it declares itself:** a binding refusal (`thingAs`; `useThingAs` on the page,
        which went with ERNDL-1789) and an interface load report say which plugin to update by its declared name
        (`pluginOfName` of the kind or interface, server and page alike); Chord's name of the folder appears only where
@@ -2818,7 +2819,8 @@ builds it.
      **the Super Admin plugin is removed.** `plugins/admin`, its app token `AdminApp` (`/v1`), its tests and bench, and
      the page helpers only it used (`AccountTreeIcon`, `useLongPress`, `/v1/web`) go. Nothing in the UI led to it any
      more (no switcher entry, tile, Opens with or account menu item). The owner's Plugins page is the chrome's
-     `PluginsPage`, which the coding app hosts (`~plugins`) and the Plugins chip and Pi's Settings open. Kept as
+     `PluginsPage`, which the coding app hosts (`~plugins`) and the Plugins chip and Pi's Settings open (since the
+     chrome's own unlisted Plugins app, `pi.chrome.plugins`, ERNDL-1838). Kept as
      extension points for other apps: the layout plugin's pane grid (`PaneLayout`, `useStoredGrid`, the tree helpers,
      `startPaneDrag`), `HostedView` and `ViewHostProvider`, `useWorkspaceDrag` and `useMoveDrop` (since gone, ERNDL-1789), `appView`'s
      `listed: false`, and the owner flag on Pi's owner row (the control plugin's admission). Stored data: none on the

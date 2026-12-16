@@ -1,18 +1,15 @@
-// The owner's Plugins page (`PluginsPage`'s component, target §21, "Plugins"): the plugins of `pi.control.plugins`.
+// The owner's Plugins page, the chrome's Plugins app (`PluginsApp`, target §21, "Plugins"): the plugins of
+// `pi.control.plugins`, each row a link to its plugin's view (`plugin-view.tsx`) at its own address
+// (`plugins-route.ts`).
 // The Restart button shows only where a supervisor runs the server (`p4 start`): a foreground `p4 server` only stops on
 // a restart. After a restart the page comes back on the new base: Chord reloads a page whose base changed.
 // Anyone but an owner sees nothing: the object admits only an owner, so nobody else holds it.
 
 import { Button, Heading, InlineCode, Stack, Text } from "@earendil-works/elanor-react";
+import type { ApplyRecord, Context, PluginMarks, PluginsPolicy } from "@earendil-works/p4/v1";
+import type { ControlPlugins, PluginEntry, PluginEntryState, PluginsStatus } from "@earendil-works/p4/v1/control";
 import {
-	type ApplyRecord,
-	appendedPath,
-	type PluginMarks,
-	type PluginPath,
-	type RunningHost,
-} from "@earendil-works/p4/v1";
-import type { ControlPlugins, FailingPlugin, PluginEntry, PluginEntryState } from "@earendil-works/p4/v1/control";
-import {
+	type AppProps,
 	ConfirmSheet,
 	ErrorLine,
 	type Held,
@@ -24,24 +21,44 @@ import {
 	useAction,
 	useLinkHref,
 	useMessages,
-	useMessageText,
-	useRegistry,
 	useSheet,
 	ValueRow,
 	WarningIcon,
 } from "@earendil-works/p4/v1/web";
-import { PluginTitles, useDialog } from "@earendil-works/p4/v1/web/kit";
-import { type ComponentType, useCallback, useState } from "react";
+import { pluginIcon, usePluginWords } from "@earendil-works/p4/v1/web/kit";
+import { type ComponentType, useState } from "react";
 import { type ChromeWords, messages } from "./messages.ts";
+import { Lines, PluginShown, rowWords } from "./plugin-view.tsx";
 import { chipShort, PLUGINS_PAGE, useOwnerPlugins, usePluginsChip } from "./plugins-chip.tsx";
 import styles from "./plugins-page.module.css";
+import { idOfRow, type PluginsRoute, pluginsPath } from "./plugins-route.ts";
+import { StateWord } from "./state-word.tsx";
 
-/** The page (see the file's head); `titled: "host"`, without its icon and title (the host's header names it). */
-export function PluginsPage({ titled }: { readonly titled?: "host" }) {
+/** The chrome's Plugins app (`PluginsApp`, unlisted): the page (see the file's head) below the title bar. */
+export function PluginsAppView({ route }: AppProps<PluginsRoute>) {
+	return (
+		<div className={styles.app} data-chrome-plugins-app="">
+			<PluginsPage route={route} />
+		</div>
+	);
+}
+
+/** The page at its address: the list, a plugin's view or one of its topics (see the file's head). */
+export function PluginsPage({ route }: { readonly route: AppProps<PluginsRoute>["route"] }) {
+	const { value } = route;
+	return value.kind === "list" ? (
+		<PluginsList />
+	) : (
+		<PluginShown id={value.id} route={route} topic={value.kind === "topic" ? value.topic : undefined} />
+	);
+}
+
+/** The list (see the file's head), once the owner's plugins are held. */
+function PluginsList() {
 	const plugins = useOwnerPlugins(PLUGINS);
 	switch (plugins.kind) {
 		case "ready":
-			return <Plugins held={plugins.held} titled={titled} />;
+			return <Plugins held={plugins.held} />;
 		case "failed":
 			return <ErrorLine text={plugins.error} />;
 		// Loading, or anyone but an owner (who holds nothing, so it stays loading), or the object refusing them.
@@ -50,8 +67,27 @@ export function PluginsPage({ titled }: { readonly titled?: "host" }) {
 	}
 }
 
+/** The server's status in the page's words: the chip's, a restart naming its base files (else the policy's change). */
+function statusText(status: PluginsStatus, base: readonly string[], t: ChromeWords): string {
+	switch (status.kind) {
+		case "failed":
+			return t("pluginsFailed", status.count);
+		case "policy":
+			return t("policyProblem");
+		case "restart":
+			// Base files changed, else the device policy over plugins did.
+			return base.length > 0 ? t("restartWhy", restartWhy(base)) : t("restartPolicyWhy");
+		case "changed":
+			return t("changesToApply", status.count);
+		case "updates":
+			return t("updatesAvailable", status.count);
+		case "none":
+			return t("allRunning");
+	}
+}
+
 /** What the page reads of the owner's plugins. */
-const PLUGINS = ["plugins", "problems", "marks", "failing", "lastApply", "supervised", "policy"] as const;
+const PLUGINS = ["status", "plugins", "problems", "marks", "lastApply", "supervised", "policy"] as const;
 
 /**
  * Pi's "This Pi → Plugins" row (`PiSettings`, the owners' group of Pi's Settings face): its state in a few words when
@@ -73,95 +109,56 @@ export function PluginsSettingRow() {
 	);
 }
 
-/** One plugin folder as the list shows it: its row, state, title and icon. */
+/** One plugin folder as the list shows it: its row, state, title, icon and its view's address. */
 type Listed = {
 	readonly row: PluginEntry;
 	readonly state: PluginEntryState;
 	readonly title: string;
 	readonly Icon: ComponentType;
+	readonly href: string;
 };
 
 /** What the page shows of the held object (see the file's head). */
-function Plugins({
-	held,
-	titled,
-}: {
-	readonly held: Held<typeof ControlPlugins, typeof PLUGINS>;
-	readonly titled: "host" | undefined;
-}) {
+function Plugins({ held }: { readonly held: Held<typeof ControlPlugins, typeof PLUGINS> }) {
 	const { t } = useMessages(messages);
-	const text = useMessageText();
-	const titles = useRegistry(PluginTitles);
-	const { plugins, problems, marks, failing, lastApply, supervised, policy } = held.data;
+	const words = usePluginWords();
+	const { status, plugins, problems, marks, lastApply, supervised, policy } = held.data;
 	const action = useAction(held);
 	const more = useAction(held);
-	// Whether the restart's confirm is open.
-	const [asking, setAsking] = useState(false);
-	// The marks when a restart answered: "Restarting…" until the server back sends its own (a page whose base changed
-	// reloads instead).
-	const [restartedAt, setRestartedAt] = useState<PluginMarks | undefined>(undefined);
 	const sheet = useSheet();
-	// The folder whose sheet is open, by its row's key: its sheet is its own `PluginDialog`'s, so a folder gone from the
-	// list takes its sheet (and the sheet's history entry) with it.
-	const [shown, setShown] = useState<RowKey | undefined>(undefined);
-	const closeShown = useCallback(() => setShown(undefined), []);
+	const href = useLinkHref();
 	const listed: Listed[] = plugins.rows
-		.map((row) => {
-			// A chosen plugin's own page titles it; a refused or shadowed folder (also one whose old code still runs, which
-			// that page's title would name) its manifest's title; else its folder in words.
-			const chosen =
-				row.state.kind !== "refused" && row.state.kind !== "refused_running" && row.state.kind !== "shadowed";
-			const titled = chosen ? titles?.byPath.get(row.plugin) : undefined;
-			return {
-				row,
-				state: row.state,
-				title: titled === undefined ? (row.manifest?.title ?? inWords(row.plugin)) : text(titled.title),
-				Icon: titled?.icon ?? ShapesIcon,
-			};
-		})
+		.map((row) => ({
+			row,
+			state: row.state,
+			title: rowWords(row, words).title,
+			Icon: pluginIcon(row.manifest?.icon ?? null),
+			href: href(pluginsPath({ kind: "view", id: idOfRow(row) })),
+		}))
 		.sort((a, b) => STATE_ORDER[a.state.kind] - STATE_ORDER[b.state.kind] || a.title.localeCompare(b.title));
-	// Counted over the whole marks and failures, never over the rows loaded so far or their verdicts: what an apply would
-	// take (the plugins changed or needing install, a failed build Chord keeps changed among them), and what fails now.
+	// What an apply would take, counted over the whole marks, never over the rows loaded so far or their verdicts: the
+	// plugins changed or needing install (a failed build Chord keeps changed among them).
 	const changes = new Set([...marks.dirty, ...marks.install]).size;
-	const failed = new Set(failing.rows.map(({ plugin }) => plugin)).size;
 	// The device policy over plugins: a change applies at the next start; a problem makes the next start refuse, so no
 	// restart is offered while it stands.
 	const { change } = policy;
 	const restartNeeded = marks.base.length > 0 || change.kind === "changed";
-	const status =
-		failed > 0
-			? t("pluginsFailed", failed)
-			: change.kind === "invalid"
-				? t("policyProblem")
-				: marks.base.length > 0
-					? t("restartWhy", restartWhy(marks.base))
-					: change.kind === "changed"
-						? t("restartPolicyWhy")
-						: changes > 0
-							? t("changesToApply", changes)
-							: t("allRunning");
-	const open = listed.find(({ row }) => row.plugin === shown?.plugin && row.root === shown.root);
+	const said = statusText(status, marks.base, t);
 	return (
 		<div className={styles.page} data-chrome-plugins="">
-			{titled === "host" ? (
-				<Text className={styles.hostStatus} data-chrome-plugins-status="">
-					{status}
-				</Text>
-			) : (
-				<div className={styles.head}>
-					<span className={styles.icon}>
-						<ShapesIcon />
-					</span>
-					<div className={styles.headText}>
-						<Heading className={styles.title} level={2}>
-							{t("plugins")}
-						</Heading>
-						<Text className={styles.status} data-chrome-plugins-status="">
-							{status}
-						</Text>
-					</div>
+			<div className={styles.head}>
+				<span className={styles.icon}>
+					<ShapesIcon />
+				</span>
+				<div className={styles.headText}>
+					<Heading className={styles.title} level={2}>
+						{t("plugins")}
+					</Heading>
+					<Text className={styles.status} data-chrome-plugins-status="">
+						{said}
+					</Text>
 				</div>
-			)}
+			</div>
 			{changes === 0 ? null : (
 				<div className={styles.apply}>
 					<Button
@@ -184,54 +181,27 @@ function Plugins({
 				</RowNote>
 			) : null}
 			{!restartNeeded ? null : (
-				<RowList data={{ "data-chrome-plugins-restart": "" }}>
-					<ValueRow
-						data={{ "data-chrome-plugins-restart-row": "" }}
-						Icon={WarningIcon}
-						label={t("restartNeeded")}
-						onChoose={() => sheet.open(RESTART)}
-						value={marks.base.length > 0 ? t("restartFileCount", marks.base.length) : t("restartPolicy")}
-					/>
-				</RowList>
-			)}
-			{!restartNeeded || supervised !== true || change.kind === "invalid" ? null : (
-				<div className={styles.apply}>
-					<Button
-						data-chrome-plugins-restart-go=""
-						disabled={asking || restartedAt === marks}
-						onClick={() => setAsking(true)}
-					>
-						{restartedAt === marks ? t("restarting") : t("restart")}
-					</Button>
-				</div>
-			)}
-			{asking ? (
-				<ConfirmSheet
-					act={t("restart")}
-					danger={false}
-					data={{ "data-chrome-plugins-restart-confirm": "" }}
-					onClose={() => setAsking(false)}
-					onConfirm={async (ctx) => {
-						await held.plain.restart({}, ctx);
-						setRestartedAt(marks);
-					}}
-					text={t("restartWhat")}
-					title={t("restartAsk")}
+				<RestartNeeded
+					change={change}
+					marks={marks}
+					restart={
+						supervised === true && change.kind !== "invalid" ? (ctx) => held.plain.restart({}, ctx) : undefined
+					}
 				/>
-			) : null}
+			)}
 			{policy.ownFolder.on ? null : (
 				<RowNote data={{ "data-chrome-plugins-own-folder": "" }}>
 					{t("ownFolderOff", policy.ownFolder.origin ?? "")}
 				</RowNote>
 			)}
 			<RowList data={{ "data-chrome-plugins-list": "" }}>
-				{listed.map(({ row, state, title, Icon }) => (
+				{listed.map(({ row, state, title, Icon, href: to }) => (
 					<ValueRow
 						data={{ "data-chrome-plugin": row.plugin, "data-chrome-plugin-state": state.kind }}
+						href={to}
 						Icon={Icon}
 						key={`${row.plugin}\0${row.root}`}
 						label={title}
-						onChoose={() => setShown({ plugin: row.plugin, root: row.root })}
 						value={state.kind === "loaded" ? undefined : <StateWord state={state} />}
 					/>
 				))}
@@ -269,14 +239,47 @@ function Plugins({
 					/>
 				</RowList>
 			)}
-			{open === undefined ? null : (
-				<PluginDialog
-					failing={failing.rows}
-					key={`${open.row.plugin}\0${open.row.root}`}
-					listed={open}
-					onClose={closeShown}
+			{sheet.isOpen(LAST_APPLY) && lastApply !== null ? (
+				<SheetFrame onClose={sheet.close} title={t("lastApply", lastApply.seq)}>
+					<LastApply record={lastApply} />
+				</SheetFrame>
+			) : null}
+		</div>
+	);
+}
+
+/** The page's own sheet: the last apply (Restart needed's is its `RestartNeeded`'s). */
+const LAST_APPLY = "last-apply";
+
+/**
+ * "Restart needed" while there is a reason (base files changed, the device policy over plugins changed): its row and
+ * the sheet listing each reason apart, and Restart while one is offered (`restart`: a supervisor runs the server and the
+ * next start wouldn't refuse). Each part is mounted only while it applies, so a sheet or a confirm whose reason went
+ * goes with its history entry, and a Restart withdrawn and offered again asks afresh.
+ */
+function RestartNeeded({
+	change,
+	marks,
+	restart,
+}: {
+	readonly change: PluginsPolicy["change"];
+	readonly marks: PluginMarks;
+	readonly restart: ((ctx: Context) => Promise<unknown>) | undefined;
+}) {
+	const { t } = useMessages(messages);
+	const sheet = useSheet();
+	return (
+		<>
+			<RowList data={{ "data-chrome-plugins-restart": "" }}>
+				<ValueRow
+					data={{ "data-chrome-plugins-restart-row": "" }}
+					Icon={WarningIcon}
+					label={t("restartNeeded")}
+					onChoose={() => sheet.open(RESTART)}
+					value={marks.base.length > 0 ? t("restartFileCount", marks.base.length) : t("restartPolicy")}
 				/>
-			)}
+			</RowList>
+			{restart === undefined ? null : <RestartControl marks={marks} restart={restart} />}
 			{sheet.isOpen(RESTART) ? (
 				<SheetFrame onClose={sheet.close} title={t("restartNeeded")}>
 					<Stack data-chrome-plugins-restart-sheet="" gap="small">
@@ -294,21 +297,55 @@ function Plugins({
 					</Stack>
 				</SheetFrame>
 			) : null}
-			{sheet.isOpen(LAST_APPLY) && lastApply !== null ? (
-				<SheetFrame onClose={sheet.close} title={t("lastApply", lastApply.seq)}>
-					<LastApply record={lastApply} />
-				</SheetFrame>
-			) : null}
-		</div>
+		</>
 	);
 }
 
-/** The page's own sheets: Restart needed's files, the last apply (a plugin's is its `PluginDialog`'s). */
+/** Restart needed's own sheet: the reasons. */
 const RESTART = "restart";
-const LAST_APPLY = "last-apply";
 
-/** A row's key: its Chord name and its root (a copy shadowed in a stack shares its winner's Chord name). */
-type RowKey = { readonly plugin: PluginPath; readonly root: string };
+/** Restart, asking first in the one confirm; "Restarting…" once it answered, until the server back sends new marks. */
+function RestartControl({
+	marks,
+	restart,
+}: {
+	readonly marks: PluginMarks;
+	readonly restart: (ctx: Context) => Promise<unknown>;
+}) {
+	const { t } = useMessages(messages);
+	// Whether the restart's confirm is open.
+	const [asking, setAsking] = useState(false);
+	// The marks when a restart answered: "Restarting…" until the server back sends its own (a page whose base changed
+	// reloads instead).
+	const [restartedAt, setRestartedAt] = useState<PluginMarks | undefined>(undefined);
+	return (
+		<>
+			<div className={styles.apply}>
+				<Button
+					data-chrome-plugins-restart-go=""
+					disabled={asking || restartedAt === marks}
+					onClick={() => setAsking(true)}
+				>
+					{restartedAt === marks ? t("restarting") : t("restart")}
+				</Button>
+			</div>
+			{asking ? (
+				<ConfirmSheet
+					act={t("restart")}
+					danger={false}
+					data={{ "data-chrome-plugins-restart-confirm": "" }}
+					onClose={() => setAsking(false)}
+					onConfirm={async (ctx) => {
+						await restart(ctx);
+						setRestartedAt(marks);
+					}}
+					text={t("restartWhat")}
+					title={t("restartAsk")}
+				/>
+			) : null}
+		</>
+	);
+}
 
 /**
  * The order of the rows by state: failed first, then refused, needing install and changed, running (on or off), shadowed
@@ -327,122 +364,12 @@ const STATE_ORDER: Record<PluginEntryState["kind"], number> = {
 	shadowed: 5,
 };
 
-/** A folder's name in words, for a plugin without a title: "host-bridge" is "Host bridge". */
-function inWords(path: string): string {
-	// machine-paths: a plugin's folder name in its root (`acme-suite/stats`), never a machine's path.
-	const words = path.split("/").at(-1)?.replaceAll("-", " ") ?? path;
-	return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 /** Why a restart is needed: the one base file changed, or the first and how many more. */
 function restartWhy(files: readonly string[]): string {
 	const name = (file: string) => file.split("/").slice(-2).join("/");
 	const [first] = files;
 	if (first === undefined) return "";
 	return files.length === 1 ? name(first) : `${name(first)} +${files.length - 1}`;
-}
-
-/** A plugin's state in a short word, at its row's end. */
-function StateWord({ state }: { readonly state: PluginEntryState }) {
-	const { t } = useMessages(messages);
-	const word = stateWord(state, t);
-	return (
-		<span className={styles.state} data-state={state.kind}>
-			{word}
-		</span>
-	);
-}
-
-/** `state` in a short word. */
-function stateWord(state: PluginEntryState, t: ChromeWords): string {
-	switch (state.kind) {
-		case "failed":
-			return state.changedSince ? t("stateFailedChanged") : t("stateFailed");
-		case "changed":
-			return t("stateChanged");
-		case "needs_install":
-			return t("stateInstall");
-		case "loaded":
-			return t("stateRunning");
-		case "refused":
-			return t("stateRefused");
-		case "refused_running":
-			return t("stateRefusedRunning");
-		case "shadowed":
-			return t("stateShadowed");
-		case "off":
-			return t("stateOff");
-		case "off_pending":
-			return t("stateOffPending");
-		case "on_pending":
-			return t("stateOnPending");
-	}
-}
-
-/** A plugin's sheet while it is listed, open from its mount; `onClose` once it ended (closed, Back, the plugin gone). */
-function PluginDialog({
-	listed,
-	failing,
-	onClose,
-}: {
-	readonly listed: Listed;
-	readonly failing: readonly FailingPlugin[];
-	readonly onClose: () => void;
-}) {
-	const dialog = useDialog(onClose);
-	if (!dialog.open) return null;
-	return (
-		<SheetFrame onClose={dialog.sheet.close} title={listed.title}>
-			<PluginSheet failing={failing} listed={listed} />
-		</SheetFrame>
-	);
-}
-
-/** A plugin's sheet: where it is, its state (why refused, what shadows it), what fails of it on each host (of `failing`). */
-function PluginSheet({ listed, failing }: { readonly listed: Listed; readonly failing: readonly FailingPlugin[] }) {
-	const { t } = useMessages(messages);
-	const { row, state } = listed;
-	const hostName = (host: RunningHost) =>
-		host.kind === "server" ? t("hostServer") : host.kind === "web" ? t("hostPage") : t("hostSession");
-	const failed = failing.filter((each) => each.plugin === row.plugin);
-	return (
-		<div data-chrome-plugin-sheet={row.plugin}>
-			<RowList>
-				<ValueRow label={t("pluginState")} value={<StateWord state={state} />} />
-			</RowList>
-			{state.kind === "refused" || state.kind === "refused_running" ? (
-				<Stack gap="xSmall">
-					<RowHeading>{t("refusedWhy")}</RowHeading>
-					<Lines lines={[state.reason]} />
-				</Stack>
-			) : null}
-			{state.kind === "shadowed" ? (
-				<Text data-chrome-plugin-shadowed="">
-					{t(
-						"shadowedBy",
-						state.by.kind === "row"
-							? (appendedPath(state.by.root, state.by.plugin) ?? state.by.plugin)
-							: state.by.path,
-					)}
-				</Text>
-			) : null}
-			<RowHeading>{t("pluginFolder")}</RowHeading>
-			<Text className={styles.root}>
-				<InlineCode>{appendedPath(row.root, row.plugin)}</InlineCode>
-			</Text>
-			{failed.map(({ host, hostKey, lines }) => (
-				<Stack gap="xSmall" key={hostKey}>
-					<RowHeading>{t("failsOn", hostName(host))}</RowHeading>
-					<Lines lines={lines} />
-				</Stack>
-			))}
-		</div>
-	);
-}
-
-/** Lines as given (Chord's failure lines, file names), each on its own, wrapping. */
-function Lines({ lines }: { readonly lines: readonly string[] }) {
-	return <pre className={styles.lines}>{lines.join("\n")}</pre>;
 }
 
 /** The last apply as recorded: each step's hosts and their outcome, the step that stopped it, what needs a restart. */

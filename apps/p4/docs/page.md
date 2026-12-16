@@ -71,34 +71,29 @@ thingPage(self, DocumentKind, {
 	title: messages.message("kindTitle"),
 	icon: DraftIcon,
 	views: [
-		{
-			id: DocumentView,
-			title: messages.message("view"),
-			area: "main",
-			component: DocumentScreen,
-			read: DOCUMENT_READ,
-			route: DocumentRoute,
-		},
+		{ id: DocumentView, title: messages.message("view"), area: "main", component: DocumentScreen, read: DOCUMENT_READ },
 	],
 });
 
 // plugins/markdown-documents/document-view.tsx (shortened)
-export const DOCUMENT_READ = ["newest"] as const;
+// Nothing in the hold's first answer: the text opens as a session of its own. A view drawing a member names it here
+// (`read: ["list"]`), and `held.data.list` is there on its first render.
+export const DOCUMENT_READ = [] as const;
 
-export function DocumentScreen({
-	thing,
-	held,
-	route,
-}: ThingViewProps<typeof DocumentKind, typeof DOCUMENT_READ, ShownVersion>) {
-	const { newest } = held.data; // there: the first answer carries it
+export function DocumentScreen({ thing, held }: ThingViewProps<typeof DocumentKind, typeof DOCUMENT_READ>) {
+	const text = useCollabText(DocumentText, held.can.read, held.can.write); // the live text, while mounted
 	const write = held.can.write; // undefined without Write: no Edit
 	// …
 }
 
-function Editor({ draft, write }: { readonly draft: Draft; readonly write: Write }) {
+function Editing({ text, write }: { readonly text: OpenText; readonly write: Write }) {
 	const action = useAction(write);
+	// Done: back to reading once every edit made is the owner's.
+	const done = async () => {
+		if ((await action.run(() => text.session.flush())).kind === "done") onDone();
+	};
 	// …
-	<Button onClick={() => void action.run((ctx) => savedVersion(write, draft, ctx))}>{t("save")}</Button>;
+	<Button disabled={action.pending} onClick={() => void done()}>{t("done")}</Button>;
 }
 ```
 
@@ -155,11 +150,11 @@ only what is surely read: a conditional read (`flag ? ["list"] : ["list", "order
 alternative read it, a widened read (`string[]`) gives its members as optional.
 
 ```tsx
-const hold = useThing(DocumentKind, workspace, document, ["newest"]); // document undefined: nothing held, loading
+const hold = useThing(DocumentKind, workspace, document, ["text"]); // document undefined: nothing held, loading
 if (hold.kind !== "ready") return <Status hold={hold} />;
 const { held } = hold;
-held.data.newest; // the members `read` names, all there
-held.can.write?.writeVersion; // a tick's snapshot: its members and methods, undefined without the tick
+held.data.text; // the members `read` names, all there (here the text's log window)
+held.can.write?.writeText; // a tick's snapshot: its members and methods, undefined without the tick
 held.plain; // what no tick gives (a document's ticks give every member), for anyone let in (state, method and event
 // members: a local contract's keyed, queries, ordered and cached members are never on a snapshot)
 ```
@@ -254,7 +249,14 @@ const agent = useSessionAgent(session, ["main"]); // the composer: its conversat
   attach) may be out together. `test/api-surface.test.ts` refuses the name in every
   file a plugin's page facet reaches (its `web.tsx` and `contract.web.ts` and their relative imports, `.ts` helpers
   too, tests aside). The base's own hooks under `src/` (`usePagedHold`'s `more`, the held store, page slots,
-  `useAction` itself) are the one exception.
+  `useAction` itself, `useCollabText`) are the one exception.
+- **A shared text** (target-api §4, "A text per thing"): `useCollabText(Text, held.can.read, held.can.write)` opens
+  the text's session while the component is mounted, one per held reference: its calls (the log's follow, a batch a
+  frame, the cursor) are the hook's own, made with the page's background context and ended with the component (a
+  close drains the edits first); a grant change keeps the session and `writable` follows Write. `<TextEditor text
+  language label className />` draws it (CodeMirror in a shadow root: the page's CSP refuses the `<style>` it would
+  add) and shows a refused edit's words under it; a component that leaves editing awaits `text.session.flush()` in its
+  action, so the last keystroke is the owner's before it goes.
 
 ```tsx
 // wrong: no pending, the refusal goes nowhere, and nothing keeps the object held while the call is out
@@ -394,13 +396,13 @@ data only (`SlotValue`: no functions, so what acts on it is a plain module funct
 per part (a session, a thing) kept by the base for the page's life.
 
 ```ts
-// plugins/markdown-documents/draft.ts, document-view.tsx
-export const DocumentDraft = markdownDocumentsWeb.pageSlot<Draft | null>("draft", {
-	initial: null,
-	stored: { version: 1, schema: nullable(DraftValue), evict: "last" },
+// plugins/markdown-documents/editing.ts, document-view.tsx
+export const DocumentEditing = markdownDocumentsWeb.pageSlot<boolean>("editing", {
+	initial: false,
+	stored: { version: 1, schema: bool() },
 });
-const [draft, setDraft] = usePageSlot(DocumentDraft, document); // useState's pair
-slotOf(host, DocumentDraft, document).set(null); // the same outside React: read, set, subscribe, remove
+const [editing, setEditing] = usePageSlot(DocumentEditing, document); // useState's pair
+slotOf(host, DocumentEditing, document).set(false); // the same outside React: read, set, subscribe, remove
 ```
 
 - A primitive slot without `stored` names its type: `pageSlot<boolean | undefined>("fold", { initial: undefined })`.
@@ -474,7 +476,7 @@ The rules (whole or paged, no caps, `more`): [plugins.md](plugins.md) §7. On th
   id (`IdOf<typeof Kind>`), or `undefined`: narrow the row by its kind and hold it in the row's component.
 
   ```tsx
-  const hold = useThing(DocumentKind, ws, idOf(DocumentKind, row), ["newest"]); // another kind's row: nothing held
+  const hold = useThing(DocumentKind, ws, idOf(DocumentKind, row), ["text"]); // another kind's row: nothing held
   ```
 
 ## Memo and keys
@@ -603,12 +605,15 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   switcher, no app's or screen's name: the bar names nothing itself (an app's own rail says where the page is; apps are
   switched from the main area, ⌘K's Switch app and the host's Back and Forward). Never draw a bar of your own. A control
   that must stay in reach while the main area changes (the coding app's ☰ on a phone, where its rail has no room) goes
-  in a `TitleBarItem { children }` of its own (`/v1/web/chrome`), at the bar's start; the bar has no title. An item
-  renders where you declare it, so it keeps your context. The bar shows the items in tree order, your frame's before
+  in a `TitleBarItem { children }` of its own (`/v1/web/chrome`), at the bar's start. A screen that nothing else names
+  where the reader can see it (the coding app's session while its rail is out of view: a phone, a collapsed sidebar)
+  names itself with `TitleBarTitle { title, subtitle?, icon? }`, after the items, taking only the room they leave
+  (truncated, without its icon below 8rem, gone below 4rem); the latest mounted shows, and with none the bar has no title. Both render where you declare them, so they keep
+  your context. The bar shows the items in tree order, your frame's before
   your screen's; what doesn't fit folds into ⋯ from the end, the deepest and last declared first, at both widths: no
   width checks of your own. Several controls share an item only when they must stay together (they fold as one). Inside
-  a hosted view an item renders nothing. A screen names itself in its content where it needs a name (a Settings face's
-  own head). Everything else is content below the bar, clear of the window's controls (recipes.md, "I want a control in
+  a hosted view an item or a title renders nothing. Otherwise a screen names itself in its content where it needs a
+  name (a Settings face's own head). Everything else is content below the bar, clear of the window's controls (recipes.md, "I want a control in
   the window's title bar"). **A control on every page** (a font switcher, a status of your plugin's) is a `TitleBarItem`
   your page hold renders (`pageHold`, "The first wave"): the frame renders the page's holds inside the bar's state after
   the app and its screen, so the item shows in the bar wherever the page is, after the app's and the screen's items, and
@@ -1051,17 +1056,18 @@ useEffect(() => {
 ```
 
 **A method's answer shown.** An answer fetched in an effect is stale at once: another's change never reaches it, and
-two answers race. Show the member the hold follows; a method that reads now (a document's `readVersion`) is for a
-reader that follows nothing, an agent's tool, or for what never changes (a version once written).
+two answers race. Show what the hold follows; a method that reads now (a document's `readText`) is for a reader that
+follows nothing, an agent's tool, or for what never changes (a widget's version once written).
 
 ```tsx
-// wrong: the newest read now, kept in state
-const [newest, setNewest] = useState<VersionRow | undefined>();
+// wrong: the text read now, kept in state
+const [markdown, setMarkdown] = useState<string | undefined>();
 useEffect(() => {
-	void action.run(async (ctx) => setNewest(await read.readVersion({}, ctx)));
+	void action.run(async (ctx) => setMarkdown((await read.readText({}, ctx)).markdown));
 }, [read]);
-// right: the followed member, named in the view's `read`: its first answer carries it, each change renders it
-const { newest } = held.data;
+// right: the text followed (a shared text opens as a session, `useCollabText`; a followed member is named in the view's
+// `read`, its first answer carrying it): each change renders it
+const text = useCollabText(DocumentText, held.can.read, held.can.write);
 ```
 
 **A sheet closed or a move made after its opening ended.** An answer that lands after the person closed the sheet
@@ -1213,7 +1219,7 @@ useCommand(MoveSession, () => ({ page: <MoveToPage session={workspace} /> })); /
 | Ticks decide what is offered | `plugins/things/workspace-settings.tsx` (`Manage`: `held.can.<tick>` per row) |
 | An action's failure in the plugin's words | `plugins/chrome/sign-out.ts`, `plugins/chrome/me-modal-route.tsx` (Sign out in `DesktopMe`, `PhoneMe`) |
 | The viewport's form; a persisted layout on a stored page slot (`parse` for a recursive shape, `remove` for a denied target) | `plugins/layout/pane-layout.tsx` (`PaneLayout`), `plugins/layout/tree.ts`, `plugins/coding/area-grid.ts` (`Areas`, `parseAreaGrid`), `plugins/coding/session-frame.tsx` |
-| The window's title bar: items rendered where declared, shown in the chrome's bar in tree order (an inert marker each), what doesn't fit folded into ⋯ (a container per item, moved, never mounted again) | `plugins/chrome/title-bar.tsx`, `plugins/chrome/title-bar-items.tsx`, `plugins/chrome/title-bar-fold.ts`, `plugins/chrome/title-bar-more.tsx`; an app's item, ☰ on a phone, `plugins/coding/app-frame.tsx`; a control on every page `test/plugins/bar-hold/web.tsx`, the holds inside the bar's state `plugins/chrome/frame.tsx` (`Frame`) |
+| The window's title bar: items rendered where declared, shown in the chrome's bar in tree order (an inert marker each), what doesn't fit folded into ⋯ (a container per item, moved, never mounted again) | `plugins/chrome/title-bar.tsx`, `plugins/chrome/title-bar-items.tsx`, `plugins/chrome/title-bar-fold.ts`, `plugins/chrome/title-bar-more.tsx`; an app's item, ☰ on a phone, `plugins/coding/app-frame.tsx`; a title only while the rail is out of view `plugins/coding/screen-title.tsx`; a control on every page `test/plugins/bar-hold/web.tsx`, the holds inside the bar's state `plugins/chrome/frame.tsx` (`Frame`) |
 | An app's chrome kept mounted (a drawer's `keepMounted`), each part holding what it draws; a sheet closed on widening | `plugins/coding/app-frame.tsx`, `plugins/coding/rail-sections.tsx` (`OwnLevel`, `RowLevel`: a component per open level), `plugins/coding/rail-data.tsx` (`FRAME_LEVELS`) |
 | A list sorted once per change | `plugins/coding/rail-model.ts` (`levelModel`, cached by its held level) |
 | A headless model and dumb views: the rules a pure function of plain inputs, a gathering hook, the look as component tokens over the model, named states as fixtures | `plugins/coding/rail-model.ts`, `rail-data.tsx`, `rail-view.tsx`; `plugins/coding/fixtures/`; apps.md "Built so the look can change" |

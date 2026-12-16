@@ -1,9 +1,9 @@
 # Pi for macOS (p4)
 
 The macOS app of p4: native windows that show the page of a Pi running on this Mac, each signed in as its owner, with
-the window buttons, Back and Forward and the Pi switcher floating over the page and the page told where they are (its
-safe areas); File > New Window opens another, the switcher switches a window to another of this Mac's Pis. The plan and
-the decisions are in ERNDL-1084 ("macOS app: skeleton") and, for several Pis, ERNDL-1693. SwiftUI with SwiftUI's
+the window buttons, Back and Forward, Home and the Pi switcher floating over the page and the page told where they are
+(its safe areas); File > New Window opens another, the switcher switches a window to another of this Mac's Pis. The plan
+and the decisions are in ERNDL-1084 ("macOS app: skeleton") and, for several Pis, ERNDL-1693. SwiftUI with SwiftUI's
 `WebView`, macOS 26.2 or newer (the first with WebKit 26.2, whose Navigation API p4's page needs), Apple Silicon only.
 
 ## Build and run
@@ -137,7 +137,7 @@ Until the page-shown signpost comes, the start test prints one page-shown time f
 
 ```sh
 scripts/package-app.sh       # build/Pi.app as it ships: p4's build, payload, unsigned app, signature, smoke test
-scripts/dmg.sh build/Pi.app  # build/dist/Pi.dmg from the signed app, at most 125 MB
+scripts/dmg.sh build/Pi.app  # build/dist/Pi.dmg from the signed app, at most 150 MB
 ```
 
 It needs the checkout installed (at the root: `npm ci --ignore-scripts`, then `npm run hydrate:model-data`), Node 26 on
@@ -166,7 +166,9 @@ with the hardened runtime and a secure timestamp. With `DEVELOPMENT_TEAM` set, t
 Developer ID Application certificate and a clean checkout of the app's commit: another kind (an "Apple Development"
 identity, for a local trial of the hardened runtime) signs, but fails the smoke test. Only these scripts sign a
 release; Xcode's own builds stay ad hoc without the hardened runtime (ERNDL-1326, decision 1). The app's entitlements
-(`App/Pi.entitlements`) are the camera and the microphone, which the hardened runtime refuses without them; Node's
+(`App/Pi.entitlements`) are the camera and the microphone, which the hardened runtime refuses without them, and Apple
+events, contacts, calendars (and reminders), photos and location, for the programs the agents run in the Pi's shell, which
+the system attributes to the app (their usage strings are in `Config/App.xcconfig`); Node's
 (`scripts/pins/node.entitlements`) are V8's JIT. Notarizing and stapling are CI's (ERNDL-1089). A release also needs the
 update channel in the environment, `PI_FEED_URL` and `PI_SPARKLE_PUBLIC_KEY`, for the build, which puts them into the
 app, and for the signature, which checks them ("Updates").
@@ -352,7 +354,7 @@ kind (signing alone adds the app's code seal and the payload's MANIFEST) from th
 - `files.tsv`, `packages.tsv`, `native.tsv`, `report.json` and `summary.md`, as `scripts/contents.ts`'s header
   describes them.
 - **Rules that fail the job:** native code that no list pins or that `lipo` cannot read. Sizes and file counts are
-  tracked, not limited (owner, 2026-12-12): the diff says how each component moved; the DMG's 125 MB is `dmg.sh`'s and
+  tracked, not limited (owner, 2026-12-12): the diff says how each component moved; the DMG's 150 MB is `dmg.sh`'s and
   verify's.
 - **A notice:** third-party packages at versions the checkout's `package-lock.json` does not hold.
 - **The diff** (`diff.md`, its baseline found by `scripts/previous-contents.sh`) warns, never fails, on what a person
@@ -457,7 +459,8 @@ Each window shows one Pi and can be switched to another in place:
   a new window, or bring forward the window showing it.
 - **The menus**: one SwiftUI view of the Pis (`PiMenuContent.swift`: a section per source, a line while it loads or
   failed, each Pi's state dot and name) in the switcher (`PiSwitcher.swift`: a toolbar menu after the window buttons and
-  Back and Forward, the window's Pi checked; the page gets it as the region `pi-switcher`, its titlebar area after it),
+  Back and Forward and Home, the window's Pi checked; the page gets it as the region `pi-switcher`, its titlebar area
+  after it),
   in File › New Window for Pi (`PiCommands.swift`, beside New Window ⌘N, on the front window's Pi) and in the Dock's
   menu (`NSHostingMenu` from the delegate: a pick brings forward a window showing the Pi, else opens one). ⌥ held as a
   Pi is picked opens it in a new window, read from the pick's own event (`NSApp.currentEvent`). A Pi's dot
@@ -470,8 +473,8 @@ Each window shows one Pi and can be switched to another in place:
 
 ## History: Back, Forward and Home
 
-The bar's first item, after the window buttons and before the switcher, is Back and Forward, as Finder's and Safari's:
-one group of two buttons (`PageHistory.swift`, with the History menu; its keys and the mouse's side buttons:
+The bar's first item, after the window buttons and before Home and the switcher, is Back and Forward, as Finder's and
+Safari's: one group of two buttons (`PageHistory.swift`, with the History menu; its keys and the mouse's side buttons:
 `PageShortcuts.swift`), always shown and disabled where there is nowhere to go. They move the window's page through its
 history inside its Pi, the person's Back that a browser's button gives, which p4's page already follows (an open sheet
 closes first): WebKit's back-forward list, one item at a time as WebKit's own Back, but only to a page of the Pi on its
@@ -489,6 +492,14 @@ list has it, so also a traversal (whose address may change before the list) and 
 (Back off a sheet), which no address change tells. The window holds its page's model weakly (`WindowPage`,
 PiWindow.swift): the view graph keeps a strong one past a switch and a close, and the page before would stay.
 
+- **Home in the bar**, right before the switcher (`HomeControl`, PageHistory.swift): the History menu's Home as a
+  button, always shown and disabled as that item is. Its image is the Pi logo, Elanor's monochrome mark (its logos
+  package, `sources/pi/mark-monochrome.svg`) as a custom symbol, `pi.logo` in PiKit's asset catalog
+  (`PiKit/Sources/Resources/Assets.xcassets`), so the bar tints it as the system's chevrons: the label colour, dimmed
+  while disabled, light or dark with the window. Its geometry is the mark's, unchanged; its size puts it 16 points tall
+  in the bar, each cell 4 points, so the pixel mark stays sharp (the symbol's file says how it was measured). macOS
+  draws it in one glass capsule with the switcher, as it groups adjacent toolbar items, and so it stays (owner,
+  2026-12-16; a fixed `ToolbarSpacer` in the navigation area would not part them anyway: measured).
 - **The History menu**, as Safari's: Home ⇧⌘H, Back ⌘[ and Forward ⌘] for the window in front. Home shows the Pi's home
   (`/`), as a window switched to the Pi shows it, through the bridge's `navigate`: no reload, a new history entry. Its
   keys are the app's: taken before the web view, which gives the page a key equivalent first, and a page may keep one
@@ -496,8 +507,8 @@ PiWindow.swift): the view graph keeps a strong one past a switch and a close, an
 - **The trackpad's swipe** (WebKit's, two fingers) while the page is shown.
 - **The mouse's side buttons** over the window and its full-screen bar, the fourth Back, the fifth Forward; the page no
   longer gets them as its own mouse events.
-- **The page keeps clear** of the group as of the switcher (`ToolbarControl.swift`): the region `back-forward`, the
-  titlebar area after the last control.
+- **The page keeps clear** of the group and of Home as of the switcher (`ToolbarControl.swift`): the regions
+  `back-forward` and `home`, the titlebar area after the last control.
 - No history menu on a long press yet: p4's documents are all titled "Pi", so a list of them would say nothing.
 
 ## Reload

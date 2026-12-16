@@ -292,11 +292,14 @@ describe("PluginSelection", () => {
 		const roots: SelectionRoot[] = [{ path: root, origin: "yours", required: false, layer: undefined }];
 		const selection = new PluginSelection(roots, NO_SOURCES_ROOT, "9.9.9");
 		const z = await folder(root, "z", polls);
-		assert.equal((await selection.judge(discovery(z), context)).verdicts[0]?.verdict.kind, "chosen");
+		const first = await selection.judge(discovery(z), context);
+		assert.equal(first.verdicts[0]?.verdict.kind, "chosen");
+		selection.adopt(first);
 		for (const save of ["{", "", '{"name":']) {
 			await writeFile(join(z.dir, "plugin.json"), save);
 			const a = await folder(root, "a", polls);
 			const judged = await selection.judge(discovery(a, z), context);
+			selection.adopt(judged);
 			assert.match(
 				judged.rows[0]?.verdict.kind === "refused" ? judged.rows[0].verdict.reason : "",
 				/is also claimed by .*\/z/,
@@ -308,6 +311,71 @@ describe("PluginSelection", () => {
 		const a = await folder(root, "a", polls);
 		const fresh = await selection.judge(discovery(a, elsewhere), context);
 		assert.equal(fresh.rows[0]?.verdict.kind, "chosen");
+	});
+
+	it("lists each copy Chord shadowed in a stack, by the row that shadows it or the broken folder's path, claiming nothing", async () => {
+		const own = join(scratch, "stack-own");
+		const shared = join(scratch, "stack-shared");
+		const roots: SelectionRoot[] = [
+			{ path: own, origin: "yours", required: false, layer: "own" },
+			{ path: shared, origin: "yours", required: false, layer: "shared" },
+		];
+		const selection = new PluginSelection(roots, NO_SOURCES_ROOT, "9.9.9");
+		const winner = await folder(own, "polls", polls.replace("acme.polls", "acme.votes"));
+		const copy = await folder(shared, "polls", polls);
+		const broken = await folder(shared, "tally", polls.replace("acme.polls", "acme.tally"));
+		const judged = await selection.judge(
+			{
+				plugins: [winner],
+				shadowed: [
+					{ plugin: copy, by: winner.dir },
+					{ plugin: broken, by: join(own, "tally") },
+				],
+				problems: [],
+			},
+			context,
+		);
+		assert.deepEqual(
+			judged.rows.map((row) => [row.plugin, row.root, row.verdict]),
+			[
+				["polls", own, { kind: "chosen" }],
+				["polls", shared, { kind: "shadowed", by: { kind: "row", plugin: "polls", root: own } }],
+				["tally", shared, { kind: "shadowed", by: { kind: "problem", path: join(own, "tally") } }],
+			],
+		);
+		assert.equal(judged.rows[1]?.manifest?.name, "acme.polls", "its own manifest, read for its row");
+		assert.deepEqual(judged.rows[1]?.warnings, [`shadowed by ${winner.dir}, which is another plugin: "acme.votes"`]);
+		assert.deepEqual(
+			judged.verdicts.map(({ claim }) => claim),
+			["acme.votes", undefined, undefined],
+			"a shadowed copy claims no name",
+		);
+		assert.equal(judged.locations.get(copy)?.dir, copy.dir, "its files' location kept for its view");
+	});
+
+	it("keeps the claims of the judgement adopted, never of one whose discovery wasn't installed", async () => {
+		const root = join(scratch, "adopted");
+		const roots: SelectionRoot[] = [{ path: root, origin: "yours", required: false, layer: undefined }];
+		const selection = new PluginSelection(roots, NO_SOURCES_ROOT, "9.9.9");
+		const z = await folder(root, "z", polls);
+		selection.adopt(await selection.judge(discovery(z), context));
+		// A judgement of z renamed, its discovery refused (or its call cancelled): not adopted.
+		await writeFile(join(z.dir, "plugin.json"), polls.replace("acme.polls", "acme.votes"));
+		await selection.judge(discovery(z), context);
+		await writeFile(join(z.dir, "plugin.json"), "{");
+		const votes = await folder(root, "v", polls.replace("acme.polls", "acme.votes"));
+		const polled = await folder(root, "p", polls);
+		const judged = await selection.judge(discovery(z, votes, polled), context);
+		const kinds = judged.rows.map((row) => [row.plugin, row.verdict.kind]);
+		assert.deepEqual(
+			kinds,
+			[
+				["z", "refused"],
+				["v", "chosen"],
+				["p", "refused"],
+			],
+			"z still claims the adopted judgement's name",
+		);
 	});
 
 	it("reads a few folders at a time, one file each: a root of many plugins never holds a descriptor per plugin", async () => {

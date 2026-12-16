@@ -88,13 +88,15 @@ refuses a kept thing to people and agents (`keptStays`, after `notHere`), `moveR
 switches and marks work as usual.
 
 **The keeper's loop** (`keep-from-file.ts`, `keepThingsFrom`): one routine on a JSON wake (the file's generation, the
-kinds' registration, `Things.restoring`, the keeper's dependencies). A pass reads the state once, prepares each read
-layer's entries (`spec.entries`), reads the keeper's rows (`readAll` over `kept.ofKeeper`), decides a verdict per key and
-row before any write (`decide`, `decideKey`), publishes its preparation only while its generation is current, then
-writes in order and reports once. A second routine on the same wake cancels a running pass whose wake differs. The
-declarations derive (`stillWinning` over each layer's raw entries, projected once per state) withdraws an id the moment
-its entry no longer wins as prepared; `settled` follows the declarations and `applied` (the last successful keep per
-thing, pruned with each preparation).
+kinds' registration, `Things.restoring`, the keeper's dependencies). A pass reads the state once, asks the maker
+(`spec.by`), reads the keeper's rows (`readAll` over `kept.ofKeeper`), prepares each read layer's entries
+(`spec.entries`), decides a verdict per key and row before any write (`decide`, `decideKey`), publishes its
+preparation only while its generation is current, then writes in order and reports once. A second routine on the same
+wake cancels a running pass whose wake differs. The prepared set loses an entry the moment a state (the follow's
+observer sees every one, in order) no longer lets it win as prepared (`stillWinning` over each layer's raw entries,
+projected once per state); only a pass's new preparation brings it back. The declarations are the prepared set's;
+`settled` is the prepared entries whose `applied` record (the last successful keep per thing: its key, layer, raw entry
+and prepared value, pruned with each preparation) is that very preparation.
 
 **Things named by key** (`thing-by-key.ts`): `namedThing` reads a config file's `{ "thing": "<kind>:<key>" }` (or
 `"<kind>"`, a seeded thing); `keyedThingId` (`things-object.ts`) is the id a keyed make of it takes.
@@ -222,8 +224,8 @@ the rest are [testing.md](testing.md)'s.
 - **Device policy binds in the layer** (`policy-compile.ts`, `policy.ts`, `policy-store.ts`; target §4 "Device policy:
   a kind an admin may restrict"): a thing the installed policy blocks gives no answer to anyone (server code too, but
   for a lock's blocks), a thing whose change of what it runs is marked is closed until settled, and a policy change
-  judges again by key only the rows of the kinds and things it changed ([things-decisions.md](things-decisions.md)
-  271).
+  judges again by key only the rows of the kinds and things it changed
+  ([things-decisions.md](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/things-decisions.md) 271).
 - **Kinds by their registration:** after a plugin reload the World reads the new kinds; holds catch up; a make that
   started under the old registration is refused.
 - **Typed ids:** the layer makes the `ThingId`s, `WorkspaceId`s (a session's as `SessionId` through `sessionOf`),
@@ -327,12 +329,15 @@ the last run. Write under the call's context too: a caller's cancel then reaches
 
 ```ts
 // wrong: answers at once; the write is nobody's call
-writeVersion: async ({ markdown, base }, _ctx) => {
-	void store.write({ document: thing, markdown, base }, BACKGROUND_CONTEXT);
-	return base + 1;
+writeText: async ({ markdown }, _ctx) => {
+	void text.setText(markdown, BACKGROUND_CONTEXT);
+	return null;
 },
 // right (markdown-documents/server.ts)
-writeVersion: ({ markdown, base }, ctx) => store.write({ document: thing, markdown, base }, ctx),
+writeText: async ({ markdown }, ctx) => {
+	await text.setText(markdown, ctx);
+	return null;
+},
 ```
 
 A long call holds the cleanup: a stream on a thing held in a workspace keeps the workspace's `deleted` and

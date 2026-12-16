@@ -12,6 +12,7 @@ import {
 	int,
 	listOf,
 	lit,
+	type MessageData,
 	MessageSchema,
 	map,
 	method,
@@ -106,6 +107,19 @@ export const KeyProblem = obj({
 
 /** What went wrong when a request resolved a provider's key or one of its headers (see `KeyProblem`). */
 export type KeyProblem = Static<typeof KeyProblem>;
+
+/** What `problem` says to people and agents, value-free: the variables it misses by name, never a value or a command. */
+export function problemMessage(problem: KeyProblem): MessageData {
+	const names = problem.variables.map((name) => `$${name}`).join(", ");
+	if (problem.kind === "stopped") return messages.message("keyStopped");
+	if (problem.in === "key") {
+		return problem.kind === "missing" ? messages.message("keyMissing", names) : messages.message("keyFailed");
+	}
+	const header = problem.header ?? "";
+	return problem.kind === "missing"
+		? messages.message("headerMissing", header, names)
+		: messages.message("headerFailed", header);
+}
 
 /**
  * What went wrong when the last request resolved a provider's key or one of its headers (`KeyProblem`; in memory, never
@@ -570,7 +584,7 @@ export const BUILT_IN_MODEL_PROVIDERS = BUILT_IN_PROVIDERS.map(({ providerType }
  * (no catalog), its key a typed one in Secrets or an owner's key value (a local server takes any key). Configurable as
  * the built-in kinds are (`CONFIG_STATE`); who sees its address: Configure only. A person makes one with its
  * connection (`api`, `baseUrl`, an http(s) address checked on the server) and a finished sign-in of its own flow (one
- * method, a typed key); one kept from a file (ERNDL-1422, planned) passes neither. Version 2 drops the login import's
+ * method, a typed key); one kept from models.json passes neither. Version 2 drops the login import's
  * `env` source, as the built-in kinds' version 9.
  */
 export const CompatibleKind = providersPlugin

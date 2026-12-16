@@ -3,7 +3,8 @@
 // changed, a kind that went, the things whose declaration changed, whether a make refusal of the catalog changed); the
 // keepers' declarations resolve per id to the strongest layer with what its value runs (a value its kind's schema
 // refuses lists nothing); the report counts each kind's restriction and says what came of each entry (by its escaped
-// pointer), and an allow or deny on a kind whose things run nothing is a problem told its owners.
+// pointer), and an allow or deny on a kind whose things run nothing is a problem told its owners; the report is built
+// again only when the compile or the kinds change. A workspace kind's facts go with its registration.
 
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
@@ -17,7 +18,8 @@ import type { KindFacts } from "../../src/things/kind-facts.ts";
 import { policySlice, sameSlice } from "../../src/things/policy.ts";
 import { InstalledPolicy } from "../../src/things/policy-store.ts";
 import type { WorkspaceKindInfo } from "../../src/things/workspace.ts";
-import { Board } from "./kinds.ts";
+import { collected } from "../until.ts";
+import { Board, TestArea } from "./kinds.ts";
 import { KEEPER, PROVIDER, SERVER } from "./policies.ts";
 
 const PI = "pi-workspace" as WorkspaceId;
@@ -71,17 +73,22 @@ const PROVIDER_FACTS = () => kinds.get(PROVIDER.kind)!.value.policy;
 let declarations: KeptDeclaration[];
 let policy: InstalledPolicy;
 
+/** No workspace kinds registered: one map, as a registry's value is until it changes. */
+const NO_WORKSPACE_KINDS: ReadonlyMap<KindName, TableItem<WorkspaceKindInfo>> = new Map();
+let workspaceKinds: ReadonlyMap<KindName, TableItem<WorkspaceKindInfo>>;
+
 beforeEach(() => {
 	kinds = new Map([
 		[SERVER.kind, registered(SERVER)],
 		[PROVIDER.kind, registered(PROVIDER)],
 	]);
 	declarations = [];
+	workspaceKinds = NO_WORKSPACE_KINDS;
 	policy = new InstalledPolicy({
 		home: "/home/ana",
 		pi: () => PI,
 		kinds: () => kinds,
-		workspaceKinds: () => new Map<KindName, TableItem<WorkspaceKindInfo>>(),
+		workspaceKinds: () => workspaceKinds,
 		hooks: () => new Map([[SERVER.kind, SERVER_HOOKS]]),
 		declarations: () => declarations,
 		keeps: () => [],
@@ -130,10 +137,10 @@ describe("installing a config state", () => {
 		// The registry's value is a new map at each change.
 		kinds = new Map(kinds);
 		kinds.delete(PROVIDER.kind);
-		const went = policy.kindsChanged()!;
+		const went = policy.resolveAgain()!;
 		assert.deepEqual([...went.kinds], [PROVIDER.kind], "a kind that went is judged again");
 		kinds = new Map([...kinds, [PROVIDER.kind, registered({ ...PROVIDER })]]);
-		const back = policy.kindsChanged()!;
+		const back = policy.resolveAgain()!;
 		assert.deepEqual([...back.kinds], [PROVIDER.kind]);
 		assert.equal(back.catalog, true);
 	});
@@ -165,17 +172,17 @@ describe("the keepers' declarations", () => {
 		declarations = [declaration("docs", "admin", { url: "https://a/" })];
 		policy.config(state(1));
 		const before = policy.now?.declared;
-		assert.deepEqual([...policy.declarationsChanged()!.things], [], "an unchanged declaration judges nothing again");
+		assert.deepEqual([...policy.resolveAgain()!.things], [], "an unchanged declaration judges nothing again");
 		assert.equal(policy.now?.declared, before);
 		declarations = [declaration("docs", "pi", { url: "https://a/" })];
-		const lowered = policy.declarationsChanged()!;
+		const lowered = policy.resolveAgain()!;
 		assert.deepEqual(
 			[...lowered.things],
 			[derivedId(PI, SERVER.kind, "docs")],
 			"a lowered declaration is judged again",
 		);
 		declarations = [];
-		assert.deepEqual([...policy.declarationsChanged()!.things], [derivedId(PI, SERVER.kind, "docs")]);
+		assert.deepEqual([...policy.resolveAgain()!.things], [derivedId(PI, SERVER.kind, "docs")]);
 	});
 });
 
@@ -227,10 +234,40 @@ describe("the report", () => {
 		);
 	});
 
+	it("is built again only when what it reads changes: a declarations change keeps it, a kinds change doesn't", () => {
+		policy.config(state(1, { kinds: { [SERVER.kind]: { make: "none" } } }));
+		const report = policy.report;
+		const entries = policy.entries();
+		declarations = [declaration("docs", "admin", { url: "https://a/" })];
+		policy.resolveAgain();
+		assert.equal(policy.report, report, "the same report after a declarations change");
+		assert.equal(policy.entries(), entries, "the same entries after a declarations change");
+		kinds = new Map(kinds);
+		policy.resolveAgain();
+		assert.notEqual(policy.report, report, "a new report after a kinds change");
+	});
+
 	it("reports no entry of an unreadable layer, nothing applied from it", () => {
 		const unreadable = state(1);
 		policy.config({ ...unreadable, layers: { ...unreadable.layers, admin: { kind: "unreadable", problems: [] } } });
 		assert.deepEqual(policy.entries(), []);
 		assert.equal(policy.report?.layers[0]?.read, "unreadable");
+	});
+});
+
+describe("the workspace kinds' facts", () => {
+	it("go with their registration", async () => {
+		let info: WorkspaceKindInfo | undefined = { ...TestArea.info };
+		workspaceKinds = new Map([[info.name, { value: info, plugin: "test" }]]);
+		policy.config(state(1, { kinds: { [info.name]: { make: "none" } } }));
+		assert.ok(
+			policy.report?.kinds.some(({ name }) => name === info!.name),
+			"its facts read for the report",
+		);
+		const registered = new WeakRef(info);
+		info = undefined;
+		workspaceKinds = NO_WORKSPACE_KINDS;
+		policy.resolveAgain();
+		assert.equal(await collected([registered]), true, "the registration and its facts collected");
 	});
 });

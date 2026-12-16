@@ -63,7 +63,8 @@ The route to workers (`admitRoute`) lets the server in, never a worker, and a pe
   shipped roots (required), the device policy's folders of repositories (required), the plugin sources' root (each
   plugin's source and origin by its link, as the sources' list names it now), a test's own roots (required), then the
   owner's roots in order, in one stack ("owner"), so a plugin of one name loads from the Pi's own and the other is
-  shadowed: listed apart, no problem (Chord's roots in a stack; a broken own copy keeps the name, its problem shown).
+  shadowed: listed apart, no problem (Chord's roots in a stack, `discovery.shadowed`: a row of its own, shadowed by the
+  Pi's own row, or by its broken folder's path; a broken own copy keeps the name, its problem shown).
   Under the device policy's `ownFolder: false` neither owner root is made or discovered. `rootSet.sourceOf` and
   `problemSource` say where a plugin or a discovery problem comes from (shipped, the admin's, an owner's source, an
   owner's folder, a test's), by its listing root and link, never by its path.
@@ -262,9 +263,15 @@ the agents' `pi__control__plugins__apply`).
 One at a time; a requester's abort counts only before the rollout's first step; recorded in
 `server/last-apply.json`. Base files are recorded at the first apply or once the owner holds `ControlPlugins`.
 
-**One ordering point for what runs** (`src/plugin-changes.ts`, `PluginChanges`): Apply and a plugin source's
-publication (`ServerRuntime.plugins.change({ kind: "source", sources, publish })`) take turns, one at a time, each to
-settlement, starting once the plugins loaded. A caller aborted before its turn drops its change (nothing written);
+**One ordering point for what runs** (`src/plugin-changes.ts`, `PluginChanges`): Apply, a switch
+(`ServerRuntime.plugins.change({ kind: "switch", request })`) and a plugin source's publication
+(`ServerRuntime.plugins.change({ kind: "source", sources, publish })`) take turns, one at a time, each to settlement,
+starting once the plugins loaded. A switch is checked whole at its turn against the rows listed now (`proposalFor`, and
+each named plugin's scope: a name two folders claim, or whose folder moved, is refused `identity`); refused, nothing is
+written. Else it is written to the selection store and taken by the selection (the next discovery chooses by it), and
+each named plugin whose wanted state differs from what runs is owed (`OwedState.plugins`): its removal while some kind
+runs its folder, its start while a kind of its facets doesn't; paid once no kind runs it (off), or every kind of its
+facets with hosts runs it and none failed to build (on). A caller aborted before its turn drops its change (nothing written);
 from its turn on a change runs in the server's own context: `publish` (its checks, the transaction, the links), the
 repositories it published owed (`ServerRuntime.plugins.owed`, followed), a rollout of everything owed, and an answer
 (`ChangeAnswer`): `delivered`, or `owed` with the record and why. What is owed is kept in memory: a restart forgets
@@ -274,10 +281,10 @@ or an Apply's) that stopped at no step and delivered each of its plugins (Chord 
 host of its kind runs, so no host failed) that reached every host of its kind (the rollout's evidence, `deliveryOf`,
 `src/delivery.ts`), and no kind still runs one of theirs it removed or rebuilt without a facet of that kind (the record
 of what each kind runs after the rollout, `src/applied-plugins.ts`: a kind whose step failed keeps the old facet, a
-kind that never ran the plugin has nothing to remove). Until the targeted apply lands
-([ERNDL-1666 Turn any plugin off and on in Pi's Settings](https://linear.app/earendil/issue/ERNDL-1666)), a change's
-rollout is the full apply (`Applying.apply`): it ships every other pending edit too, so nothing may rely on a source
-change shipping only its own repository.
+kind that never ran the plugin has nothing to remove). A change's rollout is a targeted apply (`Applying.applyOnly`,
+Chord's `applyOnly`, recorded as `ApplyRecord.scope`: a switch's plugins, a publication's sources): it builds and
+removes only what is owed, the owed plugins' folders (every copy claiming the name, and any a kind runs under it) and
+every plugin under an owed repository, never another pending edit; Apply ships everything and pays what it delivered.
 
 **A hung recording never holds an apply for good** (`BASE_RECORD_MS` in `src/base-code.ts`, 3 minutes; on an idle
 machine each recording takes about 0.4 s, the worst in the gates 50 s): a Node base's scan past it has its base child
@@ -308,8 +315,18 @@ plugin that isn't selected is excluded: listed, never built or loaded on any hos
 discovery that can't be judged is refused before Chord installs it. The judgement is kept with the choices it answered,
 so the rows (`ObservedPlugins`) are the judgement of the discovery Chord installed. Every other folder claiming a name
 turned off (a shadowed shared copy, a refused duplicate) is excluded too, so an off name never runs through a second
-copy; any other refused or shadowed folder gets no choice and loads as its root says until the manifest's rules
+copy (a copy Chord shadowed was never handed to the hook: no choice names it); any other refused or shadowed folder
+gets no choice and loads as its root says until the manifest's rules
 exclude refusals ([ERNDL-1838 Plugin manifest](https://linear.app/earendil/issue/ERNDL-1838), its step 2).
+What other plugins contribute to an excluded plugin's registries, and wait for of its types, is expected: the server's
+host reporter drops `registry_undeclared` and `unbound_long` about a name of a plugin excluded on purpose
+(`aboutExcluded`, `src/excluded-names.ts`), the names read at each report from the installed discovery's rows
+(`excludedNames`, the rule `OffPlugins` tells the pages too); each worker's reporter does the same with the names its
+runner sends (`ServerRuntime.excluded()`, with its start and, when a rollout finds them changed, as a message of their
+own: an exclusion of a plugin with no worker facet changes no worker script, so no reload carries it), and the page's
+with the names of `OffPlugins` (`src/web/quiet-reports.ts`: the two reports held until its first value after the
+start and after each loss of the link, then judged; a hold that fails or ends reports what it held). A name a plugin
+serves outside its own prefix stays reported.
 
 **Plugin sources** (`src/plugin-sources/`): what people write as a source (`source.ts`: the grammar, the lossless
 request, keys, labels, symlink names; `placeSource`: a folder source placed at its real path, the one its key,
@@ -322,7 +339,8 @@ fetched into an owned copy under `<data>/plugin-copies/<id>/` (`.p4-copy` writte
 `package/`, `copy.json` last), walked before anything reads it (regular files and folders only, at most 100,000 entries
 and 256 MiB), then discovered under its final link name and read: each plugin's manifest and maker as the selection
 reads them, each package's p4 peer range and dependencies (no host package, at any install top either), no `.npmrc`
-at an install top; the preview's text from the package holds no control character. Nothing of the package runs and no
+at an install top; no text the preview shows from the package (a manifest's fields, a warning) holds a control
+character. Nothing of the package runs and no
 dependency is installed. npm runs as `[node, npm-cli.js]` from Node's own distribution beside `process.execPath`; git
 and tar from the system, each checked once per server (a check its caller stopped is not kept). The commands
 (`commands.ts`) run in their own process group (on Windows their process tree, through a bounded `taskkill`), killed
@@ -336,8 +354,8 @@ holding `.p4-copy`, and never replaces or removes something at a link's name tha
 logs it); only `ENOENT` counts as nothing there. A copy counts only whole and exactly (`copyHolds`: its `package/` there,
 its record naming the record's source and exact artifact, its dependencies installed). The sweep deletes every owned
 copy no link points at but those being staged (each kept from the moment its folder is made) and those a record names
-(a running copy or a pending target whose link is blocked, retried later), and nothing at all when
-it can't list the root, the copies or a link. The effective list (`effective.ts`): the
+(a running copy or a pending target whose link is blocked, retried later), asked at each deletion (a staging begun
+during the inventory is kept), and nothing at all when it can't list the root, the copies or a link. The effective list (`effective.ts`): the
 admin's sources (but its folders of repositories, each a root of its own in the root set, never also linked),
 `pi.json`'s and the app's merged by key, admin over file over app, each with its record's case
 (current; exact recovery of the running artifact when its copy is gone, or of a committed target for the same request;
@@ -348,8 +366,11 @@ keeps its sources as recorded. A listed source's `running` is what may run now; 
 deletes it. A `follow` takes exactly the artifact its case names (exact recovery, an unshadowing), a staged one for a
 source no longer listed is refused (its copy discarded), one without a stage links only what may run, as its case names it and whole (never a copy or folder that is gone; an
 unshadowed source whose approved artifact isn't fetched has the file's copy stopped, the approved artifact its exact
-target), and a
-refused one is remembered as the source's failed state for the inputs it was made against. `byLink` answers a plugin's source by
+target; one whose approval is on disk already makes the record the app's again, no link changed), and a refused one
+is remembered as the source's failed state for the inputs it was made against. A failure counts only for the listed
+request's inputs now (a stale one, or one of another request, never replaces it), and a stop that leaves the source
+waiting for its artifact keeps it. A superseded pending removal (the file's copy stopped, its key still the app's)
+keeps the record's exact approval. `byLink` answers a plugin's source by
 its link's name. The start's plan (`start.ts`): pending intents judged against the list first (a pending target
 promoted only whole: a copy holding it, a folder source's folder there), then the links to make, the missing folders
 and the startup commit's record changes; a link something else occupies isn't made, so its source runs nothing and
@@ -371,7 +392,7 @@ applied, value-free; one the device policy's entry shadows not applied; a failur
 again under the generation then, an older one ignored). Chord's marks are followed too: a folder source whose
 dependencies Chord marks for install is listed `deps_changed` without a change of the source. Every change of a record goes through
 `submit` (one change per source in a batch: a second is refused before anything installs, and never takes a copy
-the first keeps): a staged copy's dependencies installed first (never a folder source's),
+the first keeps; stopped before its turn, it discards every copy of its batch once, those it didn't reach too): a staged copy's dependencies installed first (never a folder source's),
 then at its turn of `ServerRuntime.plugins.change` its `publish` checks each change again against one snapshot of the
 list then (still listed or not, the record's revision, the request, admission, the `pi.json` generation, the staging's
 `against` as the staging began, its `pi.json` generation the entry's now in both directions (a file's entry gone or
@@ -383,13 +404,16 @@ more drops), commits the passing ones in one transaction (`publishSources`, fenc
 transaction's check, an app's own change too), and flips their links. From its turn's start the publication owns the
 staged copies (it discards each it doesn't commit; a caller that stops waiting undoes nothing). A failed flip keeps the
 commit and marks the record pending (a failure to write that mark is logged, the publication kept): what ran before
-stays its running artifact, the committed one its target, and a `follow` without a stage flips it again while that
+stays its running artifact when it was the same layer's (another layer's copy is no fallback), the committed one
+its target, and a `follow` without a stage flips it again while that
 change still stands (the record's layer and request the effective ones). On Windows a replaced or removed link (a
 removal, a drop, a relink) waits for the next start, recorded as the pending change with the layer it is for. A link
 already pointing where it should is no change. Only repositories whose link changed are owed; the queue's rollout
-delivers them. The rest (the required plugins' part of the candidate check, the selection's part, the start's
-device-policy installs, the update checks' schedule and the surfaces): [ERNDL-1737 Install plugins from npm, git or a
-local folder](https://linear.app/earendil/issue/ERNDL-1737), planned.
+delivers them. The owner's way to them is the control plugin's `pi.control.sources` (target-api §21, "Plugin
+sources"), with `p4 plugin install|remove|update|retry|check-updates|sources` and the agents' tools on top. The rest
+(the required plugins' part of the candidate check, the selection's part, the start's device-policy installs and the
+Plugins page's source parts): [ERNDL-1737 Install plugins from npm, git or a local
+folder](https://linear.app/earendil/issue/ERNDL-1737), planned.
 
 ## The API surface
 

@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { access, chmod, cp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, cp, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
@@ -625,7 +625,7 @@ export default defineFacet((host) => {
 		await p4("stop", "--pi", "other");
 	});
 
-	it("says why a start was refused, its config file and reason, also in `p4 status` once the supervisor gave up", async (t) => {
+	it("says why a start was refused, its config file or folder and reason, also in `p4 status` once the supervisor gave up", async (t) => {
 		const { home, p4, configDir } = await homeOf(t);
 		const file = join(configDir, "pi.json");
 		await mkdir(configDir, { recursive: true, mode: 0o700 });
@@ -639,6 +639,16 @@ export default defineFacet((host) => {
 		assert.match(status.out, /last start\s+failed/, "status says the last start failed");
 		assert.match(status.out, why, "status says why");
 		await chmod(file, 0o600);
+		// Opus, code review: a config folder others may write to refused the start as "other", its reason in the log only.
+		await chmod(configDir, 0o777);
+		const folder = await p4("--port", "0");
+		assert.equal(folder.code, 1, folder.out);
+		const reason = "owned by uid \\d+, mode 777: others may write it";
+		assert.match(folder.out, new RegExp(`${configDir} holds what p4 reads and runs: ${reason}`), "the folder");
+		const foreground = await p4("server", "--port", "0");
+		assert.equal(foreground.code, 1, foreground.out);
+		assert.match(foreground.out, new RegExp(`p4: ${configDir}: ${reason}`), "a config refusal: the folder and why");
+		await chmod(configDir, 0o700);
 		const started = await p4("--port", "0");
 		assert.equal(started.code, 0, started.out);
 		assert.equal(await lastStartFailure(piDirsIn(home).state), undefined, "a start that listens forgets the failure");
@@ -685,6 +695,35 @@ export default defineFacet((host) => {
 		assert.match((await p4("config")).out, /^pi\.json$/m);
 	});
 
+	it("installs a folder plugin source with --yes, lists it, refuses an install without a terminal, and on a stopped Pi", async (t) => {
+		const { p4, home } = await homeOf(t);
+		const folder = join(home, "code", "mine");
+		await mkdir(folder, { recursive: true });
+		await writeFile(
+			join(folder, "plugin.json"),
+			JSON.stringify({ name: "ana.mine", version: "1.0.0", title: "Mine", description: "Mine." }),
+		);
+		await writeFile(
+			join(folder, "server.ts"),
+			'import { defineFacet } from "@earendil-works/p4/v1";\nexport default defineFacet(() => {});\n',
+		);
+		const started = await p4("--port", "0");
+		assert.equal(started.code, 0, started.out);
+		// Not a terminal here: the question can't be asked.
+		assert.match((await p4("plugin", "install", folder)).out, /not interactive: add --yes/);
+		const installed = await p4("plugin", "install", folder, "--yes");
+		assert.equal(installed.code, 0, installed.out);
+		assert.match(installed.out, /^installed .*code\/mine/m);
+		const listed = JSON.parse((await p4("plugin", "sources", "--json")).out) as { sources: { source: string }[] };
+		assert.deepEqual(
+			listed.sources.map(({ source }) => source),
+			[`dir:${await realpath(folder)}`],
+		);
+		await p4("stop");
+		const stopped = await p4("plugin", "install", folder, "--yes");
+		assert.deepEqual([stopped.code, /not running/.test(stopped.out)], [1, true], stopped.out);
+	});
+
 	it("lists a Pi that runs with no config file at all", async (t) => {
 		const { p4, configDir } = await homeOf(t);
 		const started = await p4("--port", "0");
@@ -726,6 +765,25 @@ export default defineFacet((host) => {
 				`two      stopped  ${String(kept.port).padEnd(width)}  ${piDirsIn(home, "two").data}`,
 				"",
 			].join("\n"),
+		);
+	});
+
+	// Astra, code review: the list read the port by hand from a pi.json the start refuses whole, and named a port the
+	// next start doesn't take.
+	it("lists a stopped Pi's port as its next start takes it: none from a pi.json the reader refuses", async (t) => {
+		const { home, p4 } = await homeOf(t);
+		const dirs = piDirsIn(home, "other");
+		await mkdir(dirs.config, { recursive: true, mode: 0o700 });
+		await mkdir(join(dirs.data, "server"), { recursive: true, mode: 0o700 });
+		await writeFile(join(dirs.config, "pi.json"), '{ "port": 9000, "plugins": { "off": false } }');
+		await writeFile(join(dirs.data, "port.json"), '{ "port": 9001 }');
+		const json = await p4("list", "--json");
+		assert.equal(json.code, 0, json.out);
+		const listed = JSON.parse(json.out) as { pis: { name: string; port?: number }[] };
+		assert.equal(
+			listed.pis.find(({ name }) => name === "other")?.port,
+			9001,
+			"the picked port, as the start takes it",
 		);
 	});
 
@@ -805,6 +863,43 @@ export default defineFacet((host) => {
 		assert.equal(json.out, '{"v":1,"pis":[]}\n');
 	});
 
+	it("turns a plugin off and on with `p4 plugin`, lists the plugins, and says a stopped Pi switches nothing", async (t) => {
+		const { home, p4 } = await homeOf(t);
+		const dir = join(piDirsIn(home, "default").plugins[0]!, "polls");
+		await mkdir(dir, { recursive: true });
+		await writeFile(
+			join(dir, "plugin.json"),
+			JSON.stringify({ name: "acme.polls", version: "1.0.0", title: "Polls", description: "Polls." }),
+		);
+		await writeFile(
+			join(dir, "server.ts"),
+			'import { defineFacet } from "@earendil-works/p4/v1";\nexport default defineFacet(() => {});\n',
+		);
+		const started = await p4("--port", "0");
+		assert.equal(started.code, 0, started.out);
+		assert.match((await p4("plugin", "list")).out, /^yours\s+acme\.polls\s+on$/m);
+		const off = await p4("plugin", "off", "acme.polls");
+		assert.equal(off.code, 0, off.out);
+		assert.match(off.out, /^acme\.polls {2}off$/m);
+		const listed = JSON.parse((await p4("plugin", "list", "--json")).out) as {
+			v: number;
+			plugins: { name: string; switch: unknown }[];
+		};
+		assert.deepEqual(listed.plugins.find(({ name }) => name === "acme.polls")?.switch, {
+			kind: "free",
+			on: false,
+			from: "app",
+		});
+		assert.deepEqual(await p4("plugin", "on", "acme.gone"), { code: 1, out: "acme.gone: no plugin has it\n" });
+		assert.equal((await p4("plugin", "off", "Not A Name")).code, 1);
+		assert.equal((await p4("plugin", "on", "acme.polls")).code, 0);
+		await p4("stop");
+		assert.deepEqual(await p4("plugin", "off", "acme.polls"), {
+			code: 1,
+			out: "p4: not running: start it, or set it in pi.json's plugins.off\n",
+		});
+	});
+
 	it("refuses a command line it does not understand", async (t) => {
 		const { p4 } = await homeOf(t);
 		assert.equal((await p4("bogus")).code, 2);
@@ -827,6 +922,8 @@ export default defineFacet((host) => {
 		assert.equal((await p4("plugin", "check", hello, "two")).code, 2);
 		assert.equal((await p4("plugin", "check", hello, "--pi", "two")).code, 2);
 		assert.equal((await p4("plugin", "check", hello, "--wait", "1")).code, 2);
+		assert.equal((await p4("plugin", "list", "extra")).code, 2);
+		assert.equal((await p4("status", "--only")).code, 2, "only plugin's verbs take --only");
 		assert.equal((await p4("status", "extra")).code, 2, "only plugin takes words");
 		assert.deepEqual(await readdir(home), [], "no Pi made");
 	});
@@ -1007,6 +1104,23 @@ export default defineFacet((host) => {
 			status.out,
 			/^ {2}failed starts {3}1 before this one: exit 1 at 2026-12-15T15:43:57\.000Z \(the log says why\)$/m,
 		);
+	});
+
+	// Opus, ERNDL-1843 W1 review: a restart started a server its config would refuse.
+	it("refuses to restart while the start would refuse the Pi's config, and leaves the server running", async (t) => {
+		const { p4, configDir } = await homeOf(t);
+		const file = join(configDir, "pi.json");
+		await mkdir(configDir, { recursive: true, mode: 0o700 });
+		await writeFile(file, "{}");
+		const started = await p4("--port", "0");
+		assert.equal(started.code, 0, started.out);
+		await chmod(file, 0o666);
+		const refused = await p4("restart");
+		assert.equal(refused.code, 1, refused.out);
+		assert.match(refused.out, /not restarted: the start would refuse its config; the server keeps running/);
+		assert.match(refused.out, new RegExp(`${file}: owned by uid \\d+, mode 666: others may write it`));
+		assert.match((await p4("status")).out, /running/, "the server still runs");
+		await chmod(file, 0o600);
 	});
 
 	it("refuses to restart onto a checkout the server would not start on, and leaves the server running", async (t) => {
