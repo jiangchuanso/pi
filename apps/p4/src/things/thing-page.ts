@@ -6,6 +6,7 @@
 import type {
 	Contract,
 	FacetSelf,
+	KeptFrom,
 	KindName,
 	MessageData,
 	ParamsOf,
@@ -59,14 +60,15 @@ export type ThingViewProps<K extends AnyKind = AnyKind, R extends Read<K["contra
 };
 
 /**
- * What a kind's Settings part (and its status line) gets: a view's props, and whether to show the values only
- * (`readOnly`: the screen showing it writes elsewhere, as a level's settings screen does for a thing from above, target
- * §20 rule 2).
+ * What a kind's Settings part (and its status line) gets: a view's props, whether to show the values only (`readOnly`:
+ * the screen showing it writes elsewhere, as a level's settings screen does for a thing from above, target §20 rule
+ * 2), and who keeps the thing from which config file (`kept`, target §8 "Kept things"; `null`: nobody): a kept thing's
+ * part shows the fields its file declares read only, its other controls (a sign-in) as for any thing.
  */
 export type ThingSettingsProps<
 	K extends AnyKind = AnyKind,
 	R extends Read<K["contract"]> = readonly [],
-> = ThingViewProps<K, R> & { readonly readOnly: boolean };
+> = ThingViewProps<K, R> & { readonly readOnly: boolean; readonly kept: KeptFrom | null };
 
 /**
  * One way to look at things of a kind: its id, its title under "Open with", where it sits, its component, the state
@@ -165,7 +167,7 @@ export type ThingPageParts<
 	readonly face?: ThingFace;
 	/**
 	 * `true` for configuration: it shapes how the places below work (coding tools, instructions, session defaults, a
-	 * login), against content people open and work in (a notebook; left out, as with no parts). Configuration is shared
+	 * login), against content people open and work in (a document; left out, as with no parts). Configuration is shared
 	 * through its place (no Share of its own by default, `thingFaceOf`) and a workspace kind's "+ New" may fold it
 	 * (`WorkspacePageParts`' `configuration`: a session's).
 	 */
@@ -180,7 +182,7 @@ export type ThingManage = Extract<SettingsManage, "move" | "delete">;
 
 /**
  * What a thing's Settings face shows around its kind's own parts (target §5): Share (its parties and invites) and the
- * Manage rows that make sense for the kind. Left out, each is derived: Share for a content kind (a notebook, a
+ * Manage rows that make sense for the kind. Left out, each is derived: Share for a content kind (a document, a
  * guestbook; a configuration kind, `isConfiguration`, is shared through its place), Manage Delete alone for an
  * `override` kind (one is made where it applies: moving it makes no sense), else Move and Delete.
  */
@@ -243,8 +245,11 @@ export function useThingFaces(): (kind: KindName) => ThingFaceShown {
 /** Where a thing shows on the page, without its reference: what the page's views host renders. */
 export type ThingTarget = { readonly workspace: WorkspaceId; readonly thing: ThingId };
 
-/** What an embedding hands a thing's Settings part: where the thing shows, and whether to show its values only. */
-export type SettingsPartTarget = ThingTarget & { readonly readOnly: boolean };
+/**
+ * What an embedding hands a thing's Settings part: where the thing shows, whether to show its values only, and who
+ * keeps it from which config file (`null`: nobody).
+ */
+export type SettingsPartTarget = ThingTarget & { readonly readOnly: boolean; readonly kept: KeptFrom | null };
 
 /** What a host hands a thing's view: where the thing shows, and the view's route (its value of its own shape). */
 export type HostedThingProps = ThingTarget & { readonly route: ErasedRoute };
@@ -431,7 +436,7 @@ function holdingSettings<K extends AnyKind, R extends Read<K["contract"]>>(
 ): ComponentType<SettingsPartTarget> {
 	// No read set: the part's `held.data` is empty, as its type (the default `readonly []`) says.
 	const read = part.read ?? (NO_READ as Read<K["contract"]> as R);
-	return function HeldSettings({ workspace, thing, readOnly }: SettingsPartTarget) {
+	return function HeldSettings({ workspace, thing, readOnly, kept }: SettingsPartTarget) {
 		// A kind's Settings part is drawn only for a thing of that kind.
 		const own = thing as IdOf<K>;
 		const hold = useNamedHeld<K["contract"], R>(name, Kind.contract, paramsOf<K>(workspace, own), read);
@@ -443,6 +448,7 @@ function holdingSettings<K extends AnyKind, R extends Read<K["contract"]>>(
 				held,
 				route: NO_ROUTE,
 				readOnly,
+				kept,
 			}),
 		);
 	};

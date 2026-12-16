@@ -5,8 +5,8 @@ its agent changes the code of the Pi it runs in. You say what you want; the agen
 live in seconds, a restart puts a base change live; you look at the result on the page and ask for the next change.
 
 ```text
-you ──► session (in the dev Pi, working in ~/pi) ──► edits apps/p4/plugins/notes/notes-view.tsx
-                                                 ──► apply: server, workers and pages reload the notes plugin
+you ──► session (in the dev Pi, working in ~/pi) ──► edits apps/p4/plugins/markdown-documents/document-view.tsx
+                                                 ──► apply: server, workers and pages reload the markdown-documents plugin
 you ◄── the page shows the change (tables kept; the session's run goes on)
 ```
 
@@ -37,6 +37,12 @@ agent's restart need it. `p4dev server --pi dev` runs it in the foreground inste
 `~/.local/state/pi/pis/dev/logs/server.log` on Linux). Plugins of your own go in `~/.config/pi/server/dev/plugins/`
 (the Pi's plugin root, one folder or repository each, [plugins.md](plugins.md) §1); those in
 `~/.config/pi/plugins/` every Pi loads, the Pi's own winning a name they share.
+
+The config folder is yours: p4 writes no file there and never changes a mode (a folder home-manager made, read-only, is
+fine). The one thing it makes is a missing owner plugin root, 0700, when the folder holding it is yours and writable;
+else that root counts as empty. A folder or file there others (or a group other than your private one) may write to
+is refused with the `chmod` that fixes it. The port a Pi picked is in its data folder (`port.json`); `pi.json`'s `port`
+declares one. A device policy that doesn't read refuses the start, and `p4 start` says the file and why.
 A plugin in a repository of its own, outside the checkout, follows [writing-plugins.md](writing-plugins.md): `p4 plugin
 new` writes it and adds it as a source of the Pi (planned), and against a checkout it depends on a local release
 (`npm run release:p4:local`, then `--p4 <release folder>`), never on the checkout's files. After a version bump, a pin
@@ -164,6 +170,10 @@ only the files of the broken edit (a person alone in the checkout may `git stash
 set aside; another install's command reaches the same Pi meanwhile, over its sockets (`~/p4-stable/p4 status --pi
 dev`). Once the server runs, the session resumes where it was; give its agent the patch back (`git apply
 /tmp/base-edit.patch`) with the log's error, and restart again once its check and tests pass.
+
+When the plugin that fills the page's root (the chrome's web facet) fails to build or throws in the browser, the page
+shows a notice instead of a blank page: `p4dev status --pi dev` and the server's log say what failed; fix it, apply,
+then reload.
 
 ## What to commit when
 

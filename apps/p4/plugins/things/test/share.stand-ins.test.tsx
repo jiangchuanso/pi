@@ -17,7 +17,7 @@ import {
 	type ShareRow,
 	sessionOf,
 } from "@earendil-works/p4/v1";
-import { NotesKind } from "@earendil-works/p4/v1/notes";
+import { DocumentKind } from "@earendil-works/p4/v1/markdown-documents";
 import { SessionWorkspace } from "@earendil-works/p4/v1/sessions";
 import { DESKTOP, ids } from "@earendil-works/p4/v1/testing";
 import type {
@@ -34,7 +34,7 @@ import { ANNA, PI, PLACE, TEAM, thingsProbe } from "./things-stand-ins.tsx";
 
 const lab = ids.workspace("lab");
 const chat = ids.workspace("chat");
-const board = ids.thing("board", NotesKind);
+const board = ids.thing("board", DocumentKind);
 const anna = { kind: "person", person: ANNA } as const;
 const kim = { kind: "person", person: ids.person("kim") } as const;
 const leo = { kind: "person", person: ids.person("leo") } as const;
@@ -81,6 +81,7 @@ function tree(people: readonly StandInShareRow[], more: Partial<StandInPlace> = 
 				workspace: TEAM,
 				kind: PLACE,
 				name: "Team",
+				role: "admin",
 				ticks: ["move", "rename", "hide", "share"],
 				people,
 				...more,
@@ -231,7 +232,7 @@ describe("Share on stand-ins (desktop)", () => {
 				things: [
 					{
 						thing: board,
-						kind: NotesKind.name,
+						kind: DocumentKind.name,
 						name: "Board",
 						ticks: ["read"],
 						shares: true,
@@ -240,8 +241,8 @@ describe("Share on stand-ins (desktop)", () => {
 				],
 				children: [{ workspace: chat, kind: SessionWorkspace.name, name: "Chat" }],
 			}),
-			kinds: [NotesKind],
-			builtIns: ["notes", "mentions", "transcript", "preferences"],
+			kinds: [DocumentKind],
+			builtIns: ["markdown-documents", "mentions", "transcript", "preferences"],
 			workspaceKinds: [SessionWorkspace],
 			people: [piPerson(anna, "Anna"), piPerson(kim, "Kim"), piPerson(leo, "Leo")],
 			groups: [{ info: { group: crew.group, name: "Crew", managedBy: { kind: "people" } }, members: [] }],
@@ -251,9 +252,14 @@ describe("Share on stand-ins (desktop)", () => {
 		await opened("share", {}, options);
 		const add = async (key: string, rung: string) => {
 			await press("[data-things-share-actions] [data-things-add-people]");
+			if (key === partyKey(crew)) await press('[data-things-recipient-tab="groups"]');
+			if (key === partyKey(agents)) {
+				await press('[data-things-recipient-tab="agents"]');
+				await press(`[data-things-picker-place="${TEAM}"]`);
+			}
 			const choice = await present(`[data-things-pick="${key}"]`);
 			assert.equal(choice.getAttribute("aria-current"), null);
-			if (key === partyKey(crew)) assert.equal(choice.lastElementChild?.textContent, "Group");
+			if (key === partyKey(crew)) assert.ok(choice.textContent?.includes("0 members"));
 			if (key === partyKey(kim)) assert.ok(choice.textContent?.endsWith("Kim"));
 			await page!.user.click(choice);
 			assert.ok((await present("[data-things-add-recipient]")).textContent);
@@ -261,8 +267,7 @@ describe("Share on stand-ins (desktop)", () => {
 			await present("[data-things-add-go]:not([disabled])");
 			await pick("[data-things-add-role]", rung);
 			await present(`[data-things-add-role="${rung}"]`);
-			if (key === partyKey(crew))
-				assert.equal((await present("[data-things-add-go]")).textContent, "Add Crew as Admin");
+			assert.equal((await present("[data-things-add-go]")).textContent, "Grant access");
 			await press("[data-things-add-go]");
 			await waitFor(() => assert.ok(document.querySelector("[data-things-add-people-sheet]") === null, "added"));
 		};

@@ -11,7 +11,7 @@
 // command's sheet. Its section in the person's settings, and the menu's "Change keys…": `keys-section.stand-ins.test.tsx`.
 
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import {
 	allow,
 	constant,
@@ -28,8 +28,9 @@ import { type Command, command, pluginTitle, ShapesIcon, useCommand } from "@ear
 import { KeyRules } from "@earendil-works/p4/v1/web/kit";
 import { fireEvent, waitFor } from "@testing-library/dom";
 import { useState } from "react";
+import { onPlatform } from "../../../test/platform.ts";
 import { KeysEditor } from "../keys-editor.tsx";
-import { type FileStatus, Keys, PiKeysFile, type StoredChanges } from "../own.ts";
+import { Keys, type KeysLayerStatus, PiKeysFile, type StoredChanges } from "../own.ts";
 
 /** The test plugin's maker and its texts. */
 const tools = plugin("acme.tools");
@@ -50,11 +51,15 @@ const Save: Command = { id: tools.id("save"), title: toolMessages.message("save"
 /** What New terminal's handler ran. */
 const ran: string[] = [];
 
-/** The test plugin: its commands, its title, and the Pi's file giving Find Ctrl+F. */
+/** The test plugin: its commands, its title, the Pi's file giving Find Ctrl+F and the device policy's Save all Ctrl+S. */
 const toolsWeb = defineFacet((_host, self: FacetSelf) => {
 	for (const each of [NewTerminal, Clear, Find, Save]) command(self, each);
 	pluginTitle(self, { plugin: tools.name, title: toolMessages.message("plugin"), icon: ShapesIcon });
-	self.contribute(KeyRules, { pi: new Map([[Find.id, { add: ["mod+f"] }]]), person: new Map() });
+	self.contribute(KeyRules, {
+		admin: new Map([[Save.id, { add: ["mod+s"] }]]),
+		pi: new Map([[Find.id, { add: ["mod+f"] }]]),
+		person: new Map(),
+	});
 	self.contribute(Translations, toolMessages.translations);
 });
 
@@ -99,31 +104,11 @@ class Slow extends File {
 
 let page: PageStandIns | undefined;
 
-beforeEach(() => {
-	// Off a Mac: `mod` is Ctrl, as the dispatcher and the editor read it.
-	Object.defineProperty(navigator, "platform", { value: "Win32", configurable: true });
-});
-
-afterEach(async () => {
-	const done = page;
-	page = undefined;
-	ran.length = 0;
-	showAll.length = 0;
-	if (done === undefined) return;
-	try {
-		assert.deepEqual(done.errors, []);
-	} finally {
-		await done.close(context);
-	}
-});
-
-/** The Pi's file as its owners see it: at `path`, standing as `status`. */
-function piFile(status: FileStatus): StandIn {
+/** The files as their owners see them: the Pi's layer standing as `pi`, the device policy's as `admin`. */
+function piFile(pi: KeysLayerStatus, admin: KeysLayerStatus = { kind: "absent" }): StandIn {
 	return {
 		serve: (host) =>
-			host.serve(PiKeysFile, () => ({ path: constant("/pi/keybindings.json"), status: constant(status) }), {
-				admit: () => constant(allow({})),
-			}),
+			host.serve(PiKeysFile, () => ({ layers: constant({ admin, pi }) }), { admit: () => constant(allow({})) }),
 	};
 }
 
@@ -193,6 +178,20 @@ function written(open: PageStandIns): readonly unknown[] {
 }
 
 describe("the keys editor", () => {
+	onPlatform("Win32");
+	afterEach(async () => {
+		const done = page;
+		page = undefined;
+		ran.length = 0;
+		showAll.length = 0;
+		if (done === undefined) return;
+		try {
+			assert.deepEqual(done.errors, []);
+		} finally {
+			await done.close(context);
+		}
+	});
+
 	it("sums up the person's changes above the commands, and says nothing when nothing changed", async () => {
 		await opened({ [NewTerminal.id]: { add: ["mod+t"] }, "acme.gone.cmd": { add: ["mod+g"] } });
 		await waitFor(() => assert.equal(found("[data-keys-summary]").textContent, "2 commands changed by you"));
@@ -214,26 +213,39 @@ describe("the keys editor", () => {
 			"the person's key first, the default after; the shared key says where else",
 		);
 		assert.ok(rowOf(Find.id).startsWith("FindCtrl+FFrom this Pi"), rowOf(Find.id));
-		assert.ok(rowOf(Save.id).startsWith("Save allNo key"), rowOf(Save.id));
+		assert.ok(rowOf(Save.id).startsWith("Save allCtrl+SFrom device policy"), rowOf(Save.id));
 		assert.ok(rowOf("acme.gone.cmd").startsWith("acme.gone.cmdReset"), rowOf("acme.gone.cmd"));
 		const acme = groups().find(([heading]) => heading === "Acme tools");
 		assert.deepEqual(acme?.[1], [Clear.id, Find.id, NewTerminal.id, Save.id], "the plugin's commands, by title");
 		assert.deepEqual(groups().at(-1), ["Not declared by any plugin", ["acme.gone.cmd"]], "an unknown entry last");
 	});
 
-	it("tells an owner how the Pi's file stands: broken, or entries skipped", async () => {
-		await opened({}, DESKTOP, [piFile({ kind: "broken", error: "not JSON", lastGood: true })]);
+	it("tells an owner a file that can't be read, and whether its last good keys apply", async () => {
+		const unreadable: KeysLayerStatus = {
+			kind: "unreadable",
+			paths: ["/pi/keybindings.json"],
+			problems: ["not valid JSON at line 1, column 2"],
+			held: true,
+		};
+		await opened({}, DESKTOP, [piFile(unreadable)]);
 		await listsCommands();
 		await waitFor(() =>
 			assert.equal(
 				found("[data-keys-editor] [data-error-line]").textContent,
-				"This Pi's /pi/keybindings.json can't be read: not JSON. Its last good content is in effect.",
+				"/pi/keybindings.json can't be read: not valid JSON at line 1, column 2. Its last good keys are in effect.",
 			),
 		);
 	});
 
-	it("tells an owner the Pi's file's entries it skips", async () => {
-		await opened({}, DESKTOP, [piFile({ kind: "read", skipped: { [Save.id]: "no key" } })]);
+	it("tells an owner the entries a file skips, the device policy's too", async () => {
+		const pi: KeysLayerStatus = {
+			kind: "read",
+			paths: ["/pi/keybindings.json"],
+			kept: false,
+			skipped: { [Save.id]: "no key" },
+		};
+		const admin: KeysLayerStatus = { kind: "read", paths: ["/etc/pi/keybindings.json"], kept: false, skipped: {} };
+		await opened({}, DESKTOP, [piFile(pi, admin)]);
 		await listsCommands();
 		await waitFor(() =>
 			assert.equal(

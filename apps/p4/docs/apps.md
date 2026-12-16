@@ -292,7 +292,8 @@ redesign changes views and CSS only, never the rules, the data or a plugin's con
   model's `state` (`RailState`), hooks each row reads on its own, so a click or a fold renders only the rows whose
   answer changed. The
   model turns their answers into everything a view needs: sections in order, a level's rows (`level(held)`), its
-  things (`things(...)`), looks, links (`linkOf`: the row's target by id, `useLinks().href`), the app a place opens in
+  things (`things(...)`), looks, links (`linkOf`: the row's target by id, `useLinks().href`), the mention a row's link drags
+  (`mentionOf`: the composed `MentionTypes` decide which, target §18, "Mentions on a drag"), the app a place opens in
   (`opensIn(row, facts)`), `newIn`, `settingsOf`, and the menus (`model.menus`: `levelsOf(row)` names what an open
   menu holds, `menu(row, levels)` its items, each call the granted tick's own, a move to a target a link item).
 - **Views:** `RailView`, `RailRowView`, component tokens; a plugin replaces one
@@ -311,8 +312,8 @@ redesign changes views and CSS only, never the rules, the data or a plugin's con
   registered sections in place of the fixtures' stand-ins: `coding/test/fixture-world.ts` runs it as a page plugin
   beside a copy of the built-ins, so it reads the model and fixtures by path as the built-ins import each other
   (testing.md's copies). To check a redesign against every state at both widths, with no Pi running:
-  `P4_BROWSER_TESTS=1 CHROMIUM_BIN=… node --conditions=source --test --test-name-pattern="draws every state"
-  plugins/coding/test/rail-view.test.ts`.
+  `P4_BROWSER_TESTS=1 CHROMIUM_BIN=… npm test -- plugins/coding/test/rail-view.test.ts --name "draws every state"` (in
+  `apps/p4`).
 
 ### Searching messages from the rail
 

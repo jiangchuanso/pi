@@ -630,6 +630,16 @@ export { Me, type MeValue } from "../../things/me.ts";
 export { messages as thingsMessages } from "../../things/messages.ts";
 export { MovePreview, MoveReport } from "../../things/moves.ts";
 export { Person, PersonGroup } from "../../things/person.ts";
+// What every signed-in person sees of the plugins: one plugin's manifest by name, the names of those off.
+export {
+	manifestFields,
+	OffPlugins,
+	PluginInfo,
+	PluginInfoRow,
+	PluginManifestFields,
+} from "../../things/plugin-info.ts";
+// The device policy's restrictions as owners read them (target §4, "Policy").
+export { PolicyReport, PolicyReportView } from "../../things/policy-report.ts";
 export type { Audience } from "../../things/rung-table.ts";
 export {
 	admin,
@@ -675,8 +685,17 @@ export { agentKind, agentTool, kindOfAgent, toolOfAgent } from "./shared/agent-n
 // What's new in a plugin: its CHANGELOG's entries above a version's heading.
 export { changelogSince } from "./shared/changelog.ts";
 export { checkValue } from "./shared/check-value.ts";
-// Config files' layers, sources and problems, and the reports `p4 config` and the agents' config tool carry (target §28).
-export { CONFIG_LAYERS, ConfigLayer, ConfigProblem, ConfigSource } from "./shared/config-layer.ts";
+// Config files' layers, their states' generations, where a layer's values come from and what is wrong with a source,
+// and the reports `p4 config` and the agents' config tool carry (target §28).
+export {
+	CONFIG_LAYERS,
+	type ConfigGeneration,
+	ConfigLayer,
+	ConfigProblem,
+	ConfigSource,
+	configSourceText,
+} from "./shared/config-layer.ts";
+export { ConfigFileReport, configReportLines } from "./shared/config-report.ts";
 export { described } from "./shared/described.ts";
 /** A size in bytes as people read it, in the current language ("1.3 MB"). */
 export { formatBytes } from "./shared/format-bytes.ts";
@@ -762,17 +781,27 @@ export {
 	ApplyRecord,
 	Artifact,
 	BaseComparison,
+	ChangeAnswer,
 	FailedPlugin,
 	HostFailures,
 	PluginMarks,
+	PluginOnOff,
 	PluginRow,
 	PluginSourceKey,
+	PluginSwitch,
+	PluginsPolicy,
+	PluginVerdict,
 	ProblemRow,
+	RequiredWhy,
 	Rollout,
 	RunningHost,
 	ServerBase,
+	ShadowedBy,
+	SOURCE_TEXT_MAX,
 	SourceLayer,
 	SourceOutcome,
+	SourceOutcomeEntry,
+	SwitchLock,
 	shownVersion,
 	UpdateCheck,
 } from "./shared/plugin-state.ts";

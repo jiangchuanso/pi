@@ -40,6 +40,21 @@ export const catalog = {
 		hidden: "Deaktiviert",
 		fixed: "Teil seines Arbeitsbereichs",
 		fixedLine: "Teil dieses Arbeitsbereichs: Kann nicht entfernt oder verschoben werden.",
+		keptPi: (file: string) =>
+			`Festgelegt in der Datei ${file} dieses Pi. Bearbeite die Datei, um es zu ändern oder zu entfernen.`,
+		keptAdmin: (file: string) => `Vom Administrator dieses Rechners in ${file} festgelegt.`,
+		keptOrganization: (file: string) => `Von deiner Organisation in ${file} festgelegt.`,
+		blockedByPolicy: (by: string) =>
+			by === "organization"
+				? "Von der Richtlinie deiner Organisation nicht erlaubt"
+				: "Von der Geräterichtlinie nicht erlaubt",
+		blockedChecking: "Wird geprüft",
+		blockedApplying: "Wird angewendet",
+		blockedUnapplied: (by: string) =>
+			by === "organization"
+				? "Die Richtlinie deiner Organisation kann nicht angewendet werden"
+				: "Die Geräterichtlinie kann nicht angewendet werden",
+		blockedNotAppliedHere: "Hier nicht angewendet",
 		notAvailable: "Nicht verfügbar",
 		appCannotShow: (app: string, place: string) => `${app} kann ${place} nicht anzeigen.`,
 		openDefault: "Mit Standardansicht öffnen",
@@ -105,15 +120,27 @@ export const catalog = {
 		sharingOptions: "Freigabeoptionen",
 		addPeople: "Zugriff hinzufügen",
 		addPeopleBack: "Zurück zur Freigabe",
-		addPeopleRecipient: "Empfänger",
-		addPeopleChange: "Ändern",
-		addPeopleChangeNamed: (name: string) => `Empfänger ändern: ${name}`,
-		addPeopleFind: "Personen, Gruppen oder Agenten suchen",
+		grantAccess: "Zugriff gewähren",
+		pickerRecipientType: "Empfängertyp",
+		pickerPeople: "Personen",
+		pickerAgents: "Agenten",
+		pickerSearchPeople: "Personen suchen",
+		pickerSearchGroups: "Gruppen suchen",
+		pickerSearchSessions: "Sitzungen suchen",
+		pickerSearchWorkspaces: "Sitzungen oder Arbeitsbereiche suchen",
+		pickerBrowseWorkspaces: "Nach Arbeitsbereich durchsuchen",
+		pickerAllSessions: "Alle Sitzungen",
+		pickerOtherSessions: "Andere Sitzungen",
+		pickerBackToTab: (tab: string) => `Zurück: ${tab}`,
+		pickerBackWorkspaces: "Zurück zu den Arbeitsbereichen",
+		pickerBackSessions: "Zurück zu den Sitzungen",
+		pickerSessionStarted: (at: number) => `Beginn: ${formatTime(at, UNTIL)}`,
+		pickerSessionContext: (place: string, time: string) => `${place} · ${time}`,
+		pickerMemberCount: (count: number) => (count === 1 ? "1 Mitglied" : `${count} Mitglieder`),
+		pickerAgentScope: "Der Zugriff gilt für den Hauptagenten und die Unteragenten dieser Sitzung.",
 		clearRecipientSearch: "Empfängersuche leeren",
-		addPeopleAs: (name: string, role: string) => `Hinzufügen: ${name} als ${role}`,
-		pickerPluginGroup: (plugin: string) => `${plugin}-Gruppe`,
-		addAgentPrivate: (name: string) =>
-			`${name} wird privat: Personen mit geerbten Rollen sehen es nicht mehr, außer Admins.`,
+		addAgentPrivate:
+			"Pi macht diese Sitzung privat, um einzuschränken, wer die neuen Berechtigungen der Agenten nutzen kann. Nur Admins behalten geerbten Zugriff.",
 		inviteLinkOpen: "Einladungslink",
 		roleOf: (name: string) => `Rolle von ${name}`,
 		useInherited: (role: string, from: string) => `Geerbte Rolle verwenden (${role} ${from})`,

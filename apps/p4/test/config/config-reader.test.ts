@@ -1,0 +1,298 @@
+// The config reader (`src/config/config-reader.ts`) on real files: the start's read of `pi.json` and its refusals (a
+// device policy that doesn't parse, leads nowhere, isn't trusted or pins Radius; a Pi config a shared group may
+// write), live edits through the watcher, a reconciliation that finds what watching can't (a `chmod`), the base's
+// report of `pi.json`, its reporters that only a running server reports (offline each answered empty and what it covers
+// said unchecked; a running reader's check waits for them), and declarations: the incumbent keeps a name, a newcomer's
+// attach is refused, a winner change is a fresh publication.
+
+import assert from "node:assert/strict";
+import { chmod, chown, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it, type TestContext } from "node:test";
+import { awaitWithContext, withAbortSignal } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT as context, type FollowObserver, map, unknown } from "@earendil-works/p4/v1";
+import { within } from "@earendil-works/p4/v1/testing";
+import type { PluginPath } from "../../src/api/v1/shared/ids.ts";
+import { type ConfigCandidates, type ConfigState, declaredFile } from "../../src/config/config-file.ts";
+import { ConfigRefused, offlineReports, openConfig } from "../../src/config/config-reader.ts";
+import {
+	type AdminPiConfig,
+	type PiConfig,
+	PiConfigFile,
+	PLUGIN_POLICY_REPORTER,
+	POLICY_REPORTER,
+	SOURCES_REPORTER,
+} from "../../src/config/pi-config.ts";
+import type { AdminPlaces, ConfigPlaces } from "../../src/config/places.ts";
+import { recording } from "../observer.ts";
+
+const ME = { kind: "posix", owners: [process.getuid!(), 0], groups: [process.getgid!(), 0] } as const;
+
+/** A case's folders: the Pi's config and a device policy folder of its own, trusted when the test's user owns them. */
+async function places(t: TestContext): Promise<{ places: ConfigPlaces; config: string; admin: string }> {
+	const root = await realpath(await mkdtemp(join(tmpdir(), "p4-config-")));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const config = join(root, "config");
+	const admin = join(root, "etc-pi");
+	await mkdir(config, { mode: 0o700 });
+	await mkdir(admin, { mode: 0o755 });
+	const adminPlaces: AdminPlaces = { kind: "system", folder: admin, store: { kind: "none" }, rules: ME };
+	return { places: { configDir: config, pi: ME, admin: adminPlaces }, config, admin };
+}
+
+/** Opens the config at `at`, closed after the case. */
+async function opened(t: TestContext, at: ConfigPlaces) {
+	const config = await openConfig(at, context);
+	t.after(() => config.reader.close());
+	return config;
+}
+
+describe("the start's read of pi.json", () => {
+	it("gives both layers absent when there are no files", async (t) => {
+		const { places: at } = await places(t);
+		const { boot } = await opened(t, at);
+		assert.equal(boot.layers.admin.kind, "absent");
+		assert.equal(boot.layers.pi.kind, "absent");
+	});
+
+	it("reads both layers in one state: the device policy validated, the Pi's unknown keys dropped and reported", async (t) => {
+		const { places: at, config, admin } = await places(t);
+		await writeFile(
+			join(admin, "pi.json"),
+			'{ "kinds": { "pi.mcp.server": { "allow": [{ "url": "https://mcp.acme/" }] } } }',
+		);
+		await writeFile(
+			join(config, "pi.json"),
+			'{\n  // mine\n  "port": 9000, "colour": "red", "plugins": { "deny": ["x"] },\n}',
+		);
+		const { boot, reader } = await opened(t, at);
+		assert.equal(boot.layers.admin.kind, "read");
+		assert.deepEqual(boot.layers.pi.kind === "read" && boot.layers.pi.value, { port: 9000, plugins: {} });
+		const [report] = await reader.reports(context);
+		assert.deepEqual(
+			report?.entries.map(({ at, status, text }) => [at, status, text]),
+			[
+				["/", "not-applied", "unknown key, ignored"],
+				["/plugins", "not-applied", "only device policy may restrict"],
+				["/port", "applied", "the port"],
+			],
+		);
+		// A reader alone: the reports a running server gives (the plugin sources', the things store's, the device policy's
+		// plugins section's) are pending.
+		assert.deepEqual(report?.pending, [SOURCES_REPORTER, POLICY_REPORTER, PLUGIN_POLICY_REPORTER]);
+	});
+
+	it("refuses a device policy that doesn't parse, with its path and place, after a settle", async (t) => {
+		const { places: at, admin } = await places(t);
+		await writeFile(join(admin, "pi.json"), '{ "kinds": { "apiKey": SECRET } }');
+		const refused = await openConfig(at, context).catch((error: unknown) => error);
+		assert.ok(refused instanceof ConfigRefused);
+		assert.match(refused.message, new RegExp(`${join(admin, "pi.json")} line 1, column \\d+: not valid JSON`));
+		assert.doesNotMatch(refused.message, /SECRET/);
+	});
+
+	it("refuses a device policy link that leads nowhere", async (t) => {
+		const { places: at, admin } = await places(t);
+		await symlink(join(admin, "gone.json"), join(admin, "pi.json"));
+		await assert.rejects(
+			openConfig(at, context),
+			/the link leads nowhere/,
+			"a dangling device policy link refuses the start",
+		);
+	});
+
+	it("refuses a device policy folder its owner rules don't trust", async (t) => {
+		const { places: at, admin } = await places(t);
+		await writeFile(join(admin, "pi.json"), "{}");
+		const strict: ConfigPlaces = {
+			...at,
+			admin: {
+				...(at.admin as Extract<AdminPlaces, { kind: "system" }>),
+				rules: { kind: "posix", owners: [0], groups: [0] },
+			},
+		};
+		await assert.rejects(openConfig(strict, context), /not owned by root|may write it/);
+	});
+
+	it("refuses a Radius pin, and the port and plugins in device policy, with hints", async (t) => {
+		const { places: at, admin } = await places(t);
+		await writeFile(join(admin, "pi.json"), '{ "radius": { "org": "x" } }');
+		await assert.rejects(openConfig(at, context), /the Radius pin isn't supported yet: remove `radius` from/);
+		await writeFile(join(admin, "pi.json"), '{ "port": 1 }');
+		await assert.rejects(openConfig(at, context), /\/port: unknown key: the port is per Pi/);
+	});
+
+	it("refuses a matcher that isn't a plain http(s) address, and makes a folder canonical", async (t) => {
+		const { places: at, admin } = await places(t);
+		await writeFile(join(admin, "pi.json"), '{ "kinds": { "k": { "allow": [{ "url": "https://u:p@host/" }] } } }');
+		await assert.rejects(openConfig(at, context), /\/kinds\/k\/allow: not an http\(s\) address/);
+		const real = join(admin, "real");
+		await mkdir(real);
+		await symlink(real, join(admin, "linked"));
+		const policy = {
+			kinds: {
+				k: {
+					allow: [
+						{ command: "npx", folder: join(admin, "linked") },
+						{ command: "x", folder: join(admin, "later", "..", "later") },
+					],
+				},
+			},
+		};
+		await writeFile(join(admin, "pi.json"), JSON.stringify(policy));
+		const { boot } = await opened(t, at);
+		const allow = boot.layers.admin.kind === "read" ? boot.layers.admin.value.kinds?.k?.allow : undefined;
+		assert.deepEqual(allow, [
+			{ command: "npx", folder: real },
+			{ command: "x", folder: join(admin, "later") },
+		]);
+	});
+
+	it(
+		"refuses a Pi config folder a shared group may write to",
+		{ skip: process.getgroups?.().every((group) => group === process.getgid?.()) && "the user is in no other group" },
+		async (t) => {
+			const { places: at, config } = await places(t);
+			const shared = process.getgroups!().find((group) => group !== process.getgid!())!;
+			await writeFile(join(config, "pi.json"), "{}");
+			await chown(config, process.getuid!(), shared);
+			await chmod(config, 0o775);
+			const owners = { kind: "posix", owners: [process.getuid!(), 0], groups: [process.getgid!()] } as const;
+			await assert.rejects(openConfig({ ...at, pi: owners }, context), /group \d+ may write it; chmod g-w/);
+		},
+	);
+});
+
+describe("a running reader", () => {
+	it("gives a follower each edit of pi.json as it is saved", async (t) => {
+		const { places: at, config } = await places(t);
+		await writeFile(join(config, "pi.json"), '{ "port": 9001 }');
+		const { reader } = await opened(t, at);
+		const saved = Promise.withResolvers<void>();
+		const observer: FollowObserver<unknown> = {
+			advance: (call) => {
+				// The reader's calls carry its states.
+				const state = (call as { readonly value?: ConfigState<PiConfig, AdminPiConfig> }).value;
+				if (state?.layers.pi.kind === "read" && state.layers.pi.value.port === 9002) saved.resolve();
+			},
+			end: () => {},
+		};
+		const attachment = await reader.attach(PiConfigFile)(observer, context);
+		assert.equal(attachment?.value.layers.pi.kind === "read" && attachment.value.layers.pi.value.port, 9001);
+		await writeFile(join(config, "pi.json"), '{ "port": 9002 }');
+		await awaitWithContext(saved.promise, within("the edit reaching the follower", context));
+	});
+
+	it("finds a chmod watching can't see at a reconciliation", async (t) => {
+		const { places: at, config } = await places(t);
+		await writeFile(join(config, "pi.json"), "{}");
+		const { reader } = await opened(t, at);
+		await chmod(join(config, "pi.json"), 0o666);
+		await reader.reconcile(context);
+		const state = reader.piConfig;
+		assert.equal(state.layers.pi.kind, "unreadable");
+		assert.equal(state.problems[0]?.kind, "ownership");
+	});
+});
+
+describe("the reporters only a running server reports", () => {
+	it("are answered empty offline, a clean pi.json checking clean, what they cover said unchecked", async (t) => {
+		const { places: at, config, admin } = await places(t);
+		await writeFile(join(admin, "pi.json"), '{ "kinds": { "acme.k": { "allow": [{ "url": "https://acme/" }] } } }');
+		await writeFile(join(config, "pi.json"), '{ "plugins": { "sources": ["npm:@acme/tools"], "off": ["pi.ssh"] } }');
+		const [report] = await offlineReports(at, new Set(), context);
+		assert.equal(report?.name, "pi.json");
+		assert.deepEqual(report?.pending, [], "no reporter pending: the check is complete");
+		assert.deepEqual(report?.problems, []);
+		assert.deepEqual(
+			report?.entries.filter(({ status }) => status === "not-applied" || status === "held"),
+			[],
+			"nothing not applied: the check exits 0",
+		);
+		assert.equal(
+			report?.unchecked,
+			"not checked offline: pi.json's /kinds/acme.k/allow (pi.things.policy), /plugins/sources (pi.plugin-sources): start the Pi",
+		);
+	});
+
+	it("leave nothing unchecked offline where the file sets nothing of theirs", async (t) => {
+		const { places: at, config } = await places(t);
+		await writeFile(join(config, "pi.json"), '{ "port": 9000 }');
+		const [report] = await offlineReports(at, new Set(), context);
+		assert.deepEqual([report?.pending, report?.unchecked], [[], undefined]);
+	});
+
+	it("are waited for by a running reader's check", async (t) => {
+		const { places: at, config } = await places(t);
+		await writeFile(join(config, "pi.json"), "{}");
+		const { reader } = await opened(t, at);
+		const { generation } = reader.piConfig;
+		reader.report("pi.json", { generation, reporter: SOURCES_REPORTER, entries: [] });
+		reader.report("pi.json", { generation, reporter: PLUGIN_POLICY_REPORTER, entries: [] });
+		// The things store never reports here: the check ends at its deadline (the case's, short), that reporter pending.
+		const short = await reader.check(withAbortSignal(AbortSignal.timeout(500), context));
+		assert.equal(short.checked, false, "not checked while the things store is silent");
+		assert.deepEqual(short.files.find(({ name }) => name === "pi.json")?.pending, [POLICY_REPORTER]);
+		reader.report("pi.json", { generation, reporter: POLICY_REPORTER, entries: [] });
+		const full = await reader.check(within("the check with every reporter heard", context));
+		assert.equal(full.checked, true, "checked once the server's reporters reported");
+		assert.deepEqual(full.files.find(({ name }) => name === "pi.json")?.pending, []);
+	});
+});
+
+describe("declarations", () => {
+	const declared = (name: string) =>
+		declaredFile<Record<string, unknown>, Record<string, unknown>>({
+			name,
+			format: "json",
+			schema: map(unknown()),
+			adminSchema: map(unknown()),
+			display: {},
+			reporters: [],
+		});
+	const candidates = (...entries: [ReturnType<typeof declared>, string][]): ConfigCandidates => {
+		const map = new Map<string, { token: ReturnType<typeof declared>; plugin: PluginPath }[]>();
+		for (const [token, plugin] of entries) {
+			const list = map.get(token.name) ?? [];
+			list.push({ token, plugin: plugin as PluginPath });
+			map.set(token.name, list);
+		}
+		return map;
+	};
+
+	it("keep the incumbent: a newcomer's attach is refused, the incumbent's source unchanged", async (t) => {
+		const { places: at } = await places(t);
+		const { reader } = await opened(t, at);
+		const z = declared("acme.json");
+		const a = declared("acme.json");
+		const zObserver = recording<unknown>();
+		await reader.attach(z, candidates([z, "z"]))(zObserver, context);
+		const generation = reader.state(z)!.generation;
+		assert.throws(() => reader.attach(a, candidates([a, "a"], [z, "z"])), /acme.json is declared by z/);
+		assert.equal(reader.current("acme.json", generation), true, "the incumbent's generation still current");
+		assert.equal(zObserver.ended, undefined);
+	});
+
+	it("give a name to the next declarer when its holder's plugin goes, as a fresh publication", async (t) => {
+		const { places: at } = await places(t);
+		const { reader } = await opened(t, at);
+		const z = declared("acme.json");
+		const a = declared("acme.json");
+		const zObserver = recording<unknown>();
+		await reader.attach(z, candidates([z, "z"], [a, "a"]))(zObserver, context);
+		const before = reader.state(z)!.generation;
+		const aObserver = recording<unknown>();
+		await reader.attach(a, candidates([a, "a"]))(aObserver, context);
+		assert.deepEqual(zObserver.ended, { kind: "ended" }, "the old holder's source ended");
+		assert.equal(reader.current("acme.json", before), false);
+		assert.ok(reader.state(a)!.generation > before, "a fresh generation");
+	});
+
+	it("refuse pi.json to a plugin: the base holds it", async (t) => {
+		const { places: at } = await places(t);
+		const { reader } = await opened(t, at);
+		const mine = declared("pi.json");
+		assert.throws(() => reader.attach(mine, candidates([mine, "acme"])), /pi.json is declared by base/);
+	});
+});

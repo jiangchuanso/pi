@@ -4,6 +4,7 @@
 // in groups by kind as a place's Settings face groups them: override kinds first, the kinds of one interface under its
 // heading, a group's rows by name; how many come from above; the hidden ones apart, by name; loading, also while the
 // grouping isn't known; kept per listing and grouping), sections (by `order`, ties in plugin order), the things switch,
+// the mention a row drags (a place's, a session's, a mentionable kind's thing; none while the types load),
 // folds and which rows hold their own place, looks, links (a row's target by id from the drawing app, a thing the
 // reader only manages its Settings face; a place whose own Opens with names another registered app draws that app's
 // mark, everything below it, sessions and things, none; a view Opens with and an unregistered app none; the one-shot
@@ -14,7 +15,9 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ThingId, WorkspaceId } from "@earendil-works/p4/v1";
+import type { KindName, ThingId, WorkspaceId } from "@earendil-works/p4/v1";
+import { WorkspaceMention } from "@earendil-works/p4/v1/mentions";
+import { SessionMention } from "@earendil-works/p4/v1/sessions";
 import { collected } from "../../../test/until.ts";
 import type { RailRow } from "../contract.web.ts";
 import {
@@ -192,7 +195,7 @@ describe("the rail model's things", () => {
 		// The override kind first (session defaults), then by title.
 		assert.deepEqual(groups(things.here), [
 			[KINDS.defaults, [RAIL.defaults]],
-			[KINDS.notes, [RAIL.plan]],
+			[KINDS.document, [RAIL.plan]],
 		]);
 		// Coding tools (override) first; the two providers one group under their interface, by name.
 		assert.deepEqual(groups(things.above), [
@@ -201,7 +204,7 @@ describe("the rail model's things", () => {
 		]);
 		assert.equal(things.above[1]!.group.kind, "interface");
 		assert.equal(things.aboveCount, 3, "inherited counts rows, not groups");
-		assert.deepEqual(ids(things.hidden), [RAIL.hiddenNotes]);
+		assert.deepEqual(ids(things.hidden), [RAIL.hiddenDocument]);
 	});
 
 	it("loading while the listing or the grouping isn't in", () => {
@@ -271,11 +274,12 @@ describe("the rail model's links and the apps they open in", () => {
 		kind: "thing",
 		workspace: path.at(-1)!,
 		thing: "th-pinned" as ThingId,
-		thingKind: KINDS.notes,
+		thingKind: KINDS.document,
 		name: "Pinned",
 		from: null,
 		letIn,
 		fixed: false,
+		kept: false,
 		hidden: false,
 		path,
 	});
@@ -312,7 +316,7 @@ describe("the rail model's links and the apps they open in", () => {
 
 	it("a place opening with a view, or naming an unregistered app, or the coding app, draws no mark", () => {
 		for (const opensWith of [
-			{ kind: "view", view: "pi.notes.notes" },
+			{ kind: "view", view: "pi.markdown-documents.document" },
 			{ kind: "app", app: "gone.app" },
 			{ kind: "app", app: APPS.coding },
 		] as const) {
@@ -343,6 +347,56 @@ describe("the rail model's links and the apps they open in", () => {
 			}),
 		);
 		assert.equal(openIn(session, held), undefined);
+	});
+});
+
+describe("the rail model's mentions", () => {
+	const { fixture, model } = stateOf("tree");
+	const levels = fixture.levels;
+	const webshop = rowAt(model, levels, RAIL.pi, RAIL.webshop);
+	const loose = rowAt(model, levels, RAIL.pi, RAIL.loose);
+	const thingOf = (thingKind: KindName): RailRow => ({
+		kind: "thing",
+		workspace: RAIL.project,
+		thing: RAIL.plan,
+		thingKind,
+		name: "Release plan",
+		from: null,
+		letIn: true,
+		fixed: false,
+		kept: false,
+		hidden: false,
+		path: [RAIL.pi, RAIL.project],
+	});
+
+	it("a place's row drags its workspace mention, a session's its session mention, both labelled by its name", () => {
+		assert.deepEqual(model.mentionOf(webshop), {
+			kind: "mention",
+			type: WorkspaceMention.name,
+			subject: { workspace: RAIL.webshop },
+			label: "webshop",
+		});
+		assert.deepEqual(model.mentionOf(loose), {
+			kind: "mention",
+			type: SessionMention.name,
+			subject: { session: RAIL.loose },
+			label: "Loose ends",
+		});
+	});
+
+	it("a thing's row drags its kind's mention where the kind is mentionable on the page, else none", () => {
+		assert.deepEqual(model.mentionOf(thingOf(KINDS.document)), {
+			kind: "mention",
+			type: KINDS.document,
+			subject: { workspace: RAIL.project, thing: RAIL.plan },
+			label: "Release plan",
+		});
+		assert.equal(model.mentionOf(thingOf(KINDS.board)), undefined);
+	});
+
+	it("none while the mention types load; the same object for the same row", () => {
+		assert.equal(modelOver(fixture, { mentionTypes: undefined }).mentionOf(webshop), undefined);
+		assert.equal(model.mentionOf(webshop), modelOver(fixture).mentionOf(webshop));
 	});
 });
 
@@ -476,6 +530,15 @@ describe("the rail model's menus", () => {
 		assert.ok(Array.isArray(items) && !items.includes("pi.coding.move") && items.includes("pi.coding.remove"));
 	});
 
+	it("a thing kept from a config file is never moved or removed, still renamed", () => {
+		const { fixture, model } = stateOf("keptRow");
+		const things = readyThings(model, fixture, RAIL.project);
+		assert.deepEqual(menuOf(model, fixture.levels, rowsIn(things.here)[0]!), [
+			"pi.coding.rename",
+			"pi.coding.settings",
+		]);
+	});
+
 	it("plugin items among the base's by order, a tie after the base's, Delete last; only where they apply", () => {
 		const { fixture, model } = stateOf("pluginSection");
 		const row = rowAt(model, fixture.levels, RAIL.project, RAIL.fixDeploy);
@@ -577,11 +640,14 @@ describe("the rail model's + New and ⚙", () => {
 });
 
 describe("the rail model's caches", () => {
-	it("keeps no held level, child, children list or listed thing alive once its holders let go of them", async () => {
+	it("keeps no held level, child, its row and mention, children list or listed thing alive once its holders let go of them", async () => {
 		const refs = (() => {
 			const { fixture, model } = stateOf("things");
 			for (const held of fixture.levels.values()) model.level(held);
 			const project = fixture.levels.get(RAIL.project)!;
+			const row = rowsOf(model.level(project))[0]!;
+			const mention = model.mentionOf(row);
+			assert.ok(mention !== undefined);
 			const listed = model.source.useThings(RAIL.project);
 			readyThings(model, fixture, RAIL.project);
 			assert.equal(listed.kind, "ready");
@@ -589,11 +655,13 @@ describe("the rail model's caches", () => {
 				new WeakRef(project),
 				new WeakRef(project.children!),
 				new WeakRef(project.children![0]!),
+				new WeakRef(row),
+				new WeakRef(mention),
 				new WeakRef(listed),
 				...(listed.kind === "ready" ? [new WeakRef(listed.rows[0]!)] : []),
 			];
 		})();
-		assert.equal(refs.length, 5);
+		assert.equal(refs.length, 7);
 		assert.ok(await collected(refs));
 	});
 });
@@ -610,6 +678,7 @@ describe("the rail's selection", () => {
 			from: workspace === RAIL.pi ? null : RAIL.pi,
 			letIn: true,
 			fixed: false,
+			kept: false,
 			hidden: false,
 			path: [RAIL.pi],
 		});

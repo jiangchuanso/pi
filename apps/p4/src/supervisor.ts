@@ -13,6 +13,10 @@
 //   (`FAILED_STARTS`): `p4 status` and the agents' restart say them.
 // It starts the one command line it was given: no older copy of the code exists to fall back to (a checkout's files are
 // what is on disk now), so a restart first refuses a checkout that would not start (`start-check.ts`).
+// A server tells it `{ kind: "listening", port }` once it listens (only that counts as served) or `{ kind:
+// "start-failed", failure }` before it exits; the supervisor keeps a start's failure in the state folder
+// (`start-result.ts`, `start.json`) before anything else (its socket released last), so `p4 start` reads why after it
+// gave up, and removes it once a start listens.
 
 import "./minimum-node.ts";
 import { type ChildProcess, spawn } from "node:child_process";
@@ -22,6 +26,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { epochNow } from "./api/v1/shared/ids.ts";
 import { FAILED_STARTS, type FailedStart, privateDirectory, RESTART_EXIT, serverLog } from "./files.ts";
 import { type SupervisorAnswer, supervisorSocket, takeSocket } from "./local-socket.ts";
+import { asStartFailure, forgetStartFailure, keepStartFailure, type StartFailure } from "./start-result.ts";
 
 /** The wait before a crashed server starts again: 1 s, doubled for each crash in a row, at most 30 s. */
 const FIRST_DELAY_MS = 1000;
@@ -38,9 +43,14 @@ const TRIES = 5;
 
 /**
  * Runs the server `command` on `dataDir` until it is stopped, starting it again after each crash; its log is in
- * `stateDir`.
+ * `stateDir`. Both the wait after a crash and the retries of a failed start begin at `firstDelayMs`.
  */
-async function supervise(dataDir: string, stateDir: string, command: readonly string[]): Promise<void> {
+export async function supervise(
+	dataDir: string,
+	stateDir: string,
+	command: readonly string[],
+	firstDelayMs: number,
+): Promise<void> {
 	let stopping = false;
 	let child: ChildProcess | undefined;
 	let wake: (() => void) | undefined;
@@ -72,15 +82,20 @@ async function supervise(dataDir: string, stateDir: string, command: readonly st
 	if (taken.kind === "held") process.exit(1);
 	for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
 	const { out, say } = await logOf(stateDir);
-	const starts = new Starts();
+	const starts = new Starts(firstDelayMs);
 	let code = 0;
 	while (!stopping) {
 		const started = Date.now();
 		const env = starts.env();
 		child = spawn(process.execPath, command, { stdio: ["ignore", out, out, "ipc"], env, windowsHide: true });
 		say(`the server starts (pid ${child.pid})`);
-		const ended = await runOnce(child, say);
+		const ended = await runOnce(child, say, () => void forgetStartFailure(stateDir));
 		child = undefined;
+		// A start that ended before it served: its failure kept, or none (it said nothing: the log says why).
+		if (!ended.listened) {
+			if (ended.failure === undefined) await forgetStartFailure(stateDir);
+			else await keepStartFailure(stateDir, ended.failure);
+		}
 		// A stop's `SIGTERM` that came before the server could handle it (it closes and exits 0 on it) ended it: stopped.
 		code = stopping && ended.signal === "SIGTERM" ? 0 : ended.code;
 		if (stopping) break;
@@ -99,8 +114,13 @@ async function supervise(dataDir: string, stateDir: string, command: readonly st
 	process.exit(code);
 }
 
-/** How a start ended (`runOnce`). */
-type Ended = { readonly code: number; readonly signal: NodeJS.Signals | null; readonly listened: boolean };
+/** How a start ended (`runOnce`): the failure it reported before it exited, if any. */
+type Ended = {
+	readonly code: number;
+	readonly signal: NodeJS.Signals | null;
+	readonly listened: boolean;
+	readonly failure?: StartFailure;
+};
 
 /** What follows a start: start again at once (asked for), after a wait, or end; with what the log says. */
 type Next =
@@ -113,9 +133,15 @@ type Next =
  * and the starts that died before serving since the last one that did.
  */
 class Starts {
-	#delay = FIRST_DELAY_MS;
+	readonly #firstDelayMs: number;
+	#delay: number;
 	#served = false;
 	#failed: FailedStart[] = [];
+
+	constructor(firstDelayMs: number) {
+		this.#firstDelayMs = firstDelayMs;
+		this.#delay = firstDelayMs;
+	}
 
 	/** The next start's environment: the failed starts since the last that served (`FAILED_STARTS`), when any. */
 	env(): NodeJS.ProcessEnv {
@@ -132,12 +158,12 @@ class Starts {
 		}
 		// Asked for (`ServerRuntime.restart`): started again at once, as no crash.
 		if (ended.code === RESTART_EXIT) {
-			this.#delay = FIRST_DELAY_MS;
+			this.#delay = this.#firstDelayMs;
 			return { kind: "restart", why: "the server restarts" };
 		}
 		if (ended.code === 0 || (!ended.listened && !this.#served)) return { kind: "end" };
 		if (ended.listened) {
-			if (ran >= SETTLED_MS) this.#delay = FIRST_DELAY_MS;
+			if (ran >= SETTLED_MS) this.#delay = this.#firstDelayMs;
 			const wait = this.#delay;
 			this.#delay = Math.min(wait * 2, LONGEST_DELAY_MS);
 			return { kind: "again", wait, why: `the server exited with ${ended.code}; starting it again in ${wait} ms` };
@@ -147,7 +173,7 @@ class Starts {
 		const tries = this.#failed.length;
 		if (tries > TRIES)
 			return { kind: "end", why: `the server died before it served ${tries} times in a row; giving up` };
-		const wait = FIRST_DELAY_MS * 2 ** (tries - 1);
+		const wait = this.#firstDelayMs * 2 ** (tries - 1);
 		return {
 			kind: "again",
 			wait,
@@ -169,13 +195,22 @@ async function logOf(stateDir: string): Promise<{ readonly out: number; say(text
 }
 
 /**
- * Waits for `child` to exit: its exit code (1 for a signal or a failed spawn), the signal that ended it, and whether it
- * had listened.
+ * Waits for `child` to exit: its exit code (1 for a signal or a failed spawn), the signal that ended it, whether it had
+ * listened (`listened` is called then) and the failure it reported.
  */
-async function runOnce(child: ChildProcess, say: (text: string) => void): Promise<Ended> {
-	let listened = false;
-	child.once("message", () => {
-		listened = true;
+async function runOnce(child: ChildProcess, say: (text: string) => void, listened: () => void): Promise<Ended> {
+	let served = false;
+	let failure: StartFailure | undefined;
+	child.on("message", (message: unknown) => {
+		// A trust boundary: the server's IPC message, checked for its shape.
+		const { kind, failure: reported } = (typeof message === "object" && message !== null ? message : {}) as {
+			readonly kind?: unknown;
+			readonly failure?: unknown;
+		};
+		if (kind === "listening" && !served) {
+			served = true;
+			listened();
+		} else if (kind === "start-failed") failure = asStartFailure(reported);
 	});
 	const { code, signal } = await new Promise<{ code: number; signal: NodeJS.Signals | null }>((resolve) => {
 		child.once("error", (error) => {
@@ -184,9 +219,12 @@ async function runOnce(child: ChildProcess, say: (text: string) => void): Promis
 		});
 		child.once("exit", (exit, signal) => resolve({ code: exit ?? 1, signal }));
 	});
-	return { code, signal, listened };
+	return { code, signal, listened: served, ...(failure === undefined ? {} : { failure }) };
 }
 
 // Last: `Starts` (a class, never hoisted) exists by now.
-const [dataDir, stateDir, ...command] = process.argv.slice(2);
-if (dataDir !== undefined && stateDir !== undefined && command.length > 0) await supervise(dataDir, stateDir, command);
+if (import.meta.main) {
+	const [dataDir, stateDir, ...command] = process.argv.slice(2);
+	if (dataDir !== undefined && stateDir !== undefined && command.length > 0)
+		await supervise(dataDir, stateDir, command, FIRST_DELAY_MS);
+}

@@ -12,6 +12,9 @@ export const messages = sessionsPlugin.messages({
 		defaultsHidden:
 			"Disabled here: new sessions here start from the built-in defaults (no model chosen, your home folder, shared).",
 		sessionTitle: "Session",
+		// The session mention type's group in the `@` list and what a screen reader says its chip is.
+		sessionsTitle: "Sessions",
+		sessionMention: "session",
 		fixedLine: "Part of this session: it can't be removed or moved.",
 		tickRead: "Read",
 		tickSend: "Send",
@@ -32,12 +35,8 @@ export const messages = sessionsPlugin.messages({
 		noRecent: "Only a person has recent folders.",
 		// The first-login ask (`first-login.tsx`).
 		noModelYet: "Sign in with ChatGPT, Claude, Copilot or an API key to start a session.",
-		noModelYetImport:
-			"Sign in with ChatGPT, Claude, Copilot or an API key, or import API keys your other tools already use on this machine.",
 		noModelMember: "No model yet. An owner of this Pi signs in to a provider.",
 		signIn: "Sign in",
-		/** Between the first-login ask's secondary way in and Sign in. */
-		orSeparator: "or",
 		loginTitle: "Models",
 		disconnect: "Disconnect",
 		disconnectTitle: (name: string) => `Disconnect ${name}?`,
@@ -46,23 +45,22 @@ export const messages = sessionsPlugin.messages({
 		noModel: "No model",
 		defaultsNote: "What new sessions here start with.",
 		folderRow: "Folder",
-		// The folder picker (`location-picker.tsx`, `location-sheet.tsx`, `location-words.tsx`).
+		// The folder picker and the location page (`location-picker.tsx`, `location-page.tsx`, `location-words.tsx`).
 		whereItWorks: "Where it works",
 		thisDevice: "This device",
 		machineFolder: (first: string, second: string) => `${first} · ${second}`,
 		/** A location in a sentence: "webshop on build-box", the word between the folder and the machine. */
-		on: "on",
+		onJoiner: "on",
 		machineHeading: "Machine",
+		otherMachines: "Other machines",
 		folderOnMachine: (machine: string) => `Folder on ${machine}`,
 		machineOffline: "offline",
 		machineGone: "a machine no longer here",
 		home: "Home",
 		connecting: "Connecting…",
-		homeUnknown: "can't be read",
+		current: "Current",
 		noMachine: "No machine you may work on here is online.",
-		machineUnusable: "This machine can't be used now. Go back to choose another.",
 		browse: "Browse…",
-		back: "Back",
 		// Where a session runs (`session-location.tsx`).
 		whereItRuns: "Where it runs",
 		// The agents' edit of their session's card (`web.tsx`): a move, or the settings it changes.

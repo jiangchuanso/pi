@@ -32,11 +32,11 @@ import {
 	HeaderName,
 	KeyProblem,
 	ListedProvider,
-	LoginSource,
 	ModelCatalog,
 	ModelId,
 	ModelInfo,
 	ModelsRefreshedAt,
+	ModelView,
 	PromptCache,
 	PromptCacheChange,
 	ProviderId,
@@ -95,13 +95,19 @@ export const StoredConfig = obj({
 /** An app-made provider's configuration (see `StoredConfig`). */
 export type StoredConfig = Static<typeof StoredConfig>;
 
-/** A credential used as stored: the source of a row with no variable, and of a model provider with no row. */
-export const STORED: LoginSource = { kind: "stored" };
+/**
+ * One model's definition as a request is bound to it (`ModelProviderAccount.bound`): pi-ai's model as plain JSON, its
+ * revision (a uuidv7 per composed model object), and the configuration revision it was composed from.
+ */
+export const BoundDefinition = obj({ definition: unknown(), revision: str(), setup: ConfigRevision });
+
+/** One model's definition as a request is bound to it (see `BoundDefinition`). */
+export type BoundDefinition = Static<typeof BoundDefinition>;
 
 /**
  * A model provider as its many holders read it: its thing, its pi-ai provider, how it signed in, whether its last
- * refresh worked, the ids of its account's models (`null`: all of its provider's), where its credential comes from,
- * and its prompt cache settings. Never the credential.
+ * refresh worked, the ids of its account's models (`null`: all of its provider's), its prompt cache settings and where
+ * its key comes from. Never the credential.
  */
 export const ModelProviderRow = obj({
 	provider: ProviderId,
@@ -109,7 +115,6 @@ export const ModelProviderRow = obj({
 	method: SignInMethod,
 	status: oneOf("signedIn", "signInAgain"),
 	models: union([arr(ModelId), nul()]),
-	source: LoginSource,
 	promptCache: PromptCache,
 	/** Where its key comes from (`KeyFrom`); for an owner's key value, the variables it reads and whether it runs a command. */
 	keyFrom: KeyFrom,
@@ -140,15 +145,10 @@ const ProviderSignInInput = obj({
 export type ProviderSignIn = Static<typeof ProviderSignInInput>;
 
 /**
- * A model provider's login as a restore carries it (`ModelProviderStore.logins`): its thing, its pi-ai provider, the
- * variable its key follows (`""`: none) and its credential, plaintext (pi-ai's, JSON).
+ * A model provider's login as a restore carries it (`ModelProviderStore.logins`): its thing, its pi-ai provider and its
+ * credential, plaintext (pi-ai's, JSON).
  */
-export const CarriedLogin = obj({
-	provider: ProviderId,
-	providerType: ProviderTypeId,
-	variable: str(),
-	credential: unknown(),
-});
+export const CarriedLogin = obj({ provider: ProviderId, providerType: ProviderTypeId, credential: unknown() });
 
 /** A model provider's login as a restore carries it (see `CarriedLogin`). */
 export type CarriedLogin = Static<typeof CarriedLogin>;
@@ -172,22 +172,15 @@ export type LoginPlace = Static<typeof LoginPlace>;
  * and only here. Server code of this plugin only: it checks no caller (the things layer admits them).
  */
 export const ModelProviderStore = providersPlugin.local("model-providers", {
-	// A provider's configuration: `configs`, the setters, owners' key values; rows say where the key comes from.
-	version: 13,
+	// No logins following a variable: no `notFollowed`, `following`, `keyChanged` or `setNotFollowed`, no row `source`.
+	version: 14,
 	params: {},
 	members: {
-		/** The variables whose changes are not picked up now (`setNotFollowed`), in memory only. */
-		notFollowed: arr(str()),
 		/**
-		 * Model provider `provider`'s row (`one`), the rows following an environment variable, by variable then provider
-		 * (`following`, read whole), and the rows whose key is an owner's key value, by provider (`keyValues`, read
-		 * whole), each without its Secrets token or key value's text.
+		 * Model provider `provider`'s row (`one`) and the rows whose key is an owner's key value, by provider (`keyValues`,
+		 * read whole), each without its Secrets token or key value's text.
 		 */
-		rows: queries(ModelProviderRow, {
-			one: obj({ provider: ProviderId }),
-			following: obj({}),
-			keyValues: obj({}),
-		}),
+		rows: queries(ModelProviderRow, { one: obj({ provider: ProviderId }), keyValues: obj({}) }),
 		/**
 		 * App-made configurations: model provider `provider`'s (`one`), and those with an owner's header value
 		 * (`withValues`, index `by_values`), each as stored (`StoredConfig`).
@@ -196,8 +189,8 @@ export const ModelProviderStore = providersPlugin.local("model-providers", {
 		/**
 		 * The configuration setters (Configure): each changes model provider `provider`'s app-made configuration, checked
 		 * whole (`checkConfig`) before it commits, and answers it as committed (its revision new). `owner`: whether the
-		 * caller is one of the Pi's owners: a provider whose key or a header is an owner's value, or whose key follows a
-		 * variable, takes owners' changes only (`pi.providers.owners-only`). A change of the route (the provider's or a
+		 * caller is one of the Pi's owners: a provider whose key or a header is an owner's value takes owners' changes
+		 * only (`pi.providers.owners-only`). A change of the route (the provider's or a
 		 * model's `baseUrl` or `api`) clears a stored credential: it was signed in for another destination.
 		 */
 		setConnection: method(obj({ provider: ProviderId, owner: bool(), patch: ConnectionPatch }), StoredConfig),
@@ -243,6 +236,11 @@ export const ModelProviderStore = providersPlugin.local("model-providers", {
 			StoredConfig,
 		),
 		/**
+		 * The owner's own values of model provider `provider`: its key value's text (none: its key is no owner's value)
+		 * and each owner's header value's text, by header. For `ProviderKeys` only (owners): never a stored secret.
+		 */
+		ownerValues: method(obj({ provider: ProviderId }), obj({ key: opt(str()), headers: map(str()) })),
+		/**
 		 * What went wrong when the last request resolved model provider `provider`'s key or a header, by provider, with
 		 * the configuration revision it was met at (in memory: a change of its key, a sign-in or another configuration
 		 * drops it, the next request that succeeds with the same inputs clears it). Never a value.
@@ -262,6 +260,11 @@ export const ModelProviderStore = providersPlugin.local("model-providers", {
 		}),
 		/** Selects the maker's finished sign-in for a new model provider. */
 		create: method(ProviderSignInInput),
+		/**
+		 * Selects the maker's finished sign-in for a new compatible endpoint with its connection (`connection`, checked
+		 * whole: its first configuration), the credential for the route that connection gives.
+		 */
+		createConnected: method(obj({ signIn: ProviderSignInInput, connection: map(unknown()) })),
 		/**
 		 * Selects a finished sign-in of the same provider type, replacing the old secret and its source: while the key
 		 * source is still the one read before it was saved, and the provider has the default route (no configuration of
@@ -295,18 +298,6 @@ export const ModelProviderStore = providersPlugin.local("model-providers", {
 		saveCatalog: method(obj({ provider: ProviderId, token: str(), catalog: AccountCatalog }), bool()),
 		/** Changes metadata only while the row selects `expectedToken`; answers whether it did. */
 		settle: method(obj({ provider: ProviderId, expectedToken: str(), change: CredentialChange }), bool()),
-		/**
-		 * Variable `variable` now holds `key`: every login following it that holds another key takes it as a new secret,
-		 * selected only while it still selects the one compared, so a sign-in again meanwhile keeps its own (a new secret,
-		 * so its own catalog is fetched again); whether one did (`changed`), and whether one still following it could not
-		 * (`failed`: the vault failed, say).
-		 */
-		keyChanged: method(
-			obj({ variable: str({ min: 1 }), key: str({ min: 1 }) }),
-			obj({ changed: bool(), failed: bool() }),
-		),
-		/** Sets the variables whose changes are not picked up now (the follower's watch failed): all of them. */
-		setNotFollowed: method(obj({ variables: arr(str()) })),
 		/** This Pi's device id, made at its first use (an OAuth sign-in that sends one). */
 		device: method(obj({}), DeviceId),
 		/**
@@ -315,29 +306,17 @@ export const ModelProviderStore = providersPlugin.local("model-providers", {
 		 */
 		logins: method(obj({ among: arr(ProviderId) }), arr(CarriedLogin)),
 		/**
-		 * Where a carried login of `providerType` (following `variable`, `""`: none) goes among model providers `among` on
-		 * this Pi, a restored one (see `LoginPlace`): one already holding it from the same source first, then one holding
-		 * it from another (it takes the carried source), then one whose credential can't be used, following the same
-		 * variable before the others. `match` `variable` takes only one holding it from the same source or one that can't
-		 * be used following its variable; `own` also one holding it from another source; `any` also one that can't be used
-		 * following another variable. A working model provider with another credential is never chosen: a new one is made.
+		 * Where a carried login of `providerType` goes among model providers `among` on this Pi, a restored one (see
+		 * `LoginPlace`): one already holding it first, then the first whose credential can't be used. A working model
+		 * provider with another credential is never chosen: a new one is made.
 		 */
-		placeOf: method(
-			obj({
-				providerType: ProviderTypeId,
-				variable: str(),
-				credential: unknown(),
-				among: arr(ProviderId),
-				match: oneOf("variable", "own", "any"),
-			}),
-			LoginPlace,
-		),
+		placeOf: method(obj({ providerType: ProviderTypeId, credential: unknown(), among: arr(ProviderId) }), LoginPlace),
 	},
 });
 
 /**
  * The login shell's variables the model providers' keys and headers read, as last read (`provider-variables.ts`):
- * those of owners' key and header values and the logins following one. `read` answers `names`' values now (`values`,
+ * those of owners' key and header values. `read` answers `names`' values now (`values`,
  * memory only), the ones unset or empty (`missing`) and the ones whose changes can't be read now (`stopped`), waiting
  * while one was not read yet since it was named, until the caller's context ends. Server code of this plugin only.
  */
@@ -389,24 +368,53 @@ export const ProviderCatalog = providersPlugin.local("provider-catalog", {
 
 /**
  * Model provider `provider`'s account at pi-ai's provider `providerType` (its kind's), the same for every holder: its
- * account's models as summaries (`rows`, the rows its `models` list reads, cut from its provider's catalog,
- * `ProviderCatalog`; none while it has no row of that provider, its provider is gone or can't be loaded), whether they
- * can be listed (`catalog`: failed while its provider's module won't load), when they were last refreshed
- * (`refreshedAt`) and a Refresh now (`refresh`; an OpenRouter or Radius login's own catalog once it has one,
- * `account-catalog.ts`, else its provider's), and one of them as pi-ai's definition (plain JSON; `null`: it has no
- * such model). Live once its provider's catalog is.
+ * account's models as summaries (`rows`, the rows its `models` list reads: its provider's catalog cut to its account,
+ * `ProviderCatalog`, composed with its configuration in pi's order, `compose.ts`; none while it has no row of that
+ * provider, its provider is gone or can't be loaded), whether they can be listed (`catalog`: failed while its
+ * provider's module won't load or its configuration doesn't compose), when they were last refreshed (`refreshedAt`)
+ * and a Refresh now (`refresh`; an OpenRouter or Radius login's own catalog once it has one, `account-catalog.ts`, else
+ * its provider's), one of them as pi-ai's definition (plain JSON; `null`: it has no such model), the same with its
+ * revision and the configuration revision it was composed from (`bound`: a uuidv7 per composed model, what a request
+ * is authorized for), one model's fields with its catalog's (`model`, for Settings), and which composition the
+ * definitions are (`defined`: a uuidv7 per composed list, so a worker fetches the models in use again). Live once its
+ * provider's catalog is.
  */
 export const ModelProviderAccount = providersPlugin.local("model-provider-account", {
-	// When its models were last refreshed and a Refresh: its own catalog's (OpenRouter, Radius) or its provider's.
-	version: 3,
+	// Its models composed with its configuration: `bound`, `model` and `defined`.
+	version: 4,
 	params: { provider: ProviderId, providerType: ProviderTypeId },
 	members: {
 		rows: ModelRows,
 		catalog: ModelCatalog,
 		refreshedAt: ModelsRefreshedAt,
+		defined: str(),
 		refresh: method(obj({})),
 		definition: method(obj({ model: ModelId }), unknown()),
+		bound: method(obj({ model: ModelId }), union([BoundDefinition, nul()])),
+		model: method(obj({ model: ModelId }), union([ModelView, nul()])),
 	},
+});
+
+/**
+ * A model provider's configuration now (`ProviderSetup`): an app-made one (`app`, with its revision and the route it
+ * gives), or none (the provider's defaults: `NO_CONFIG`, the default route).
+ */
+export const EffectiveSetup = union([
+	obj({ kind: lit("app"), config: StoredConfig, revision: ConfigRevision, route: Route }),
+	obj({ kind: lit("none") }),
+]);
+
+/** A model provider's configuration now (see `EffectiveSetup`). */
+export type EffectiveSetup = Static<typeof EffectiveSetup>;
+
+/**
+ * Model provider `provider`'s configuration now, the one value its account composes from, its kind's object shows and
+ * a request's revision is checked against (`provider-setup.ts`). Server code of this plugin only.
+ */
+export const ProviderSetup = providersPlugin.local("provider-setup", {
+	version: 1,
+	params: { provider: ProviderId },
+	members: { setup: EffectiveSetup },
 });
 
 /**

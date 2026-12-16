@@ -1,7 +1,7 @@
 // The mutation check (testing.md rule 12; `test/mutate.ts`) for the chrome's rules and the parts it brings with it (the
 // sign-in plugin's `MySignIns` and sign-out route, the page's holds, `signOut`, `testServer`'s `leaveOut`, the hosted
 // view's mark).
-// Run by hand (through `heavy.sh test`, the browser cases with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`), not by `npm
+// Run by hand (the browser cases with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`), not by `npm
 // test`:
 //   node --conditions=source --disable-warning=ExperimentalWarning plugins/chrome/test/mutations.ts [--rule=<rule>...]
 
@@ -442,8 +442,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "leaveOut leaves the named built-in plugins out",
 		file: "src/api/v1/testing/test-server.ts",
-		find: "if (!left.has(name)) await symlink",
-		replace: "await symlink",
+		find: "if (!left.has(top)) only.push(plugin.name);",
+		replace: 'if (!left.has(top) || top === "notes") only.push(plugin.name);',
+		fails: "the notes plugin was left out",
 		tests: ["test/testing.test.ts"],
 	},
 	{
@@ -577,15 +578,17 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "leaveOut resolves the built-in root",
 		file: "src/api/v1/testing/test-server.ts",
-		find: "const root = resolve(builtIn);",
-		replace: "const root = builtIn;",
+		find: "const root = { path: builtIn, required: true } as const;",
+		replace: "const root = { path: resolve(tmpdir(), builtIn), required: true } as const;",
+		fails: "not a plugin folder of this root",
 		tests: ["test/testing.test.ts"],
 	},
 	{
 		rule: "leaveOut names only directories with a plugin",
 		file: "src/api/v1/testing/test-server.ts",
-		find: "if (plugins.some((plugin) =>",
-		replace: "if (true || plugins.some((plugin) =>",
+		find: "const named = new Set<string>();",
+		replace: "const named = new Set(dirs);",
+		fails: "a directory with no plugin is refused",
 		tests: ["test/testing.test.ts"],
 	},
 	{
@@ -1712,8 +1715,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the Plugins page offers Restart only where a supervisor runs the server (in a browser)",
 		file: `${C}/plugins-page.tsx`,
-		find: "{marks.base.length === 0 || supervised !== true ? null : (",
-		replace: "{marks.base.length === 0 ? null : (",
+		find: '{!restartNeeded || supervised !== true || change.kind === "invalid" ? null : (',
+		replace: '{!restartNeeded || change.kind === "invalid" ? null : (',
 		tests: [`${C}/test/plugins-restart.test.ts`],
 		fails: "no Restart without a supervisor",
 	},
