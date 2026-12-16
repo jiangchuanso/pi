@@ -1,6 +1,6 @@
 // The owner's Plugins app on page stand-ins (`plugins-page.tsx`, `plugin-view.tsx`, `plugins-route.ts`), drawn at its
 // address as the page root draws it, the owner's `pi.control.plugins` served by the test. Its addresses: each row of
-// the route table parsed and formatted; a row a link to its plugin's view, one push, Back to the list; a deep link to a
+// the route table parsed and formatted; a row's link (a switch's ⋯) to its plugin's view, one push, Back to the list; a deep link to a
 // topic lands on it, "‹" goes up a step; a folder whose row holds a name moves to the name's address in place; a row
 // past the first rows loaded is found by loading more; a plugin gone while its view shows says so. The view's texts:
 // README, Changelog and topics (paged) read when it shows, again when its row changes, an older answer dropped, a
@@ -8,10 +8,14 @@
 // named by its
 // manifest's title, in German through `PluginTexts` (a refused copy saying another plugin's name keeps its own English),
 // a folder without a manifest by its name in words; a refused folder says it still runs and why it is refused, a
-// shadowed one what shadows it; two folders of one Chord name in two roots are two rows; Apply counts every change in
-// the marks, whatever rows are loaded and whatever their verdicts. The device policy over plugins: the owner's folders
+// shadowed one what shadows it; two folders of one Chord name in two roots are two rows; Apply shows the server's count
+// of what it would take (`toApply`), whatever rows are loaded and whatever their verdicts. The device policy over plugins: the owner's folders
 // left out say so and why; a change of it needs a restart (listed apart from base files, Restart offered where a
-// supervisor runs the server); a problem in it says the next start would refuse, and no Restart is offered.
+// supervisor runs the server); a problem in it says the next start would refuse, and no Restart is offered. Switches:
+// the rows grouped by where they come from (Earendil, Installed, Yours), a free switch turning at once while its call
+// is out ("Turning off…"), a required row without a switch (a link to its view), a locked one disabled with what locks
+// it, a switch's ⋯ opening its view; a switch others need asks once (checked: them too, unchecked: the plugin alone,
+// `others: "leave"`), Back closing the question; a refusal's words in the row's line.
 
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -21,9 +25,14 @@ import {
 	BACKGROUND_CONTEXT as context,
 	defineFacet,
 	type PluginMarks,
+	type PluginOrigin,
 	type PluginPath,
+	type PluginRowKey,
+	type PluginSwitch,
 	type PluginsPolicy,
 	type PluginText,
+	type RecheckAnswer,
+	type SwitchRequest,
 } from "@earendil-works/p4/v1";
 import {
 	ControlPlugins,
@@ -33,9 +42,9 @@ import {
 	PluginEntryOrder,
 	type PluginEntryState,
 	type PluginFileRef,
-	type PluginRowKey,
 	type PluginsStatus,
 	ProblemOrder,
+	type SwitchedAnswer,
 	type TopicRow,
 } from "@earendil-works/p4/v1/control";
 import { DESKTOP, ids, PHONE } from "@earendil-works/p4/v1/testing";
@@ -108,6 +117,33 @@ function Page() {
 /** The list's address. */
 const LIST = pluginsPath({ kind: "list" });
 
+/** A plugin from `origin` with a manifest (name `acme.<folder>`, title `title`) and switch `current`. */
+const listed = (
+	folder: string,
+	title: string,
+	current: PluginSwitch,
+	origin: PluginOrigin = "earendil",
+	state: PluginEntryState = { kind: current.kind !== "required" && !current.on ? "off" : "loaded" },
+): PluginEntry => ({
+	...row(folder, state, `/roots/${origin}`, title),
+	origin,
+	rootRequired: false,
+	manifest: {
+		name: ids.plugin(`acme.${folder}`),
+		version: "1.0.0",
+		title,
+		description: `What ${title} does`,
+		icon: null,
+	},
+	switch: current,
+});
+
+/** A switch on or off by its manifest's default. */
+const free = (on: boolean): PluginSwitch => ({ kind: "free", on, from: "default" });
+
+/** A switch's answer: delivered. */
+const DELIVERED: SwitchedAnswer = { kind: "delivered", switched: [], sources: [], record: null, states: [] };
+
 /** A plugin's details where no case asks for them. */
 const NO_DETAILS: PluginDetails = {
 	warnings: [],
@@ -133,15 +169,21 @@ describe("the owner's Plugins page", () => {
 	const marks = standInValue<PluginMarks>(MARKS);
 	const policy = standInValue<PluginsPolicy>(NO_POLICY);
 	const supervised = standInValue<boolean>(false);
+	// What an Apply would take, as the server counts it (`toApplyOf`): MARKS' one change.
+	const toApply = standInValue<number>(1);
 	// What the view's reads answer, per case; each read recorded as `<method> <Chord name> <what>`.
 	let reads: string[] = [];
 	let details: (key: PluginRowKey) => Promise<PluginDetails> = async () => NO_DETAILS;
 	let file: (key: PluginRowKey, file: PluginFileRef) => Promise<PluginText> = async () => ({ kind: "none" });
+	let rechecked: RecheckAnswer = { kind: "applied", seq: 1 };
 	let topics: (key: PluginRowKey, after: string | null) => Promise<{ topics: TopicRow[]; more: boolean }> =
 		async () => ({
 			topics: [],
 			more: false,
 		});
+	// The switches asked, and how the stand-in answers the next one.
+	let sent: SwitchRequest[] = [];
+	let answer: (request: SwitchRequest) => Promise<SwitchedAnswer> = async () => DELIVERED;
 
 	beforeEach(() => {
 		status.set({ kind: "changed", count: 1 });
@@ -149,14 +191,18 @@ describe("the owner's Plugins page", () => {
 		marks.set(MARKS);
 		policy.set(NO_POLICY);
 		supervised.set(false);
+		toApply.set(1);
 		reads = [];
 		details = async () => NO_DETAILS;
 		file = async () => ({ kind: "none" });
 		topics = async () => ({ topics: [], more: false });
+		sent = [];
+		answer = async () => DELIVERED;
+		rechecked = { kind: "applied", seq: 1 };
 	});
 
 	/** The page opened at `address` (the list by default), drawing it. */
-	const open = async (address = LIST, viewport = DESKTOP): Promise<PageStandIns> => {
+	const open = async (address = LIST, viewport = DESKTOP, owner = true): Promise<PageStandIns> => {
 		const served: StandIn = {
 			serve: (host) =>
 				host.serve(
@@ -169,12 +215,20 @@ describe("the owner's Plugins page", () => {
 							problems: problems.list(self, "problems").value,
 							failing: failing.list(self, "failing").value,
 							marks: marks.watch(self),
+							toApply: toApply.watch(self),
 							lastApply: constant(null),
 							supervised: supervised.watch(self),
 							policy: policy.watch(self),
 							apply: async () => ({ seq: 1 }),
 							restart: async () => ({}),
-							switch: async () => ({ kind: "delivered", switched: [], sources: [], record: null }),
+							switch: async (request) => {
+								sent.push(request);
+								return answer(request);
+							},
+							recheck: async (key) => {
+								reads.push(`recheck ${key.plugin}`);
+								return rechecked;
+							},
 							more: (ctx) => listed.more(ctx),
 							details: async (key) => {
 								reads.push(`details ${key.plugin}`);
@@ -196,7 +250,7 @@ describe("the owner's Plugins page", () => {
 		};
 		page = await pageStandIns(
 			{
-				as: { person: ids.person("anna"), name: "Anna", owner: true },
+				as: { person: ids.person("anna"), name: "Anna", owner },
 				tree: { workspace: pi, kind: ids.kind("pi.things.pi"), name: "Root" },
 				// German texts of the page's own words and of the built-ins, for a reader asking for German.
 				builtIns: ["things", "translations-de"],
@@ -248,7 +302,11 @@ describe("the owner's Plugins page", () => {
 		const titled = (plugin: string, title: string) =>
 			waitFor(() =>
 				assert.ok(
-					document.querySelector(`[data-chrome-plugin="${plugin}"]`)?.textContent?.includes(title),
+					// The row's hooks sit on its switch where it has one: its title is the row's.
+					document
+						.querySelector(`[data-chrome-plugin="${plugin}"]`)
+						?.closest("li")
+						?.textContent?.includes(title),
 					`${plugin} titled ${title}`,
 				),
 			);
@@ -329,6 +387,7 @@ describe("the owner's Plugins page", () => {
 		const suite = ids.pluginPath("acme-suite/polls");
 		const table: [readonly string[], PluginsRoute][] = [
 			[[], { kind: "list" }],
+			[["policy"], { kind: "policy" }],
 			[["plugin", "acme.polls"], { kind: "view", id: { kind: "plugin", name: polls } }],
 			[
 				["plugin", "acme.polls", "topic", "getting-started"],
@@ -350,6 +409,7 @@ describe("the owner's Plugins page", () => {
 			assert.deepEqual(pluginsRoute.format(value), segments, segments.join("/"));
 		}
 		for (const bad of [
+			["policy", "x"],
 			["plugin"],
 			["thing", "x"],
 			["plugin", ""],
@@ -380,7 +440,8 @@ describe("the owner's Plugins page", () => {
 		await waitFor(() => assert.ok(document.querySelector('[data-chrome-plugin="polls"]') !== null));
 		assert.deepEqual(reads, [], "nothing read for the list");
 		const moves = page.log.moves.length;
-		await page.user.click(document.querySelector<HTMLElement>('[data-chrome-plugin="polls"]')!);
+		// A plugin with a switch: the row's press turns it, its ⋯ opens its view.
+		await page.user.click(document.querySelector<HTMLElement>('[data-chrome-plugin-more="polls"]')!);
 		const at = pluginsPath({ kind: "view", id: { kind: "plugin", name: ids.plugin("acme.polls") } });
 		await waitFor(() => assert.equal(page.history.url, at));
 		assert.deepEqual(page.log.moves.slice(moves), [{ kind: "push", to: at }], "one push");
@@ -430,6 +491,60 @@ describe("the owner's Plugins page", () => {
 			await waitFor(() => assert.equal(page.history.url, LIST));
 			assert.deepEqual(page.errors, []);
 		});
+
+	// Opus, post-landing review of 1c-3a: on a phone's home screen the app had no way out.
+	it("goes up from the list to Home, a link, at both widths", async () => {
+		for (const viewport of [DESKTOP, PHONE]) {
+			const shown = await open(LIST, viewport);
+			await waitFor(() => assert.ok(document.querySelector("[data-chrome-plugins-list]") !== null));
+			assert.equal(document.querySelector("[data-chrome-plugin-up]")?.getAttribute("href"), "/");
+			assert.equal(document.querySelector("[data-chrome-plugin-up]")?.textContent, "Home");
+			assert.deepEqual(shown.errors, []);
+			page = undefined;
+			await shown.close(context);
+		}
+	});
+
+	it("tells anyone but an owner the app isn't available to them", async () => {
+		await open(LIST, DESKTOP, false);
+		await waitFor(() => assert.ok(document.querySelector("[data-things-not-available]") !== null));
+		assert.ok(document.querySelector("[data-chrome-plugins]") === null);
+	});
+
+	it("checks a plugin again from its view: its texts read again once applied, a refusal in words with Apply", async () => {
+		plugins.set([row("polls", { kind: "refused", reason: "plugin.json: version: missing" }, "/own", "Polls")]);
+		const page = await open(pluginsPath({ kind: "view", id: { kind: "folder", path: ids.pluginPath("polls") } }));
+		await waitFor(() => assert.ok(reads.includes("details polls")));
+		const before = reads.filter((each) => each === "details polls").length;
+		await page.user.click(document.querySelector<HTMLElement>("[data-chrome-plugin-check-again]")!);
+		await waitFor(() => assert.ok(reads.filter((each) => each === "details polls").length > before, "read again"));
+		assert.ok(reads.includes("recheck polls"));
+		rechecked = { kind: "refused", why: "moved", plugins: [ids.pluginPath("polls")] };
+		await page.user.click(document.querySelector<HTMLElement>("[data-chrome-plugin-check-again]")!);
+		await waitFor(() =>
+			assert.equal(
+				document.querySelector('[data-chrome-plugin-check-refused="moved"]')?.textContent,
+				"This plugin moved to another folder since it was applied: Apply delivers both.",
+			),
+		);
+		assert.ok(document.querySelector("[data-chrome-plugin-check-apply]") !== null, "Apply offered");
+		assert.deepEqual(page.errors, []);
+	});
+
+	it("offers no Check again on a copy Chord shadowed", async () => {
+		plugins.set([
+			row(
+				"tally",
+				{ kind: "shadowed", by: { kind: "row", plugin: ids.pluginPath("tally"), root: "/own" } },
+				"/shared",
+				"Tally",
+			),
+			named("tally", "acme.tally"),
+		]);
+		await open(pluginsPath({ kind: "view", id: { kind: "shadowed", path: ids.pluginPath("tally") } }));
+		await waitFor(() => assert.ok(document.querySelector("[data-chrome-plugin-shadowed]") !== null));
+		assert.ok(document.querySelector("[data-chrome-plugin-check-again]") === null);
+	});
 
 	it("moves a folder's address to its plugin's name in place once its row holds the name", async () => {
 		const polls = ids.pluginPath("polls");
@@ -551,27 +666,16 @@ describe("the owner's Plugins page", () => {
 		assert.deepEqual(page.errors, []);
 	});
 
-	it("offers Apply for every change, also one past the rows loaded so far", async () => {
-		plugins.set(
-			Array.from({ length: 201 }, (_, i) =>
-				row(`p${String(i).padStart(3, "0")}`, i === 200 ? { kind: "changed" } : { kind: "loaded" }),
-			),
-		);
-		await open();
-		await waitFor(() => assert.ok(document.querySelector("[data-chrome-plugins-more]") !== null));
-		assert.ok(
-			document.querySelector("[data-chrome-plugins-apply]") !== null,
-			document.querySelector("[data-chrome-plugins-status]")?.textContent ?? "no status",
-		);
-	});
-	it("offers Apply for a changed folder whatever its verdict: a refused one that still runs", async () => {
+	it("offers Apply with the server's count of what it would take, none when nothing is", async () => {
+		// The count is the server's over every row and debt (`toApplyOf`): a page counts nothing of the rows it loaded.
+		toApply.set(2);
 		plugins.set([row("p200", { kind: "refused_running", reason: "no plugin.json" })]);
 		await open();
-		await waitFor(() => assert.ok(document.querySelector("[data-chrome-plugin]") !== null));
-		assert.ok(
-			document.querySelector("[data-chrome-plugins-apply]") !== null,
-			document.querySelector("[data-chrome-plugins-status]")?.textContent ?? "no status",
+		await waitFor(() =>
+			assert.equal(document.querySelector("[data-chrome-plugins-apply]")?.textContent, "Apply 2 changes"),
 		);
+		toApply.set(0);
+		await waitFor(() => assert.ok(document.querySelector("[data-chrome-plugins-apply]") === null, "no Apply"));
 	});
 	it("says the owner's folders aren't loaded, and the device policy's file that says so", async () => {
 		policy.set({ ownFolder: { on: false, origin: "/etc/pi/pi.json" }, change: { kind: "same" } });
@@ -696,14 +800,9 @@ describe("the owner's Plugins page", () => {
 			document.querySelector("[data-chrome-plugin]")?.textContent ?? "no row",
 		);
 	});
-	it("says the server's status, and counts Apply over the marks: each plugin changed or needing install once", async () => {
+	it("says the server's status", async () => {
 		status.set({ kind: "failed", count: 3 });
-		marks.set({
-			dirty: [ids.pluginPath("a"), ids.pluginPath("b")],
-			install: [ids.pluginPath("b")],
-			set: true,
-			base: [],
-		});
+		toApply.set(2);
 		await open();
 		await waitFor(() =>
 			assert.equal(document.querySelector("[data-chrome-plugins-status]")?.textContent, "3 plugins failed"),
@@ -711,7 +810,151 @@ describe("the owner's Plugins page", () => {
 		assert.equal(document.querySelector("[data-chrome-plugins-apply]")?.textContent, "Apply 2 changes");
 		status.set({ kind: "none" });
 		await waitFor(() =>
-			assert.equal(document.querySelector("[data-chrome-plugins-status]")?.textContent, "All plugins running"),
+			assert.equal(document.querySelector("[data-chrome-plugins-status]")?.textContent, "No changes pending"),
 		);
 	});
+
+	/** Plugin `folder`'s switch (its row carries the switch's hooks), once drawn. */
+	const switchOf = (folder: string) =>
+		waitFor(() => {
+			const found = document.querySelector<HTMLElement>(`[data-chrome-plugin="${folder}"]`);
+			assert.ok(found !== null, `the row of ${folder}`);
+			return found;
+		});
+
+	/** Plugin `folder`'s whole row: its title, its line, its switch and its ⋯. */
+	const rowOf = async (folder: string) => (await switchOf(folder)).closest("li")!;
+
+	describe("switches", () => {
+		it("groups the rows by where they come from: a switch, a required row without one, a locked one disabled", async () => {
+			plugins.set([
+				listed("polls", "Polls", free(true), "yours"),
+				listed("chrome", "Chrome", { kind: "required", why: { kind: "base" } }),
+				listed("ports", "Ports", { kind: "locked", on: false, by: { kind: "file", origin: PI_JSON } }, "installed"),
+				listed("notes", "Notes", free(true)),
+			]);
+			const page = await open();
+			await switchOf("polls");
+			assert.deepEqual(
+				[...document.querySelectorAll<HTMLElement>("[data-chrome-plugins-group]")].map((group) => [
+					group.dataset.chromePluginsGroup,
+					[...group.querySelectorAll<HTMLElement>("[data-chrome-plugin]")].map(
+						(each) => each.dataset.chromePlugin,
+					),
+				]),
+				[
+					["earendil", ["chrome", "notes"]],
+					["installed", ["ports"]],
+					["yours", ["polls"]],
+				],
+			);
+			assert.ok((await rowOf("notes")).textContent?.includes("What Notes does"), "a free row: its description");
+			assert.ok((await rowOf("chrome")).textContent?.includes("Required"), "a required row says so");
+			assert.ok((await rowOf("chrome")).querySelector('[role="switch"]') === null, "and has no switch");
+			const ports = await rowOf("ports");
+			assert.ok(ports.textContent?.includes("Set in pi.json"), "a locked row: what locks it");
+			assert.equal(ports.querySelector('[role="switch"]')?.getAttribute("aria-disabled"), "true");
+			assert.equal(
+				document.querySelector('[data-chrome-plugin="chrome"]')?.closest("a")?.getAttribute("href"),
+				pluginsPath({ kind: "view", id: { kind: "plugin", name: ids.plugin("acme.chrome") } }),
+				"a required row: a link to its view",
+			);
+			await page.user.click(document.querySelector<HTMLElement>('[data-chrome-plugin-more="notes"]')!);
+			await waitFor(() =>
+				assert.equal(
+					document.querySelector("[data-chrome-plugin-view]")?.getAttribute("data-chrome-plugin-view"),
+					"notes",
+					"a switch's ⋯ opens its view",
+				),
+			);
+			assert.deepEqual(sent, [], "the ⋯ switches nothing");
+			assert.deepEqual(page.errors, []);
+		});
+
+		it("turns at once, Turning off… while its call is out, then the server's position", async () => {
+			plugins.set([listed("polls", "Polls", free(true))]);
+			let release: (answered: SwitchedAnswer) => void = () => {};
+			answer = () =>
+				new Promise((resolve) => {
+					release = resolve;
+				});
+			const page = await open();
+			const polls = await switchOf("polls");
+			assert.equal(polls.getAttribute("aria-checked"), "true");
+			try {
+				await page.user.click(polls);
+				await waitFor(() => assert.equal(polls.getAttribute("aria-checked"), "false", "off at once"));
+				assert.ok((await rowOf("polls")).textContent?.includes("Turning off…"));
+				assert.deepEqual(sent, [{ plugins: ["acme.polls"], on: false }]);
+				plugins.set([listed("polls", "Polls", { kind: "free", on: false, from: "app" })]);
+			} finally {
+				release(DELIVERED);
+			}
+			await waitFor(() => assert.ok(!(polls.closest("li")?.textContent ?? "").includes("Turning off…")));
+			assert.equal((await switchOf("polls")).getAttribute("aria-checked"), "false", "the server's position");
+			assert.deepEqual(page.errors, []);
+		});
+
+		it("asks once for the plugins that need it: checked, them too; unchecked, the plugin alone", async () => {
+			plugins.set([listed("files", "Files", free(true)), listed("notes", "Notes", free(true))]);
+			answer = async (request) =>
+				request.others === undefined && request.plugins.length === 1
+					? { kind: "refused", refusals: [{ kind: "also", off: [ids.plugin("acme.notes")], on: [] }] }
+					: DELIVERED;
+			const page = await open();
+			await page.user.click(await switchOf("files"));
+			const confirm = await waitFor(() => {
+				const found = document.querySelector<HTMLElement>("[data-chrome-plugins-also]");
+				assert.ok(found !== null, "the question");
+				return found;
+			});
+			assert.ok(confirm.textContent?.includes("Turn off Files?"));
+			assert.ok(confirm.textContent?.includes("Also turn off Notes (they need it)"));
+			assert.ok(confirm.textContent?.includes("Turn off 2 plugins"), "checked: the act counts them");
+			page.back();
+			await waitFor(() =>
+				assert.ok(document.querySelector("[data-chrome-plugins-also]") === null, "Back closes it"),
+			);
+			await page.user.click(await switchOf("files"));
+			await waitFor(() => assert.ok(document.querySelector("[data-chrome-plugins-also-row]") !== null));
+			await page.user.click(document.querySelector<HTMLElement>("[data-chrome-plugins-also-row]")!);
+			const alone = await waitFor(() => {
+				const found = [...document.querySelectorAll<HTMLElement>("[data-chrome-plugins-also] button")].find(
+					(button) => button.textContent === "Turn off Files",
+				);
+				assert.ok(found !== undefined, "unchecked: the plugin alone");
+				return found;
+			});
+			await page.user.click(alone);
+			await waitFor(() =>
+				assert.deepEqual(sent.at(-1), { plugins: ["acme.files"], on: false, others: "leave" }, "others left"),
+			);
+			assert.deepEqual(page.errors, []);
+		});
+
+		it("says a refusal in the row's line", async () => {
+			plugins.set([listed("search", "Search", free(false))]);
+			answer = async () => ({
+				kind: "refused",
+				refusals: [
+					{
+						kind: "blocked",
+						plugin: ids.plugin("acme.search"),
+						through: [ids.plugin("acme.folders")],
+						reason: { kind: "missing" },
+					},
+				],
+			});
+			const page = await open();
+			await page.user.click(await switchOf("search"));
+			await waitFor(async () =>
+				assert.ok((await rowOf("search")).textContent?.includes("acme.folders can't be switched: not installed.")),
+			);
+			assert.equal((await switchOf("search")).getAttribute("aria-checked"), "false", "the guess dropped");
+			assert.deepEqual(page.errors, []);
+		});
+	});
 });
+
+/** The Pi's file. */
+const PI_JSON = { kind: "file", path: "/home/ana/.config/pi/server/default/pi.json" } as const;

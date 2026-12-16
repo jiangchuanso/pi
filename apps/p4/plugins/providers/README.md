@@ -32,8 +32,17 @@ Pi's of the same name. The file is read live, with comments.
   wait of one request stays within 15 s. The device policy's file takes no literal key: every user of the machine can
   read it. A provider's header values take the same forms; a model's headers take plain values only (a secret header
   belongs on the provider). On Windows a command's own descendants may outlive its deadline.
-- **Shown nowhere.** Keys and header values never leave the server: `p4 config`, Settings and the agents see only that
-  an entry or a header is set.
+- **Shown nowhere.** Keys and header values are resolved on the server for each request and go only to the session's
+  worker as that request's auth, in memory; `p4 config`, Settings, the reports and the agents see only that an entry or
+  a header is set.
 - **In the app** an owner may give a provider's key or a header the same `"$NAME"` / `"!command"` forms ("Key" in its
   Settings); a provider whose key or a header is one takes configuration changes from owners only.
 - `p4 config check` reports each entry: kept, refused with why, or held while a layer can't be read.
+
+## Image and classifier models
+
+A provider's image and classifier models (pi-ai's model types beside chat: OpenRouter's, Radius's, OpenAI's
+classifiers) are listed apart from its chat models: never in a picker or the agents' `models` list. Its catalog's are
+its account's, uncut, with its connection's `baseUrl`; models.json shapes chat models only. A typed model whose id a chat
+model of the provider has is left out. Other plugins' tools reach them through `TypedModels` on a session's worker (the
+model tools plugin's `classify` and `generate_images`), with the provider's credential, as a chat request.

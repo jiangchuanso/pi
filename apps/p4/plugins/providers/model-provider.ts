@@ -14,6 +14,7 @@
 import {
 	type Caller,
 	type Ctx,
+	callerKeyOf,
 	constant,
 	type FacetHost,
 	invalid,
@@ -22,14 +23,16 @@ import {
 	type PersonId,
 	PluginError,
 	type Self,
+	until,
 	type Watchable,
 } from "@earendil-works/p4/v1";
 import { type AttemptId, type FlowName, flowOf } from "@earendil-works/p4/v1/auth";
-import { callerKey, OwnerAccess, thingServer } from "@earendil-works/p4/v1/server";
+import { OwnerAccess, thingServer } from "@earendil-works/p4/v1/server";
 import { schemaProblem } from "./check-config.ts";
 import { parseConfigValue, variablesOf } from "./config-value.ts";
 import type { ModelProviderType } from "./contract.server.ts";
 import {
+	COMPATIBLE_NAME,
 	COMPATIBLE_TYPE,
 	CompatibleKind,
 	type ConfigRevision,
@@ -62,6 +65,7 @@ import {
 	type StoredConfig,
 } from "./own.server.ts";
 import { type BuiltInModelProvider, NOT_OFFERED } from "./own.ts";
+import { providersPlugin } from "./plugin.ts";
 import { entryOf, fileKeyOf, sameRoute, setupConfig, setupRevision, setupRoute } from "./provider-config.ts";
 import { refusal } from "./provider-request.ts";
 
@@ -188,7 +192,20 @@ function providerMembers(
 			}
 			const before = checked(await account.bound({ model }, ctx), provider, model, revision);
 			// The configuration the definition was composed from binds the key's resolution.
-			const auth = await store.request({ provider, model, revision: before.setup }, ctx);
+			try {
+				const auth = await store.request({ provider, model, revision: before.setup, modelRevision: revision }, ctx);
+				checked(await account.bound({ model }, ctx), provider, model, revision);
+				return auth;
+			} catch (error) {
+				if (!isStale(error)) throw error;
+			}
+			// The configuration moved during the resolution (a new key, a header): a model whose definition is still the
+			// one the request was built from is resolved once more from the configuration now; one whose definition moved
+			// (in the configuration or its catalog alone) is `stale` (the worker takes the new definition).
+			checked(await account.bound({ model }, ctx), provider, model, revision);
+			await until(setup, (now) => setupRevision(now) !== before.setup, ctx);
+			const now = checked(await account.bound({ model }, ctx), provider, model, revision);
+			const auth = await store.request({ provider, model, revision: now.setup, modelRevision: revision }, ctx);
 			checked(await account.bound({ model }, ctx), provider, model, revision);
 			return auth;
 		},
@@ -229,7 +246,7 @@ function providerMembers(
 }
 
 /** The compatible kind's pi-ai provider id and the name everyone let in sees: a stable label, never its address. */
-const COMPATIBLE: ProviderOf = { providerType: COMPATIBLE_TYPE, name: "Compatible endpoint" };
+const COMPATIBLE: ProviderOf = { providerType: COMPATIBLE_TYPE, name: COMPATIBLE_NAME };
 
 /** A compatible endpoint's models have no live catalog: nothing to refresh. Never changed. */
 const NO_CATALOG: ModelsRefreshedAt = { kind: "none" };
@@ -244,7 +261,7 @@ export function serveCompatibleKind(host: FacetHost<P4Principal>): void {
 		// Device policy may restrict making compatible endpoints (`make`, by the kind's entry or the interface's).
 		policy: { restrict: {} },
 		implement: ({ thing: provider, caller, self }) => {
-			const { store, setup, members } = providerMembers(provider, caller, COMPATIBLE, flow, self);
+			const { store, members } = providerMembers(provider, caller, COMPATIBLE, flow, self);
 			return {
 				...members,
 				modelsRefreshedAt: constant(NO_CATALOG),
@@ -254,15 +271,11 @@ export function serveCompatibleKind(host: FacetHost<P4Principal>): void {
 					});
 				},
 				// Its key is always for its configured address: signed in at the configuration as it is now.
+				// As the built-in kinds': the default route only, so always refused for an endpoint (its address is
+				// configured); Settings signs in at the revision the person saw (`signInAt`).
 				signInAgain: async ({ attempt }, ctx) => {
-					const signIn = {
-						provider,
-						providerType: COMPATIBLE_TYPE,
-						person: personOf(caller, flow),
-						flow,
-						attempt,
-					};
-					await store.signInAt({ signIn, revision: setupRevision(setup.value) }, ctx);
+					const person = personOf(caller, flow);
+					await store.replace({ provider, providerType: COMPATIBLE_TYPE, person, flow, attempt }, ctx);
 					return null;
 				},
 			};
@@ -320,9 +333,7 @@ function personOf(by: By, flow: FlowName): PersonId {
 /** Whether `caller` is one of the Pi's owners now: a person with the owner flag; an agent or the server never is. */
 async function isOwner(caller: Caller, ctx: Ctx<P4Principal>): Promise<boolean> {
 	if (caller.kind !== "person") return false;
-	// A caller key reads the person's id alone (the name is no part of it).
-	const key = callerKey({ kind: "person", person: caller.person, name: "" });
-	return (await ctx.get(OwnerAccess, { callerKey: key })).owner.value;
+	return (await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) })).owner.value;
 }
 
 /**
@@ -334,6 +345,14 @@ function checked(now: BoundDefinition | null, provider: ProviderId, model: Model
 	if (now.revision !== revision) throw refusal("stale", provider, messages.message("configStale"));
 	return now;
 }
+
+/** Whether `error` is the store's refusal of a configuration revision it no longer is at. */
+function isStale(error: unknown): boolean {
+	return error instanceof PluginError && error.code === STALE;
+}
+
+/** The store's refusal of a stale configuration revision (`pi.providers.stale`). */
+const STALE = providersPlugin.id("stale");
 
 /** The refusal of a model the provider doesn't offer now. */
 function notOffered(provider: ProviderId, model: ModelId): PluginError {

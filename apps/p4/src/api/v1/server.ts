@@ -34,10 +34,12 @@ import type {
 	HostFailures,
 	PluginMarks,
 	PluginRow,
+	PluginRowKey,
 	PluginSourceKey,
 	PluginSwitch,
 	PluginsPolicy,
 	ProblemRow,
+	RecheckAnswer,
 	SourceOutcomeEntry,
 	SwitchRequest,
 } from "./shared/plugin-state.ts";
@@ -96,9 +98,10 @@ export * from "@earendil-works/pi-durable";
 export { type ExecutionEnv, FileError, type Result } from "@earendil-works/pi-durable/env";
 export { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 // pi-env's client, for machine kinds' connections (This device through its daemon, remote machines: an SSH host's
-// connection and its host-key trust, a Radius machine's relayed channel as a `Transport`), programs started there
-// with plain pipes (`openProcess`), their kept terminals (`keptTerminals`, below) and the HTTP requests sent from them
-// (`connectionFetch`, a machine host's `fetch`: `pi-env http` on its connection); the daemons it starts are found by
+// connection and its host-key trust, a Radius machine's relayed channel as a `Transport`), programs started there with
+// plain pipes (`openProcess`), their kept terminals (`keptTerminals`, below) and the HTTP requests sent from them
+// (`connectionFetch`, a machine host's `fetch`: `pi-env http` on its connection), and where a machine's uploads go
+// (`envPathsOn` for This device, `remoteUploadsDir` from a daemon's `hello`); the daemons it starts are found by
 // `piEnvDaemons` (exported below).
 export {
 	type AttachTerminalOptions,
@@ -108,6 +111,7 @@ export {
 	type ConnectionFetch,
 	closeTerminal,
 	connectionFetch,
+	envPathsOn,
 	forgetHostKey,
 	type KeptTerminal,
 	LocalExecutionEnv,
@@ -117,6 +121,7 @@ export {
 	RemoteExecutionEnv,
 	type RemotePlatform,
 	type RemoteTerminal,
+	remoteUploadsDir,
 	type SshConnectOptions,
 	type SshTarget,
 	scanHostKey,
@@ -237,9 +242,12 @@ export {
 	type PluginGroupSource,
 	PluginGroupSources,
 	PluginRosterScope,
+	type PublicAddress,
+	PublicAddresses,
 	Redeemed,
 	RefusalReason,
 	RestoreId,
+	RolePersons,
 	Spent,
 	ThingBlocks,
 	type ThingCleanup,
@@ -302,6 +310,7 @@ export {
 } from "../../things/policy.ts";
 export { sameRuns, type ThingRuns } from "../../things/policy-compile.ts";
 export { policySnapshot } from "../../things/policy-serve.ts";
+export { serveRequestTypes } from "../../things/request-server.ts";
 export type { Requirement } from "../../things/requires.ts";
 export { serveSelections } from "../../things/selection-list.ts";
 export {
@@ -353,7 +362,7 @@ export type ServerRuntime = {
 	readonly modelCatalogOrigin: string | null;
 	/**
 	 * This device's home folder (the server option `home`, `os.homedir()` unless given), a real path: the folder `~`
-	 * names on This device, where a new session works unless it names another.
+	 * names on This device.
 	 */
 	readonly home: FolderPath;
 	/**
@@ -406,6 +415,13 @@ export type ServerRuntime = {
 			(change: PublishChange, context: Context): Promise<SettledAnswer>;
 			(change: PluginChange, context: Context): Promise<ChangeAnswer>;
 		};
+		/**
+		 * Check again on plugin folder `key` (`ControlPlugins.recheck`): at its turn among the changes, a targeted apply
+		 * of the folder and the folders claiming its name, with no other pending edit; refused with why, nothing built,
+		 * where its name moved to another folder (also while it was checked), two folders claim it, only a copy the Pi's
+		 * own shadows holds it, or it is no longer listed.
+		 */
+		recheck(key: PluginRowKey, context: Context): Promise<RecheckAnswer>;
 		/**
 		 * The plugin sources (target §21, "Plugin sources"): the effective list followed, a request read from text, the
 		 * inert preview, and every change of a source after the start through `submit`, at its turn of `change`.
@@ -489,6 +505,12 @@ export type PluginsView = {
 	/** What committed changes still owe (`OwedState`), apart from the plugins' pending edits: a new value per change. */
 	readonly owed: FollowAttach<OwedState>;
 	/**
+	 * Each listed plugin's switch as the committed switches and the Pi's `pi.json` set it now, whatever is owed or
+	 * delivered (`SwitchProjection`): what the Plugins page, `p4 plugin list` and the agents' list show, published at
+	 * each commit (also one that rolls nothing out) and each installed discovery.
+	 */
+	readonly projection: FollowAttach<SwitchProjection>;
+	/**
 	 * The device policy over plugins: whether the owner's plugin roots load (fixed at the start), and what the device
 	 * policy's files now would change at the next start (a new value only when that changes).
 	 */
@@ -550,6 +572,9 @@ export type OwedState = {
 	readonly repositories: { readonly repository: string; readonly source: PluginSourceKey }[];
 };
 
+/** Each listed plugin's switch now, by its name (see `PluginsView.projection`), as JSON. */
+export type SwitchProjection = { readonly plugin: PluginName; readonly switch: PluginSwitch }[];
+
 /** The last discovery as `ControlPlugins` shows it: each plugin and each problem, as rows. */
 export type DiscoveryRows = { plugins: PluginRow[]; problems: ProblemRow[] };
 
@@ -579,8 +604,9 @@ export type WorkerPluginsReport =
 /** The server's process values (`ServerRuntime`), served by the base. */
 // Version 6: `config`; version 7: `plugins.change` and `plugins.owed`; version 8: `plugins.rows`, `plugins.applied` and the
 // judged `plugins.discovery`; version 9: `plugins.sources`; version 10: `configDir` removed (a plugin reads its own
-// config file through `configFile`); version 11: `plugins.policy`; version 12: `excluded`.
-export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 12 });
+// config file through `configFile`); version 11: `plugins.policy`; version 12: `excluded`; version 13:
+// `plugins.projection`; version 14: `plugins.recheck`.
+export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 14 });
 
 /**
  * A started session worker as the route gets it: the link to its host, and what to do when the route does not take that

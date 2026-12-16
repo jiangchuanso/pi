@@ -32,8 +32,13 @@ import { servePerson } from "./person-object.ts";
 import { stepsByContributor } from "./persons-removed.ts";
 import { pluginGroupManager } from "./plugin-groups.ts";
 import { servePluginInfo } from "./plugin-info-object.ts";
+import { servePolicyPush } from "./policy-push.ts";
 import { servePolicy } from "./policy-serve.ts";
+import { servePublicAddresses } from "./public-address-object.ts";
+import { serveRequestInbox } from "./request-objects.ts";
+import { RequestTypes, requestTypesOf } from "./request-server.ts";
 import { RestoreGate, ThingRestores } from "./restores.ts";
+import { serveRolePersons } from "./role-persons.ts";
 import { serveSelectionList } from "./selection-list.ts";
 import { serveStore } from "./store.ts";
 import { TextWriters } from "./text-source.ts";
@@ -71,6 +76,7 @@ export default defineFacet((host) => {
 	host.serve(Selections, {
 		compose: (table, { report }) => keyedEntries(table, (view) => ({ [view.name]: view }), report),
 	});
+	host.serve(RequestTypes, { compose: (table, { report }) => requestTypesOf(table, report) });
 	// The things store's object contributes the index admissions read, the one contribution (server code is trusted).
 	host.serve(AccessHandles, { compose: ([first]) => first?.value });
 	host.serve(PersonsRemoved, { compose: stepsByContributor });
@@ -140,15 +146,19 @@ export default defineFacet((host) => {
 	serveThingRecords(host);
 	serveInterfaceReports(host);
 	serveGives(host);
+	serveRolePersons(host);
 	servePolicy(host);
+	servePolicyPush(host);
 	serveLists(host);
 	serveMovePreview(host);
 	serveSelectionList(host);
 	serveOne(host);
 	serveThingsObjects(host);
+	serveRequestInbox(host);
 	serveWorkspace(host);
 	serveGroup(host);
 	serveMe(host);
+	servePublicAddresses(host);
 	servePerson(host);
 	serveDefaultApp(host);
 	servePluginInfo(host);

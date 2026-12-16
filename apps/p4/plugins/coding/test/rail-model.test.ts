@@ -5,7 +5,8 @@
 // heading, a group's rows by name; how many come from above; the hidden ones apart, by name; loading, also while the
 // grouping isn't known; kept per listing and grouping), sections (by `order`, ties in plugin order), the things switch,
 // the mention a row drags (a place's, a session's, a mentionable kind's thing; none while the types load),
-// folds and which rows hold their own place, looks, links (a row's target by id from the drawing app, a thing the
+// folds and which rows hold their own place, looks (a row's lead: a present place's fold, a mark or not; none where its
+// kind gives a mark; else its icon), links (a row's target by id from the drawing app, a thing the
 // reader only manages its Settings face; a place whose own Opens with names another registered app draws that app's
 // mark, everything below it, sessions and things, none; a view Opens with and an unregistered app none; the one-shot
 // "Open in Coding" only where the tap leaves the coding app), the menu table row by row over the levels an open menu
@@ -41,8 +42,10 @@ import {
 	type LevelAnswer,
 	type LevelModel,
 	type LevelThings,
+	type MenuItem,
 	type RailInputs,
 	type RailModel,
+	type RowMenu,
 	railMenusOf,
 	railModelOf,
 	type ThingGroup,
@@ -131,7 +134,7 @@ function answerOf(level: FixtureLevel | undefined): LevelAnswer<FixtureLevel> {
 	return level === undefined ? { kind: "loading" } : { kind: "ready", value: level };
 }
 
-/** A menu's item ids (ready), or "loading". */
+/** A menu's item ids (ready), its end's last, or "loading". */
 function menuOf(
 	model: RailModel,
 	levels: ReadonlyMap<WorkspaceId, FixtureLevel>,
@@ -139,7 +142,17 @@ function menuOf(
 ): readonly string[] | "loading" {
 	const menu = menuAt(model, levels, row);
 	if (menu.kind !== "ready") return menu.kind === "loading" ? "loading" : assert.fail(`menu ${menu.kind}`);
-	return menu.items.map((item) => item.id);
+	return idsIn(menu);
+}
+
+/** A ready menu's item ids, its end's last. */
+function idsIn(menu: RowMenu & { readonly kind: "ready" }): readonly string[] {
+	return [...menu.items, ...menu.end].map((item) => item.id);
+}
+
+/** A ready menu's item `id`, in its items or its end. */
+function itemIn(menu: RowMenu & { readonly kind: "ready" }, id: string): MenuItem {
+	return [...menu.items, ...menu.end].find((item) => item.id === id)!;
 }
 
 describe("the rail model's levels", () => {
@@ -207,6 +220,59 @@ describe("the rail model's things", () => {
 		assert.deepEqual(ids(things.hidden), [RAIL.hiddenDocument]);
 	});
 
+	it("of an override kind from above, lists only the one in effect: a nearer one overrides those above", () => {
+		const { fixture, model } = stateOf("overridden");
+		const ids = (list: readonly ThingGroup[]) => rowsIn(list).map((row) => row.thing);
+		// The project's own session defaults override Pi's: Pi's isn't inherited there; an additive or lone kind still
+		// is.
+		const project = readyThings(model, fixture, RAIL.project);
+		assert.deepEqual(ids(project.here), [RAIL.defaults, RAIL.plan]);
+		assert.deepEqual(ids(project.above), [RAIL.tools]);
+		assert.equal(project.aboveCount, 1);
+		// Its folder inherits both: only the nearest, the project's, applies.
+		const folder = readyThings(model, fixture, RAIL.api);
+		assert.deepEqual(ids(folder.above), [RAIL.defaults, RAIL.tools]);
+		assert.equal(folder.aboveCount, 2);
+	});
+
+	it("shows a thing's kind where another of its level's things has the same name", () => {
+		const { fixture, model } = stateOf("overridden");
+		const kinds = (things: LevelThings & { readonly kind: "ready" }) =>
+			[...rowsIn(things.here), ...rowsIn(things.above)].map((row) => [row.thing, row.kindTitle]);
+		// The project's document "coding Tools" and Pi's "Coding tools": each says its kind (in any case); the rest
+		// nothing.
+		assert.deepEqual(kinds(readyThings(model, fixture, RAIL.project)), [
+			[RAIL.defaults, undefined],
+			[RAIL.plan, KINDS.document],
+			[RAIL.tools, KINDS.tools],
+		]);
+		// The folder lists no two alike.
+		assert.deepEqual(
+			kinds(readyThings(model, fixture, RAIL.api)).map(([, kind]) => kind),
+			[undefined, undefined],
+		);
+	});
+
+	it("names two alike under one heading each by its own kind; a disabled one's name apart", () => {
+		const { fixture, model } = stateOf("sameNames");
+		const things = readyThings(model, fixture, RAIL.project);
+		// Both providers "Work", under the interface's heading: each says its own kind, never the heading's title.
+		assert.deepEqual(
+			rowsIn(things.above).map((row) => [row.thing, row.kindTitle]),
+			[
+				[RAIL.anthropic, KINDS.provider],
+				[RAIL.openai, KINDS.openai],
+			],
+			"each its own kind's title",
+		);
+		// The note here and the disabled one never show together: the one here says no kind.
+		assert.deepEqual(
+			rowsIn(things.here).map((row) => [row.thing, row.kindTitle]),
+			[[RAIL.plan, undefined]],
+			"a disabled one's name is apart",
+		);
+	});
+
 	it("loading while the listing or the grouping isn't in", () => {
 		const loading = stateOf("thingsLoading");
 		assert.deepEqual(thingsAt(loading.model, loading.fixture, RAIL.project), { kind: "loading" });
@@ -225,16 +291,19 @@ describe("the rail model's things", () => {
 		assert.notEqual(regrouped, first, "another grouping: the things made again");
 	});
 
-	it("a session folds only with things on, and lists its things", () => {
+	it("a session never folds, things on or off (its things are its header's); a place does", () => {
 		const off = stateOf("tree");
-		assert.equal(off.model.folds(rowAt(off.model, off.fixture.levels, RAIL.project, RAIL.fixDeploy)), false);
+		assert.equal(
+			off.model.folds(rowAt(off.model, off.fixture.levels, RAIL.project, RAIL.fixDeploy)),
+			false,
+			"a session row has no fold",
+		);
 		assert.equal(off.model.folds(rowAt(off.model, off.fixture.levels, RAIL.pi, RAIL.project)), true);
 		const on = stateOf("things");
 		const session = rowAt(on.model, on.fixture.levels, RAIL.project, RAIL.fixDeploy);
-		assert.equal(on.model.folds(session), true);
+		assert.equal(on.model.folds(session), false, "a session row has no fold");
+		assert.equal(on.model.folds(rowAt(on.model, on.fixture.levels, RAIL.pi, RAIL.project)), true);
 		assert.equal(on.model.holdsOwn(session), false, "a session row holds nothing of its own");
-		const own = thingsAt(on.model, on.fixture, RAIL.fixDeploy);
-		assert.equal(own.kind === "ready" && own.here[0]?.rows[0]?.fixed, true);
 	});
 });
 
@@ -257,12 +326,38 @@ describe("the rail model's sections and switch", () => {
 describe("the rail model's looks", () => {
 	it("a kind's CodingRailRows look, else its own icon; a plugin's kind look too", () => {
 		const { fixture, model } = stateOf("pluginSection");
-		assert.equal(model.look(rowAt(model, fixture.levels, RAIL.project, RAIL.fixDeploy)).icon.kind, "row");
-		assert.notEqual(model.look(rowAt(model, fixture.levels, RAIL.project, RAIL.fixDeploy)).line, undefined);
-		assert.equal(model.look(rowAt(model, fixture.levels, RAIL.pi, RAIL.project)).icon.kind, "kind");
+		const session = model.look(rowAt(model, fixture.levels, RAIL.project, RAIL.fixDeploy));
+		// A session's entry gives its mark and its line; its icon stays the kind's, for its sheet.
+		assert.equal(session.icon.kind, "kind");
+		assert.notEqual(session.mark, undefined);
+		assert.notEqual(session.line, undefined);
+		const place = model.look(rowAt(model, fixture.levels, RAIL.pi, RAIL.project));
+		assert.equal(place.icon.kind, "kind");
+		assert.equal(place.mark, undefined);
 		const board: RailRow = { ...rowAt(model, fixture.levels, RAIL.pi, RAIL.webshop), workspaceKind: KINDS.board };
 		assert.equal(model.look(board).icon.kind, "row");
 		assert.equal(BOARD_ROWS.kind, KINDS.board);
+	});
+
+	it("leads with a place's fold, a mark or not; with nothing where the kind gives a mark; else the icon", () => {
+		const { fixture, model } = stateOf("things");
+		const lead = (row: RailRow, over: RailModel = model) => over.look(row).lead;
+		const session = rowAt(model, fixture.levels, RAIL.project, RAIL.fixDeploy);
+		assert.equal(lead(session), "none", "a session row has no lead");
+		const place = rowAt(model, fixture.levels, RAIL.pi, RAIL.project);
+		assert.equal(lead(place), "fold");
+		const thing = rowsIn(readyThings(model, fixture, RAIL.project).here)[0]!;
+		assert.equal(lead(thing), "icon");
+		// A place kind giving a mark: its rows keep their fold (a fold needs a lead), the mark at their end.
+		const marked = modelOver(fixture, {
+			rows: new Map([[KINDS.project, { kind: KINDS.project, mark: () => null }]]),
+		});
+		assert.equal(lead(place, marked), "fold", "a place given a mark keeps its fold");
+		assert.notEqual(marked.look(place).mark, undefined);
+		// An inert way in folds nothing: its icon; an inert session its name alone.
+		const inert = stateOf("inert");
+		assert.equal(lead(rowAt(inert.model, inert.fixture.levels, RAIL.pi, RAIL.project), inert.model), "icon");
+		assert.equal(lead(rowAt(inert.model, inert.fixture.levels, RAIL.project, RAIL.fixDeploy), inert.model), "none");
 	});
 });
 
@@ -402,19 +497,24 @@ describe("the rail model's mentions", () => {
 
 describe("the rail model's menus", () => {
 	const all = [
-		"pi.coding.archive",
 		"pi.coding.new",
 		"pi.coding.rename",
 		"pi.coding.move",
 		"pi.coding.copy-link",
 		"pi.coding.share",
 		"pi.coding.settings",
+		"pi.coding.archive",
 		"pi.coding.remove",
 	];
 
-	it("a place with every tick: every base item, by order", () => {
+	it("a place with every tick: every base item, by order; Archive and Delete last, apart", () => {
 		const { fixture, model } = stateOf("tree");
 		assert.deepEqual(menuOf(model, fixture.levels, rowAt(model, fixture.levels, RAIL.pi, RAIL.project)), all);
+		const menu = menuAt(model, fixture.levels, rowAt(model, fixture.levels, RAIL.pi, RAIL.project));
+		assert.deepEqual(menu.kind === "ready" ? menu.end.map((item) => item.id) : menu.kind, [
+			"pi.coding.archive",
+			"pi.coding.remove",
+		]);
 	});
 
 	it("each item by its tick: own Rename, Share; the parent's Move for Move, Archive, Remove; New by makes", () => {
@@ -448,12 +548,12 @@ describe("the rail model's menus", () => {
 		const open = new Map(fixture.levels).set(RAIL.fixDeploy, held);
 		// A session's own settings are its header's ⚙ once open.
 		assert.deepEqual(menuOf(model, open, row), [
-			"pi.coding.archive",
 			"pi.coding.rename",
 			"pi.coding.move",
 			"pi.coding.copy-link",
 			"pi.coding.share",
 			"pi.coding.settings",
+			"pi.coding.archive",
 			"pi.coding.remove",
 		]);
 		const parentless = new Map(open);
@@ -475,7 +575,7 @@ describe("the rail model's menus", () => {
 		assert.deepEqual(model.menus.menu(row, { own: failed, parent, sessions }), failed);
 		assert.deepEqual(model.menus.menu(row, { own: ready, parent: failed, sessions }), failed);
 		const noParent = model.menus.menu(row, { own: ready, parent: refused, sessions });
-		assert.deepEqual(noParent.kind === "ready" ? noParent.items.map((item) => item.id) : noParent.kind, [
+		assert.deepEqual(noParent.kind === "ready" ? idsIn(noParent) : noParent.kind, [
 			"pi.coding.rename",
 			"pi.coding.copy-link",
 			"pi.coding.share",
@@ -520,7 +620,7 @@ describe("the rail model's menus", () => {
 		// An override kind's (coding tools): Hide too, which hides its kind from above here.
 		assert.deepEqual(menuOf(model, fixture.levels, tools!), ["pi.coding.hide", "pi.coding.settings"]);
 		const show = menuAt(model, fixture.levels, hidden!);
-		assert.equal(show.kind === "ready" && show.items.find((item) => item.id === "pi.coding.hide")?.title.key, "show");
+		assert.equal(show.kind === "ready" && itemIn(show, "pi.coding.hide").title.key, "show");
 	});
 
 	it("a thing the reader only manages is never moved, still removed", () => {
@@ -539,7 +639,7 @@ describe("the rail model's menus", () => {
 		]);
 	});
 
-	it("plugin items among the base's by order, a tie after the base's, Delete last; only where they apply", () => {
+	it("plugin items among the base's by order, a tie after the base's, Archive and Delete last; only where they apply", () => {
 		const { fixture, model } = stateOf("pluginSection");
 		const row = rowAt(model, fixture.levels, RAIL.project, RAIL.fixDeploy);
 		const held = level(RAIL.fixDeploy, [RAIL.pi, RAIL.project, RAIL.fixDeploy], { kind: KINDS.session, makes: [] });
@@ -548,7 +648,6 @@ describe("the rail model's menus", () => {
 		const tied = modelOver(fixture, { actions: [SEND_TO_BOARD, tie] });
 		// Send to board (55) between Copy link (50) and Share (60); the tie at 60 after Share.
 		assert.deepEqual(menuOf(tied, open, row), [
-			"pi.coding.archive",
 			"pi.coding.rename",
 			"pi.coding.move",
 			"pi.coding.copy-link",
@@ -556,6 +655,7 @@ describe("the rail model's menus", () => {
 			"pi.coding.share",
 			tie.id,
 			"pi.coding.settings",
+			"pi.coding.archive",
 			"pi.coding.remove",
 		]);
 		assert.ok(!menuOf(model, open, rowAt(model, open, RAIL.pi, RAIL.project)).includes(SEND_TO_BOARD.id));
@@ -565,10 +665,10 @@ describe("the rail model's menus", () => {
 		const { fixture, model } = stateOf("tree");
 		const menu = menuAt(model, fixture.levels, rowAt(model, fixture.levels, RAIL.pi, RAIL.project));
 		if (menu.kind !== "ready") assert.fail("menu not ready");
-		const archive = menu.items.find((item) => item.id === "pi.coding.archive")!;
+		const archive = itemIn(menu, "pi.coding.archive");
 		assert.equal(archive.kind, "run");
 		if (archive.kind === "run") await archive.run(undefined as never);
-		const settings = menu.items.find((item) => item.id === "pi.coding.settings")!;
+		const settings = itemIn(menu, "pi.coding.settings");
 		assert.deepEqual(
 			settings.kind === "link" ? settings.href : settings.kind,
 			fixtureHref({ kind: "workspace", workspace: RAIL.project }, { kind: "settings" }),
@@ -587,7 +687,7 @@ describe("the rail model's leaving session", () => {
 			rowAt(model, fixture.levels, at, workspace),
 		);
 		if (menu.kind !== "ready") assert.fail("menu not ready");
-		const item = menu.items.find((each) => each.id === id)!;
+		const item = itemIn(menu, id);
 		if (item.kind === "run") await item.run(undefined as never);
 		else if (item.kind === "dialog" && item.dialog.kind === "remove") await item.dialog.remove(undefined as never);
 		else assert.fail(`${id} runs nothing`);
@@ -616,7 +716,7 @@ describe("the rail model's leaving session", () => {
 			sessions: { kind: "loading" },
 		});
 		if (menu.kind !== "ready") assert.fail("menu not ready");
-		const archive = menu.items.find((each) => each.id === "pi.coding.archive")!;
+		const archive = itemIn(menu, "pi.coding.archive");
 		if (archive.kind === "run") await archive.run(undefined as never);
 		assert.deepEqual(
 			fixture.calls.map((call) => call.act),

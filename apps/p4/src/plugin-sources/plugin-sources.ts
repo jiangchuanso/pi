@@ -80,7 +80,7 @@ import {
 } from "./publication.ts";
 import { mergeRecords } from "./records.ts";
 import { parseSource, placeSource, requestOf, sourceKey, sourceLabel, symlinkName } from "./source.ts";
-import { discardStaged, type Staged, type StageResult, type StagingContext, stage } from "./staging.ts";
+import { discardStaged, offeredOf, type Staged, type StageResult, type StagingContext, stage } from "./staging.ts";
 import { completeRecords, planStart, type StartPlan, startupRecord } from "./start.ts";
 import { sourceUpdate } from "./update-check.ts";
 import { p4PeerRange, peerRangeFits } from "./versions.ts";
@@ -213,6 +213,7 @@ export class SourcesBase implements PluginSources {
 			root: options.root,
 			admits: (source) => options.policy.admits(source),
 			asPreviewed: (staged, context) => this.#asPreviewed(staged, context),
+			offeredNow: (staged) => offeredOf(staged.plugins, this.#stateOf),
 		};
 		this.#list = this.#effective();
 	}
@@ -363,7 +364,20 @@ export class SourcesBase implements PluginSources {
 			);
 			result = { kind: "failed", why: `${label}: staging it failed` };
 		}
-		if (result.kind !== "staged") this.#fail(source, inputs, result.why);
+		// The candidate check the turn makes again, made inert before a preview is offered: a plugin named as one
+		// installed, a broken requirement, refused now rather than after the confirm.
+		if (result.kind === "staged" && this.#binding !== undefined) {
+			const why = judgeCandidates(
+				[{ link: result.link, origin: "installed", plugins: result.plugins }],
+				this.#binding.candidates(),
+				await realpath(this.#options.root),
+			).get(result.link);
+			if (why !== undefined) {
+				await this.discard(result, context);
+				result = { kind: "refused", why: `${result.label}: ${why}` };
+			}
+		}
+		if (result.kind !== "staged" && this.#needsWork(source)) this.#fail(source, inputs, result.why);
 		return result;
 	}
 
@@ -600,6 +614,16 @@ export class SourcesBase implements PluginSources {
 	}
 
 	/**
+	 * Whether `source` needs work: not running what its list asks (current, nothing pending). A failed staging of one
+	 * that doesn't (an update's fetch) is that call's answer, never its state, which would offer a Retry with nothing
+	 * to do.
+	 */
+	#needsWork(source: PluginSourceKey): boolean {
+		const view = this.#list.sources.find((each) => each.source === source);
+		return view?.case !== "current" || (view.record?.pending ?? "none") !== "none";
+	}
+
+	/**
 	 * Remembers that trying `source` with `inputs` failed: its state until it is tried with other inputs, Retry, or the
 	 * next start (a stale failure counts for nothing: `sameInputs`).
 	 */
@@ -738,7 +762,6 @@ export class SourcesBase implements PluginSources {
 	 */
 	#stagingContext(link: string, against: StagingContext["against"]): StagingContext {
 		const { version, kinds, hostPackages, copies, npm, roots, home, policy } = this.#options;
-		const rows = this.#binding?.rows();
 		return {
 			version,
 			kinds,
@@ -752,8 +775,7 @@ export class SourcesBase implements PluginSources {
 			home,
 			admits: (source) => policy.admits(source),
 			against,
-			// Every plugin found runs until the selection turns plugins off (target §21, "On and off", planned).
-			stateOf: (name) => (rows?.byName(name) === undefined ? "missing" : "on"),
+			stateOf: this.#stateOf,
 			log: this.#log,
 			tools: this.#tools,
 			// The sweep keeps a copy from the moment its folder is made until it is submitted or discarded.
@@ -1005,6 +1027,13 @@ export class SourcesBase implements PluginSources {
 		}
 		return boundaries;
 	}
+
+	/** How plugin `name` stands now: held by no chosen plugin, switched off, or on. */
+	readonly #stateOf = (name: PluginName): "on" | "off" | "missing" => {
+		const row = this.#binding?.rows().byName(name);
+		if (row === undefined) return "missing";
+		return row.switch !== null && row.switch.kind !== "required" && !row.switch.on ? "off" : "on";
+	};
 
 	/** Whether folder source `staged` reads now as its preview showed it: its plugins, their manifests, its peers. */
 	async #asPreviewed(staged: Staged, own: Context): Promise<boolean> {

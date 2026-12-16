@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { type Context, withCancel } from "@earendil-works/chord/context";
 import type { AppliedChanges, Built, BuiltFacet, Plugin, RolloutHost } from "@earendil-works/chord/plugins";
 import {
@@ -20,25 +20,29 @@ import {
 	type PluginOnOff,
 	type PluginRow,
 	type PluginSourceKey,
+	until,
 } from "@earendil-works/p4/v1";
 import {
 	type OwedState,
+	type PluginListAnswer,
 	type PublishChange,
 	ServerCommands,
 	ServerRuntime,
 	type SourcePublished,
 } from "@earendil-works/p4/v1/server";
-import { ids, testServer } from "@earendil-works/p4/v1/testing";
+import { ids, type TestServer, testServer, within } from "@earendil-works/p4/v1/testing";
 import type { AppliedFolder, AppliedIdentity } from "../src/applied-plugins.ts";
 import type { AppliedRollout } from "../src/applying.ts";
 import { INSTALLED_BASES } from "../src/base-code.ts";
 import { deliveryOf } from "../src/delivery.ts";
 import { type Loaded, PluginChanges } from "../src/plugin-changes.ts";
 import type { PluginRows } from "../src/plugin-rows.ts";
+import { PluginSelection } from "../src/plugin-selection.ts";
+import type { FileSwitches } from "../src/plugin-switches.ts";
 import type { SelectionInputs } from "../src/selection-hook.ts";
 import { PluginStateStore } from "../src/selection-store.ts";
 import { recording } from "./observer.ts";
-import { onlyBuiltIns } from "./support.ts";
+import { manifestOf, onlyBuiltIns, written } from "./support.ts";
 import { collected } from "./until.ts";
 
 /** A source and the repository it publishes. */
@@ -215,7 +219,12 @@ describe("the order of changes", () => {
 			caller.context,
 		);
 		const rollout = await applies.next();
-		assert.equal(rollout.context, applies.own, "the rollout runs in the server's own context");
+		// The server's own context, carrying the identity the change was made for.
+		assert.equal(
+			rollout.context.abortSignal,
+			applies.own.abortSignal,
+			"the rollout runs in the server's own context",
+		);
 		caller.cancel(new Error("gone"));
 		await assert.rejects(answer, /gone/);
 		assert.deepEqual(owed(changes), [POLLS]);
@@ -661,7 +670,8 @@ describe("source changes on p4's server", () => {
 		const runtime = (await server.host.registry(ServerRuntime, context)).value;
 		const publishing = (text: string) =>
 			source(async () => {
-				await writeFile(join(server.userRoot, `${POLLS.repository}.server.ts`), text);
+				await written(join(server.userRoot, POLLS.repository, "plugin.json"), manifestOf("acme.polls"));
+				await writeFile(join(server.userRoot, POLLS.repository, "server.ts"), text);
 				return PUBLISHED;
 			});
 		const delivered = await runtime.plugins.change(publishing(FACET), context);
@@ -671,7 +681,7 @@ describe("source changes on p4's server", () => {
 		assert.equal(broken.kind, "owed", JSON.stringify(broken));
 		assert.match(broken.kind === "owed" ? broken.why : "", /^npm-polls failed on server/);
 		assert.deepEqual(await owedOn(runtime), { plugins: {}, repositories: [POLLS] });
-		await writeFile(join(server.userRoot, `${POLLS.repository}.server.ts`), FACET);
+		await writeFile(join(server.userRoot, POLLS.repository, "server.ts"), FACET);
 		await server.apply(context);
 		assert.deepEqual(await owedOn(runtime), { plugins: {}, repositories: [] });
 	});
@@ -682,7 +692,8 @@ describe("source changes on p4's server", () => {
 		const runtime = (await server.host.registry(ServerRuntime, context)).value;
 		const answer = await runtime.plugins.change(
 			source(async () => {
-				await writeFile(join(server.userRoot, `${POLLS.repository}.worker.ts`), "export default {{{ syntax error");
+				await written(join(server.userRoot, POLLS.repository, "plugin.json"), manifestOf("acme.polls"));
+				await written(join(server.userRoot, POLLS.repository, "worker.ts"), "export default {{{ syntax error");
 				return PUBLISHED;
 			}),
 			context,
@@ -793,7 +804,208 @@ export default defineFacet((host) => {
 		);
 		assert.equal(runtime.plugins.rows().scopeOf(ids.plugin(X)).kind, "refused");
 	});
+
+	it("owes an enable whose kind has no set yet: its facet fails to build, nothing ran it", async (t) => {
+		const { runtime, change } = await switchFixture(t, "worker.ts", BROKEN, "off");
+		assert.equal(runtime.plugins.rows().applied().kinds.worker, undefined, "no worker set yet");
+		const answer = await change(true);
+		assert.equal(answer.kind, "owed", `no build of it ran anywhere: ${JSON.stringify(answer)}`);
+	});
+
+	it("a switch reversing a failed enable takes the plugin out of the next worker's set too", async (t) => {
+		const { runtime, change } = await switchFixture(t, "worker.ts", GOOD, "off");
+		const inNext = async () => (await runtime.workerScripts(context)).some(({ plugin }) => plugin.name === "one");
+		failWorkersOnce(t, (await runtime.runner(context))!);
+		assert.equal((await change(true)).kind, "owed");
+		const off = await change(false);
+		assert.equal(off.kind, "delivered", JSON.stringify(off));
+		assert.equal(await inNext(), false, "the reversed enable leaves nothing in the next worker's set");
+	});
+
+	it("a switch reversing a failed removal puts the plugin back in the next worker's set", async (t) => {
+		const { runtime, change } = await switchFixture(t, "worker.ts", GOOD);
+		const inNext = async () => (await runtime.workerScripts(context)).some(({ plugin }) => plugin.name === "one");
+		assert.equal(await inNext(), true);
+		failWorkersOnce(t, (await runtime.runner(context))!);
+		assert.equal((await change(false)).kind, "owed");
+		const on = await change(true);
+		assert.equal(on.kind, "delivered", JSON.stringify(on));
+		assert.equal(await inNext(), true, "the reversed removal puts it back in the next worker's set");
+	});
+
+	it("the same switch again after a failed rollout retries it and delivers", async (t) => {
+		const { runtime, change } = await switchFixture(t, "worker.ts", GOOD, "off");
+		await runtime.workerScripts(context);
+		failWorkersOnce(t, (await runtime.runner(context))!);
+		assert.equal((await change(true)).kind, "owed");
+		const again = await change(true);
+		assert.equal(again.kind, "delivered", JSON.stringify(again));
+		assert.notEqual(again.kind === "delivered" ? again.record : null, null, "rolled out again");
+	});
+
+	for (const kind of ["workers", "web"] as const)
+		it(`an enable making the ${kind}' first set pays nothing when that step failed`, async (t) => {
+			let server = await testServer(
+				{ plugins: [], leaveOut: onlyBuiltIns("control", "runner"), bases: "installed" },
+				context,
+			);
+			t.after(() => server.close(context));
+			await putPlugin(server.userRoot, "one", X, kind === "workers" ? "worker.ts" : "web.ts", GOOD, "off");
+			await writeFile(join(server.userRoot, "one", "server.ts"), GOOD);
+			server = await server.restart(context);
+			const runtime = (await server.host.registry(ServerRuntime, context)).value;
+			if (kind === "workers") failWorkersOnce(t, (await runtime.runner(context))!);
+			// The page step refuses to publish while a file of the page's base changed.
+			else t.mock.method(INSTALLED_BASES, "pageRead", () => ["base.ts"], { times: 1 });
+			const answer = await runtime.plugins.change({ kind: "switch", request: { plugins: [X], on: true } }, context);
+			assert.equal(answer.kind, "owed", `a first set's failed step pays nothing: ${JSON.stringify(answer)}`);
+		});
+
+	it("shows a delivered off at once, before any worker took the plugin's set", async (t) => {
+		const { server, change } = await switchFixture(t, "worker.ts", GOOD);
+		assert.equal((await change(false)).kind, "delivered");
+		const row = await listed(server);
+		assert.deepEqual([row?.switch, row?.state], [{ kind: "free", on: false, from: "app" }, "off"], "projected off");
+	});
+
+	it("shows an enable whose discovery was refused as switched on and pending", async (t) => {
+		const { server, change } = await switchFixture(t, "server.ts", GOOD, "off");
+		t.mock.method(
+			PluginSelection.prototype,
+			"judge",
+			async () => {
+				throw new Error("unable to read");
+			},
+			{ times: 1 },
+		);
+		const answer = await change(true);
+		assert.deepEqual(
+			[answer.kind, answer.kind === "refused" ? undefined : answer.record],
+			["owed", null],
+			JSON.stringify(answer),
+		);
+		const row = await listed(server);
+		assert.deepEqual(
+			[row?.switch, row?.state],
+			[{ kind: "free", on: true, from: "app" }, "on_pending"],
+			"the committed switch shown, its start owed",
+		);
+	});
+
+	it("shows a plugin of a repository whose rollout failed as pending", async (t) => {
+		const { server, runtime } = await switchFixture(t, "server.ts", GOOD);
+		const answer = await runtime.plugins.change(
+			{
+				kind: "source",
+				sources: [{ repository: "one", source: "npm:one" as PluginSourceKey }],
+				publish: async () => {
+					await putPlugin(server.userRoot, "one", X, "server.ts", BROKEN);
+					return { published: ["one"], outcomes: [] };
+				},
+			},
+			context,
+		);
+		assert.equal(answer.kind, "owed");
+		assert.equal((await listed(server))?.state, "on_pending", "the owed repository's plugin pending");
+	});
+
+	it("ships nothing for a switch whose plugin's folder now holds another plugin: owed, the other never loaded", async (t) => {
+		const { server, change } = await switchFixture(t, "server.ts", GOOD);
+		await putPlugin(
+			server.userRoot,
+			"one",
+			"acme.y",
+			"server.ts",
+			`import { contribute, defineFacet, plugin } from "@earendil-works/p4/v1";
+import { ServerCommands } from "@earendil-works/p4/v1/server";
+
+export default defineFacet((host) => {
+	contribute(host, plugin("acme.y").id("ping"), (self) => {
+		self.contribute(ServerCommands, { name: "y-ping", run: async () => "pong" });
+	});
 });
+`,
+		);
+		const answer = await change(false);
+		const loaded = (await server.host.registry(ServerCommands, context)).value.has("y-ping");
+		assert.deepEqual(
+			[loaded, answer.kind, answer.kind === "owed" ? answer.record : undefined],
+			[false, "owed", null],
+			"the folder's other plugin never built: the captured identity refused the discovery",
+		);
+	});
+
+	it("takes the Pi's pi.json plugins.off and plugins.on live: reported per generation, rolled out, locked rows", async (t) => {
+		const { server, runtime } = await switchFixture(t, "server.ts", PINGING);
+		const commands = await server.host.registry(ServerCommands, context);
+		const reportOf = async (what: string) =>
+			(await runtime.config.check(within(what, context))).files
+				.find(({ name }) => name === "pi.json")
+				?.entries.filter(({ reporter }) => reporter === "pi.plugin-state")
+				.map(({ at, status }) => [at, status]);
+		await writeFile(
+			join(server.dataDir, "pi.json"),
+			JSON.stringify({ plugins: { off: [X, "acme.nobody", "Not A Name", "acme.both"], on: ["acme.both"] } }),
+		);
+		assert.deepEqual(
+			await reportOf("the report of plugins.off"),
+			[
+				["/plugins/off/0", "applied"],
+				["/plugins/off/1", "waiting"],
+				["/plugins/off/2", "not-applied"],
+				["/plugins/off/3", "not-applied"],
+				["/plugins/on/0", "not-applied"],
+			],
+			"each entry of the newest generation judged",
+		);
+		await until(commands, (served) => !served.has("x-ping"), within("acme.x off by pi.json", context));
+		const row = await listed(server);
+		const current = row?.switch;
+		assert.equal(
+			current?.kind === "locked" ? current.by.kind : JSON.stringify(current),
+			"file",
+			"locked by the file",
+		);
+		await writeFile(join(server.dataDir, "pi.json"), "{}");
+		assert.deepEqual(await reportOf("the report of an empty plugins section"), [], "an empty report, still made");
+		await until(commands, (served) => served.has("x-ping"), within("acme.x back on", context));
+	});
+});
+
+/** A server facet serving the command `x-ping`. */
+const PINGING = `import { contribute, defineFacet, plugin } from "@earendil-works/p4/v1";
+import { ServerCommands } from "@earendil-works/p4/v1/server";
+
+export default defineFacet((host) => {
+	contribute(host, plugin("acme.x").id("ping"), (self) => {
+		self.contribute(ServerCommands, { name: "x-ping", run: async () => "pong" });
+	});
+});
+`;
+
+/** `acme.x` as `p4 plugin list` lists it on `server`. */
+async function listed(server: TestServer): Promise<PluginListAnswer["plugins"][number] | undefined> {
+	const command = (await server.host.registry(ServerCommands, context)).value.get("plugin-list");
+	assert.ok(command !== undefined, "the plugin-list command");
+	// The control plugin's answer to its own command.
+	return ((await command.run(context, null)) as PluginListAnswer).plugins.find(({ name }) => name === X);
+}
+
+/** A facet that does not build. */
+const BROKEN = "const = ;";
+
+/** Makes `runner`'s next rollout fail on a worker (`w1`), once. */
+function failWorkersOnce(
+	t: TestContext,
+	runner: { reload(context: Context): Promise<{ hosts: readonly RolloutHost[] }> },
+) {
+	t.mock.method(
+		runner,
+		"reload",
+		async () => ({ hosts: [{ kind: "failed", host: "w1", error: new Error("lost worker") }] }),
+		{ times: 1 },
+	);
+}
 
 /** A facet that builds and does nothing. */
 const GOOD = 'import { defineFacet } from "@earendil-works/p4/v1";\nexport default defineFacet(() => {});\n';
@@ -816,7 +1028,7 @@ async function putPlugin(root: string, dir: string, name: string, file: string, 
  * A server with the control and runner plugins and `acme.x` in the user root's folder `one` (its facet `file`, on or off
  * by default), started with it; its runtime and the switch of `acme.x`.
  */
-async function switchFixture(t: { after(fn: () => Promise<void>): void }, file: string, body: string, initial = "on") {
+async function switchFixture(t: TestContext, file: string, body: string, initial = "on") {
 	let server = await testServer(
 		{ plugins: [], leaveOut: onlyBuiltIns("control", "runner"), bases: "installed" },
 		context,
@@ -905,6 +1117,9 @@ function loadedWith(applying: Loaded["applying"], listed: readonly PluginRow[] =
 			const stored = new Map(inputs.switches);
 			for (const { plugin, on } of switches) stored.set(plugin, on);
 			inputs = { ...inputs, switches: stored };
+		},
+		filed: (file: FileSwitches) => {
+			inputs = { ...inputs, file };
 		},
 	};
 	const loaded: Loaded = {

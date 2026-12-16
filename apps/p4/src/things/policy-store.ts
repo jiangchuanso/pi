@@ -1,18 +1,22 @@
 // The things store's installed policy (`PolicyNow`, `policy.ts`): what the store compiles from `pi.json`'s state, the
-// keepers' declarations and the kinds registered now, installed together, with what each install changed (the kinds
-// and things to judge again, and whether the make catalog's refusals changed) and the report people and `p4 config`
-// read. One per store attempt; its owner installs a config state only when it is newer than the installed one.
+// keepers' declarations and the kinds registered now, installed together with the seeded kinds' locks
+// (`policy-locks.ts`: gated at the install that requests them, bound and settled by their pushers), with what each
+// install changed (the kinds and things to judge again, the access a lock changes, and whether the make catalog's
+// refusals changed) and the report people and `p4 config` read. One per store attempt; its owner installs a config
+// state only when it is newer than the installed one.
 
-import type { ConfigLayer, KindName, TableItem, ThingId, WorkspaceId } from "@earendil-works/p4/v1";
+import type { ConfigLayer, JsonValue, KindName, TableItem, ThingId, WorkspaceId } from "@earendil-works/p4/v1";
 import {
 	type ConfigEntryReport,
 	type ConfigGeneration,
 	type ConfigState,
 	checkValue,
 	type KeptDeclaration,
+	type LayerRead,
 } from "@earendil-works/p4/v1/server";
+import { configSourceText } from "../api/v1/shared/config-layer.ts";
 import type { AdminPiConfig, PiConfig } from "../config/pi-config.ts";
-import type { KindHook, RegisteredKind } from "./contract.server.ts";
+import type { InterfaceEntry, KindHook, RegisteredKind } from "./contract.server.ts";
 import { derivedId } from "./keyed-make.ts";
 import { type KindFacts, workspaceFactsOf } from "./kind-facts.ts";
 import { policyRefusalOf } from "./makes.ts";
@@ -23,10 +27,12 @@ import {
 	compilePolicy,
 	type KindPolicy,
 	kindPointer,
+	type LayerInput,
 	sameRuns,
 	strongest,
 } from "./policy-compile.ts";
 import { adminInputOf, type LayerTaken, piInputOf } from "./policy-inputs.ts";
+import { type LockOutcome, type LockRequest, LockRequests, type Locks, lockChange } from "./policy-locks.ts";
 import type { PolicyReport } from "./policy-report.ts";
 import type { WorkspaceKindInfo } from "./workspace.ts";
 import type { PolicyChange } from "./world.ts";
@@ -40,6 +46,8 @@ export type PolicySources = {
 	readonly kinds: () => ReadonlyMap<KindName, TableItem<RegisteredKind>>;
 	readonly workspaceKinds: () => ReadonlyMap<KindName, TableItem<WorkspaceKindInfo>>;
 	readonly hooks: () => ReadonlyMap<KindName, TableItem<KindHook>>;
+	/** The interfaces' owners now: which interfaces device policy may restrict. */
+	readonly interfaces: () => ReadonlyMap<KindName, TableItem<InterfaceEntry>>;
 	readonly declarations: () => readonly KeptDeclaration[];
 	readonly keeps: () => readonly LockedKeep[];
 	/** The kinds the store recorded (every kind a thing was ever made of): those with rows but no registration. */
@@ -50,6 +58,8 @@ export type PolicySources = {
 export class InstalledPolicy {
 	readonly #sources: PolicySources;
 	#layers: readonly LayerTaken[] = [];
+	/** Each layer's sources as people read them (a file's path), from the state installed last. */
+	#sourcesRead: readonly (readonly string[])[] = [];
 	#now: PolicyNow | undefined;
 	#report: PolicyReport | undefined;
 	#entries: readonly ConfigEntryReport[] = [];
@@ -57,6 +67,8 @@ export class InstalledPolicy {
 	#kinds: ReadonlyMap<KindName, TableItem<RegisteredKind>> = new Map();
 	/** The workspace kinds the report was built for. */
 	#workspaceKinds: ReadonlyMap<KindName, TableItem<WorkspaceKindInfo>> | undefined;
+	/** The seeded kinds' lock requests and their states. */
+	readonly #locks = new LockRequests();
 
 	constructor(sources: PolicySources) {
 		this.#sources = sources;
@@ -76,6 +88,33 @@ export class InstalledPolicy {
 	}
 
 	/**
+	 * The fields the layers taken last set a value for, by `kinds` key (a field left out as invalid included): a pushed
+	 * value's record stays only while its field is named.
+	 */
+	namedFields(): ReadonlyMap<KindName, ReadonlySet<string>> {
+		const named = new Map<KindName, Set<string>>();
+		for (const { input } of this.#layers) {
+			for (const [key, entry] of Object.entries(input.kinds)) {
+				if (entry.value === undefined) continue;
+				const fields = named.get(key as KindName) ?? new Set<string>();
+				for (const field of Object.keys(entry.value)) fields.add(field);
+				named.set(key as KindName, fields);
+			}
+		}
+		return named;
+	}
+
+	/** The layers taken last, each with its sources as people read them (`policy-values-report.ts`). */
+	valuesLayers(): readonly { readonly input: LayerInput; readonly sources: readonly string[] }[] {
+		return this.#layers.map(({ input }, index) => ({ input, sources: this.#sourcesRead[index] ?? [] }));
+	}
+
+	/** The seeded kinds' lock requests now, by kind (what their pushers bind and settle, by serial). */
+	get lockRequests(): ReadonlyMap<KindName, LockRequest> {
+		return this.#locks.requests;
+	}
+
+	/**
 	 * The report of the installed policy's device-policy entries for `pi.json`'s owners' reports (`p4 config`): each
 	 * restricting layer's `make`, `allow` and `deny` of each `kinds` key, applied to the kinds registered now, waiting
 	 * for one, or not applied (with why, value-free). Built with `report`.
@@ -89,7 +128,8 @@ export class InstalledPolicy {
 		const installed = this.#now?.compiled.generation;
 		if (installed !== undefined && state.generation <= installed) return undefined;
 		this.#layers = [adminInputOf(state.layers.admin), piInputOf(state.layers.pi)];
-		return this.#install(this.#compile(state.generation), this.#declared());
+		this.#sourcesRead = [sourcesOf(state.layers.admin), sourcesOf(state.layers.pi)];
+		return this.#install(this.#compile(state.generation), this.#declared(), "kept");
 	}
 
 	/**
@@ -101,32 +141,107 @@ export class InstalledPolicy {
 	resolveAgain(): PolicyChange | undefined {
 		const now = this.#now;
 		if (now === undefined) return undefined;
-		return this.#install(now.compiled, this.#declared());
+		return this.#install(now.compiled, this.#declared(), "kept");
+	}
+
+	/**
+	 * A restore ended: what the store holds may differ from what each lock verified, so every requested lock is gated
+	 * again, its seed bound again; none before the first state.
+	 */
+	restored(): PolicyChange | undefined {
+		const now = this.#now;
+		if (now === undefined) return undefined;
+		return this.#install(now.compiled, this.#declared(), "anew");
+	}
+
+	/**
+	 * Kind `kind`'s lock request `serial` bound to seed `seed` and the converted values `values` (`LockRequests.bind`);
+	 * what that changed, or `undefined` when nothing changed (an older request among them).
+	 */
+	bindLock(
+		kind: KindName,
+		serial: number,
+		seed: ThingId,
+		values: ReadonlyMap<string, JsonValue>,
+	): PolicyChange | undefined {
+		const now = this.#now;
+		return now === undefined ? undefined : this.#installLocks(now, this.#locks.bind(now, kind, serial, seed, values));
+	}
+
+	/** Kind `kind`'s gated lock request `serial` settled by `outcome` (`LockRequests.settle`); what that changed. */
+	settleLock(kind: KindName, serial: number, outcome: LockOutcome): PolicyChange | undefined {
+		const now = this.#now;
+		return now === undefined ? undefined : this.#installLocks(now, this.#locks.settle(now, kind, serial, outcome));
+	}
+
+	/** Kind `kind`'s released or held closed lock request `serial` gated again before a retry; what that changed. */
+	regateLock(kind: KindName, serial: number): PolicyChange | undefined {
+		const now = this.#now;
+		return now === undefined ? undefined : this.#installLocks(now, this.#locks.regate(now, kind, serial));
+	}
+
+	/** Installs `locks` over the installed snapshot `before` (none: nothing changed); what changed. */
+	#installLocks(before: PolicyNow, locks: Locks | undefined): PolicyChange | undefined {
+		if (locks === undefined) return undefined;
+		this.#now = { ...before, gates: locks.gates, locked: locks.locked };
+		const change = { kinds: new Set<KindName>(), things: new Set<ThingId>(), access: new Set<KindName>() };
+		lockChange(before, locks, change);
+		// Only entering or leaving the locked set changes a make's refusal (`policyRefusalOf`).
+		return { ...change, catalog: change.access.size > 0 };
+	}
+
+	/**
+	 * An interface's owner registered, went or changed (whether device policy may restrict its kinds): compiled again at
+	 * the installed generation; none before the first state.
+	 */
+	interfacesChanged(): PolicyChange | undefined {
+		const now = this.#now;
+		if (now === undefined) return undefined;
+		return this.#install(this.#compile(now.compiled.generation), this.#declared(), "kept");
+	}
+
+	/** The interfaces device policy may restrict now, built once per registry value. */
+	#restrictable(): ReadonlySet<KindName> {
+		const owners = this.#sources.interfaces();
+		let names = RESTRICTABLE.get(owners);
+		if (names === undefined) {
+			names = new Set([...owners].filter(([, { value }]) => value.restrict).map(([name]) => name));
+			RESTRICTABLE.set(owners, names);
+		}
+		return names;
 	}
 
 	/** A compile of the layers taken last at `generation`, its unchanged kinds' policies kept from the installed one. */
 	#compile(generation: ConfigGeneration): CompiledPolicy {
 		return compilePolicy(
 			this.#layers.map(({ input }) => input),
-			{ generation, home: this.#sources.home },
+			{ generation, home: this.#sources.home, restrictable: this.#restrictable() },
 			this.#now?.compiled,
 		);
 	}
 
-	/** Installs `compiled` with `declared`, F2's lock states kept: the new snapshot, its report and what changed. */
-	#install(compiled: CompiledPolicy, declared: ReadonlyMap<ThingId, Declaration>): PolicyChange {
+	/**
+	 * Installs `compiled` with `declared` and the locks they request (`locks`: an unchanged request keeps its state, or
+	 * every request gated anew): the new snapshot, its report and what changed.
+	 */
+	#install(
+		compiled: CompiledPolicy,
+		declared: ReadonlyMap<ThingId, Declaration>,
+		locks: "kept" | "anew",
+	): PolicyChange {
 		const before = this.#now;
 		const kinds = this.#sources.kinds();
-		const now: PolicyNow = {
-			compiled,
-			gates: before?.gates ?? NO_GATES,
-			locked: before?.locked ?? NO_LOCKED,
-			declared: before !== undefined && sameDeclared(before.declared, declared) ? before.declared : declared,
-			keeps: this.#keeps(before),
-		};
 		// Every registered kind read from the new compile now, before any later one exists: its policy is recorded at this
 		// install's turn, so a reader asking late keeps the identity (`compilePolicy`'s precondition).
 		for (const { value } of kinds.values()) compiled.of(value.policy);
+		const { gates, locked } = this.#locks.install(before, compiled, kinds, locks === "anew");
+		const now: PolicyNow = {
+			compiled,
+			gates,
+			locked,
+			declared: before !== undefined && sameDeclared(before.declared, declared) ? before.declared : declared,
+			keeps: this.#keeps(before),
+		};
 		const change = before === undefined ? NOTHING_CHANGED : this.#changed(before, now, kinds);
 		const workspaceKinds = this.#sources.workspaceKinds();
 		// The report reads neither the declarations nor the keeps: built again only when what it reads changed.
@@ -162,7 +277,9 @@ export class InstalledPolicy {
 			}
 			for (const thing of before.declared.keys()) if (!now.declared.has(thing)) things.add(thing);
 		}
-		return { kinds: changedKinds, things, catalog, access: NO_KINDS };
+		const access = new Set<KindName>();
+		lockChange(before, now, { kinds: changedKinds, things, access });
+		return { kinds: changedKinds, things, catalog, access };
 	}
 
 	/**
@@ -273,12 +390,10 @@ function entryOutcome(
 	return { status: "applied", text: "applied" };
 }
 
-/** No kinds (F3's installs change no kind's access: only a lock entering or leaving does). */
-const NO_KINDS: ReadonlySet<KindName> = new Set();
+/** The interfaces device policy may restrict, per value of the interfaces' registry (collected with it). */
+const RESTRICTABLE = new WeakMap<ReadonlyMap<KindName, TableItem<InterfaceEntry>>, ReadonlySet<KindName>>();
 
-/** No gates, no locks, no declarations, no keeps. */
-const NO_GATES: PolicyNow["gates"] = new Map();
-const NO_LOCKED: PolicyNow["locked"] = new Map();
+/** No declarations, no keeps. */
 const NO_DECLARED: ReadonlyMap<ThingId, Declaration> = new Map();
 const NO_KEEPS: PolicyNow["keeps"] = new Map();
 
@@ -356,4 +471,12 @@ function reportOf(
 		kinds: reported,
 		problems: [...compiled.problems],
 	};
+}
+
+/** The sources of layer read `read` as people read them (a held layer's last good sources). */
+function sourcesOf(read: LayerRead<unknown>): readonly string[] {
+	if (read.kind === "read") return read.sources.map(({ source }) => configSourceText(source));
+	if (read.kind === "unreadable" && read.held !== undefined)
+		return read.held.sources.map(({ source }) => configSourceText(source));
+	return [];
 }

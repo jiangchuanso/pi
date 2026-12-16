@@ -636,9 +636,11 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   ```
 
   The bar is on the page's `canvas` with a `border-secondary` hairline at its foot, as Elanor's top navigation; an app's
-  own frame around its content (the coding app's rail, a session's bands of tabs) is `canvas` too, parted from the
-  content by hairlines, as Elanor's `Layout` and `Sidebar` are; what is selected in it takes Elanor's `fill-secondary`
-  (the focused band's tab in use) or the ghost fills (the rail's selected row).
+  own frame around its content (the coding app's rail) is `canvas` too, parted from the content by hairlines, as
+  Elanor's `Layout` and `Sidebar` are; what is selected in it takes Elanor's ghost fills (the rail's selected row). A
+  band of tabs is a code editor's: on `surface`, its tab in use on the content's `canvas`, framed in the band holding
+  the focus: a `fill-selected` hairline along its top, `border-secondary` ones along its sides (except at the group's
+  edge; the sides in a band without the focus too where other tabs stand beside it).
 - **The window's zones**, in an app's window (the host bridge's `--titlebar-area-*` and `--safe-area-inset-*`):
   backgrounds reach the window's edges; the title bar lies in the titlebar area; content stays in the safe area. A
   panel of your own that reaches the window's top (a drawer, a sheet) pads its content below
@@ -698,9 +700,11 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   (`plugins/things/sheet-frame.tsx`). **A question before an act**: a row's act asks in place, `ConfirmPopover {
   trigger, title, text, act, onConfirm, data? }`, a popover beside the row's act button (`trigger`) at its start, at
   every width, so it covers its own row's words and never another row's act (`plugins/things/confirm-popover.tsx`; a
-  sign-in's Sign out, `plugins/chrome/me-sign-ins.tsx`). Its
-  owner moves the focus on where the act takes the row away (the next row's act, else a heading): the popover then
-  leaves it there. An act with no row to anchor to (Restart server from the command menu) asks in
+  sign-in's Sign out, `plugins/chrome/me-sign-ins.tsx`). Closing the question returns focus without running the
+  trigger's own Base UI focus handlers: its tooltip stays closed, so the next Escape reaches the surrounding dialog.
+  Tab and hover still open the tooltip. Where the act takes the row away, its owner moves the focus on (the next
+  row's act, else a heading) and the popover leaves it there. An act with no row to anchor to (Restart server from
+  the command menu) asks in
   `ConfirmSheet { title, text, act, danger?, onConfirm, onClose }`, rendered while it asks (it opens as it mounts, its
   own history entry; `plugins/things/row-sheet.tsx`). Both: Cancel `[data-things-confirm-cancel]`, the act
   `[data-things-confirm-go]`, a refusal inside, only the act's outcome closing it while it is out, Back aborting its
@@ -741,8 +745,9 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   filter the tree) and apply each edit it hands to your tree as it is then: `onChange={(edit) => setTree((now) =>
   applyPaneEdit(now, edit))}` (`usePageSlot`'s setter takes an updater, as React state's); a host writing its grid from
   elsewhere too applies the edit to its own latest value (`plugins/coding/area-moves.ts`) (target §21, "The pane grid").
-  A view that should start where its pane's tabs do pads by the grid's `--pane-inset` (each group sets it), with a
-  fallback for when it shows outside a grid: `padding-inline: var(--pane-inset, <its own inset>)`
+  A view that should start where its pane's first tab's content does (its icon, else its title) pads by the grid's
+  `--pane-inset` (each group sets it), with a fallback for when it shows outside a grid: `padding-inline:
+  var(--pane-inset, <its own inset>)`
   (`plugins/coding/coding.module.css`, `.areaView`).
   A pane whose view keeps mounted (a kind's view declaring `keepMounted`) is handed with `keepMounted: true`: while
   another pane shows, the layout keeps its content where it is, hidden, instead of unmounting it (a hidden pane takes
@@ -983,12 +988,13 @@ useCommand(NewTerminal, canMake ? () => create.run((ctx) => terminals.create({ a
   on that page, which draws its choices with the commands plugin's `CommandGroup` and `CommandItem` (`/v1/web/commands`;
   a choice's `onPick` answers as a handler does, another `{ page }` going deeper, Backspace in the empty field back up;
   `onContinue` goes on within the page, Tab on the highlighted choice) and filters them by `useCommandMenuQuery()`
-  (`useCommandMenuInput().setQuery` sets the query, `useCommandMenuChip` adds a chip of the page's own to the field).
+  (`useCommandMenuInput().setQuery` sets the query, `useCommandMenuChip` adds a chip of the page's own to the field, a
+  parent's before its parts').
   A control opens the menu on a titled page with `useOpenCommandMenu()`.
 - **A narrower part** (a list whose Backspace deletes the selected row) wraps itself in `<CommandScope>`; the base and
   the built-ins draw every other scope (the page, the main area, each hosted view and pane, the sheets and popups, and
   what a title bar item or a drawer portals out of its scope). A command taking args declares their schema (`args`,
-  required by the type); its keys hand them. A view whose content needs its Ctrl chords (a terminal, a code editor) is `<CommandScope keeps="ctrl">`, and
+  required by the type); its keys hand them. A view whose content reads control characters (a terminal) is `<CommandScope keeps="control-keys">`, and
   its own key handling asks `useCommandTakes()` before taking a key, leaving one a command takes alone.
 - **A field's own keys** (the composer's Send: its meaning depends on its state) are commands too, so the person can
   change them; the field listens itself with `useKeyMatch(Send)` in its `onKeyDown` and calls `preventDefault()` on a

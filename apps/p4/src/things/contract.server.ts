@@ -95,8 +95,10 @@ import { PersonGroup } from "./person.ts";
 import { thingsPlugin } from "./plugin.ts";
 import { CurrentSchema, JudgedRowSchema, type LockedKeep, type PolicyNow } from "./policy.ts";
 import { PolicyReport } from "./policy-report.ts";
+import { FieldStateSchema, JsonValueSchema, PolicyValues } from "./policy-values-report.ts";
 import type { PathAsker } from "./presence-paths.ts";
 import type { MovePulseSource } from "./pulses.ts";
+import { RequestInboxFields, StoredRequestPage } from "./request-contract.ts";
 import type { RolePlacesSource } from "./role-places.ts";
 import { Role, Rung } from "./rungs.ts";
 import type { Selection } from "./selection-spec.ts";
@@ -122,6 +124,21 @@ export const PluginGroupSources = thingsPlugin.registry<
 	PluginGroupSource | null,
 	ReadonlyMap<string, TableItem<PluginGroupSource>>
 >("plugin-group-sources", { version: 2 });
+
+/**
+ * Where others reach this Pi through a plugin that relays it: `origin`, the Pi's own origin there (a copied address
+ * starts with it); `joinUrl`, where its invite links start (`<joinUrl>/<invite>.<secret>`), no trailing `/`.
+ */
+export type PublicAddress = { readonly origin: string; readonly joinUrl: string };
+
+/**
+ * This Pi's public addresses (target §10): at most one contribution (`null` withdraws it; a second is reported, the
+ * first kept), `undefined` with none. The invite links and the page's copied addresses are made from it.
+ */
+export const PublicAddresses = thingsPlugin.registry<PublicAddress | null, PublicAddress | undefined>(
+	"public-addresses",
+	{ version: 1 },
+);
 
 /** A verified group snapshot. Memberships name the subjects enrolled in the same scope. */
 export const PluginGroupSnapshot = obj({
@@ -386,6 +403,53 @@ const RUNS_MEMBERS = {
 	judgedRow: method(obj({ thing: ThingId }), union([nul(), JudgedRowSchema])),
 };
 
+/**
+ * What the seeded kinds' pushers (`policy-push.ts`) read and write in the store (target §4, "Policy"): the lock
+ * requests and the seeded things they wake on, the records of what was pushed (`policy-records.ts`), and a lock's
+ * binding and settling (`policy-locks.ts`), each fenced by its request's serial. Things-layer code only.
+ */
+const PUSH_MEMBERS = {
+	/** Each locked kind's request now: its serial (a bind's and a settle's fence) and when it was made. */
+	lockRequests: map(obj({ serial: int(), at: EpochMs })),
+	/** Each seeded kind's seeded thing, once made (what a pusher and a conversion wait on). */
+	seeds: map(ThingId),
+	/** Kind `kind`'s records, by field: the file value last pushed to each (a removed field's older record absent). */
+	pushed: method(obj({ kind: KindName }), map(unknown())),
+	/** Clears kind `kind`'s records of `fields` (before their push). */
+	clearPushed: method(obj({ kind: KindName, fields: arr(str()) })),
+	/** Records `value` pushed to kind `kind`'s `field` by a step of `generation`; refused past the field's removal. */
+	setPushed: method(obj({ kind: KindName, field: str(), value: unknown(), generation: int() })),
+	/** Binds kind `kind`'s gated lock request `serial` to its seed and the converted values of its locked fields. */
+	bindLock: method(obj({ kind: KindName, serial: int(), seed: ThingId, values: map(unknown()) })),
+	/** Settles kind `kind`'s gated lock request `serial`: verified (each locked field as read), or failed and why. */
+	settleLock: method(
+		obj({
+			kind: KindName,
+			serial: int(),
+			outcome: union([
+				obj({ kind: lit("verified"), read: map(unknown()) }),
+				obj({ kind: lit("failed"), why: str() }),
+			]),
+		}),
+	),
+	/** Gates kind `kind`'s released or held closed lock request `serial` again, before a retry. */
+	regateLock: method(obj({ kind: KindName, serial: int() })),
+	/**
+	 * Kind `kind`'s pusher's last step at `generation`: each field's state and its store's value now, why its lock isn't
+	 * in force yet (the report of `pi.json`'s values, `PolicyValuesView`); an older generation's is dropped.
+	 */
+	reportPush: method(
+		obj({
+			kind: KindName,
+			generation: int(),
+			fields: map(obj({ state: FieldStateSchema, effective: opt(JsonValueSchema) })),
+			why: str(),
+		}),
+	),
+	/** The values and locks of the config files' `kinds` entries, as owners read them; `null` before the first install. */
+	policyValues: union([nul(), PolicyValues]),
+};
+
 /** A restore's id (`Things.beginRestore`): what ends it, so a late end of one never ends the next. */
 export type RestoreId = Brand<string, "pi.things.restore">;
 export const RestoreId = str<RestoreId>();
@@ -400,11 +464,13 @@ export const ThingsStore = thingsPlugin.local("store", {
 	// `markRestoreStuck` and `stuckRestore`. 17: no `invitePreview` (the World's `InvitePreview` list answers it).
 	// 18: `syncPluginPeople` and `syncPluginGroups`. 19: kept things: `make`'s and `remove`'s `kept`, `kept`, `keptOf`,
 	// `restoring`, a thing row's `kept`. 20: `markRuns`, `settleRuns`, `judgedRow`, `policyReport`.
-	// 21: revoke a synced person's direct grants.
-	version: 21,
+	// 21: revoke a synced person's direct grants. 22: the Inbox's page, count and change queries. 23: the seeded
+	// kinds' pushes and locks (`PUSH_MEMBERS`). 24: `reportPush`, `policyValues`.
+	version: 24,
 	params: {},
 	members: {
 		...RUNS_MEMBERS,
+		...PUSH_MEMBERS,
 		things: queries(ThingRow, {
 			one: obj({ thing: ThingId }),
 			ofIds: obj({ things: arr(ThingId) }),
@@ -735,6 +801,10 @@ export const ThingsStore = thingsPlugin.local("store", {
 		recordIsBound: method(ThingRecordRow, bool()),
 		/** Removes one committed record (its owner's, of its thing). Safe to repeat. */
 		removeRecord: method(ThingRecordRow),
+		inboxPage: method(obj({ ...RequestInboxFields, person: PersonId }), StoredRequestPage),
+		inboxCount: method(obj({ person: PersonId }), int()),
+		inboxChanges: queries(str(), { latest: obj({ person: PersonId }) }),
+		requestAccessRevision: str(),
 	},
 });
 
@@ -771,7 +841,7 @@ export const ThingRecords = thingsPlugin.local("thing-records", {
 /**
  * The things layer for server code of any plugin (target §2, §4): making a thing (what `makeThing` calls, with names:
  * a local contract takes data, not tokens), deleting, renaming and naming one wherever it lives (a plugin's things it
- * keeps in step with the world outside: the Radius plugin's machines), the machine's owner, and the answer a caller
+ * keeps in step with the world outside: a plugin's machines at a service), the machine's owner, and the answer a caller
  * gets for a thing now. Trusted: server code only.
  */
 export const Things = thingsPlugin.local("things", {
@@ -969,6 +1039,17 @@ export const OnPath = thingsPlugin.local("on-path", {
 	version: 1,
 	params: { workspace: WorkspaceId, callerKey: CallerKey },
 	members: { onPath: bool() },
+});
+
+/**
+ * The persons who have a role at a live place at or below `workspace` (directly, through a group, on a thing there;
+ * `""`: Pi, anywhere) or are owners, by id, sorted, live, whole: whom a plugin that lets people in from elsewhere lets
+ * in. Server code only. Held, not host-lifetime: with no holder nothing computes it.
+ */
+export const RolePersons = thingsPlugin.local("role-persons", {
+	version: 1,
+	params: { workspace: WorkspaceId },
+	members: { persons: arr(PersonId) },
 });
 
 /**
@@ -1223,7 +1304,7 @@ export const KeptDeclarations = thingsPlugin.registry<readonly KeptDeclaration[]
 );
 
 /**
- * The things a switch keeps while it is locked on (Radius's MCP server and models): protected from removal while the
+ * The things a switch keeps while it is locked on (a plugin's MCP server and models): protected from removal while the
  * lock holds. Composed: the list.
  */
 export const LockedKeeps = thingsPlugin.registry<LockedKeep, readonly LockedKeep[]>("locked-keeps", { version: 1 });
@@ -1276,15 +1357,20 @@ export const ThingKinds = thingsPlugin.registry<RegisteredKind, ReadonlyMap<Kind
 );
 
 /** An interface as its owner registered it (`thingInterface`): its name and every version's identity, oldest first. */
-export type InterfaceEntry = { readonly name: KindName; readonly versions: readonly InterfaceIdentity[] };
+export type InterfaceEntry = {
+	readonly name: KindName;
+	readonly versions: readonly InterfaceIdentity[];
+	/** Whether device policy may restrict the kinds implementing it (`thingInterface`'s `restrict`). */
+	readonly restrict: boolean;
+};
 
 /**
  * Every interface's owner registration, by name, with its plugin (one plugin owns a name: its object `<name>.kind` is
- * served once).
+ * served once). 2: `restrict`.
  */
 export const ThingInterfaces = thingsPlugin.registry<InterfaceEntry, ReadonlyMap<KindName, TableItem<InterfaceEntry>>>(
 	"interfaces",
-	{ version: 1 },
+	{ version: 2 },
 );
 
 /**

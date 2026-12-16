@@ -43,6 +43,12 @@ const Dir = namesOf("dir").local("dir", { version: 1, params: {}, members: { dir
 /** The plugin's facets: each serves `Dir` with its runtime's directory (the server's data directory, a worker's). */
 const PLUGIN = {
 	"package.json": JSON.stringify({ name: "dir", private: true, type: "module" }),
+	"plugin.json": JSON.stringify({
+		name: "dir",
+		version: "1.0.0",
+		title: "Dir",
+		description: "Its worker's directory.",
+	}),
 	"server.ts": [
 		'import { constant, defineFacet, plugin, str } from "@earendil-works/p4/v1";',
 		'import { ServerRuntime } from "@earendil-works/p4/v1/server";',
@@ -334,6 +340,8 @@ describe("testServer", () => {
 		assert.equal(await exists(next.dataDir), false);
 	});
 
+	// Under load an apply can take over a minute. Reporting the wait through `errors` would fail every such case
+	// that checks for an empty error list, even when the apply succeeds.
 	it("keeps an apply's note that it still waits in `waiting`, out of `errors`", async ({ mock }) => {
 		const t = await testServer({ leaveOut: onlyBuiltIns(), bases: "installed" }, context);
 		try {

@@ -43,6 +43,7 @@ import {
 	alive,
 	envWithHome,
 	launchPi,
+	manifestOf,
 	PROBE,
 	piDirsIn,
 	pisDirsIn,
@@ -540,8 +541,9 @@ describe("the p4 command", { concurrency }, () => {
 		const own = join(piDirsIn(home).config, "plugins");
 		const family = join(home, ".config", "pi", "plugins");
 		// A plugin `<folder>` answering `where` to its command `<folder>.where`, in the plugin root `root`.
-		const plugin = (root: string, folder: string, where: string) =>
-			written(
+		const plugin = async (root: string, folder: string, where: string) => {
+			await written(join(root, folder, "plugin.json"), manifestOf(`p4-test-${folder}`));
+			await written(
 				join(root, folder, "server.ts"),
 				`import { contribute, defineFacet, plugin } from "@earendil-works/p4/v1";
 import { ServerCommands } from "@earendil-works/p4/v1/server";
@@ -553,10 +555,12 @@ export default defineFacet((host) => {
 });
 `,
 			);
+		};
 		await plugin(own, "both", "own");
 		await plugin(family, "both", "family");
 		await plugin(family, "family", "family");
 		// The command `family.problems`: the paths of the discovery's problems, as the Plugins page lists them.
+		await written(join(family, "problems", "plugin.json"), manifestOf("p4-test-problems"));
 		await written(
 			join(family, "problems", "server.ts"),
 			`import { contribute, defineFacet, plugin } from "@earendil-works/p4/v1";
@@ -877,7 +881,7 @@ export default defineFacet((host) => {
 		);
 		const started = await p4("--port", "0");
 		assert.equal(started.code, 0, started.out);
-		assert.match((await p4("plugin", "list")).out, /^yours\s+acme\.polls\s+on$/m);
+		assert.match((await p4("plugin", "list")).out, /^yours\s+acme\.polls\s+on\s+1\.0\.0$/m);
 		const off = await p4("plugin", "off", "acme.polls");
 		assert.equal(off.code, 0, off.out);
 		assert.match(off.out, /^acme\.polls {2}off$/m);

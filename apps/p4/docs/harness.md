@@ -475,10 +475,12 @@ value never reaches the worker; a login gives it request auth, in memory, for mo
 plugin's own model providers compose their models with their configuration on the server (the account's
 composition, each composed model with a revision, each composition with a `defined` mark its `ModelProviderModels`
 carries, so the worker fetches the models in use again when a configuration changed one no row shows): the worker
-fetches their definitions with their revisions (`WorkerDefinitions`, the session's own worker only), keeps their
+fetches every model's definition through one read (`WorkerDefinitions`, the session's own worker only: this plugin's
+kinds' tagged `bound` with their revisions, another plugin's kind's `plain`), keeps their
 catalog headers apart from the model pi-ai's `Models` sees, and binds each request at dispatch: `authorize({ model,
 revision })` on the agent's held reference (Use, the call counted, a restore refusing it), refused `stale` when the
-configuration moved, then once more with the newer definition within the request's one budget. The request goes with
+configuration moved, then once more with the newer definition within the request's one budget (a configuration that
+moved while the model's definition stayed the same, a new key, resolves once more with the configuration now). The request goes with
 that definition, the auth's address over the definition's, its headers merged once (catalog, auth, request), so no
 request pairs one configuration's definition with another's auth. Cache warming repeats a bound request only to the
 same definition and address as the one it repeats. Another plugin's model provider (Radius's models, the test kind)
@@ -488,7 +490,9 @@ plain pipes (a stdio MCP server) starts where the agents work through `MachinePr
 not give and a machine that lost Work since (target §7). HTTP requests leave from where the agents work the same way:
 `MachineFetches`' `fetch(env, ctx)` answers a standard fetch whose every request is checked so (an `mcp.json` file's
 server by URL: its requests from the location's machine, its tokens asked of the server per request, the refresh token
-never on the worker). The trust this takes: every request of such a server, its sign-in's OAuth token requests and
+never on the worker). A machine's uploads folder is named the same way: `MachineUploads`' `folder(env, ctx)` (the
+model tools write their images there). The trust this takes: every request of such a server, its sign-in's OAuth
+token requests and
 refreshes on the server included, leaves from the location's machine (pi-env's `http` mode on a remote one), so TLS
 ends there and that machine handles the access and refresh tokens in transit; and a sign-in kept for a public address
 (`alias|url`) is shared by every machine the sessions reach it from (a loopback address's is the machine's own). A

@@ -14,21 +14,26 @@
 	min-block-size: 0;
 }
 
+/* The rows' fills and the search field stand `--rail-inset` from the sidebar's or the drawer's edges, on both sides
+ * alike; a row's content stands the inset and a row's own padding from its edge (rail.module.css's `--rail-row-start`,
+ * `--rail-row-end`). The inset is the rail's own padding, inside its scroller, so a focus ring at a row's or the search
+ * field's side has room and isn't cut. The foot's controls and the drawer's head stand in the same columns. */
+:is(.sidebar, .drawer) {
+	--rail-inset: var(--semantic-dimension-space-padding-medium);
+}
+
 .sidebar {
-	--rail-start: var(--semantic-dimension-space-padding-x-large);
-	--rail-end: var(--semantic-dimension-space-padding-medium);
 	inline-size: var(--rail-width, calc(18rem + var(--semantic-dimension-space-padding-x-large)));
 	gap: 0;
-	/* Its first row (New) on one line with a session's tabs: the band's step above its tabs (layout's
-	 * tab-bar.module.css, x-small) above the row too, both a control's height under it. */
-	padding-block: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-x-large);
+	/* Its first row (the search field, in a row padded for its focus halo) as far below the sidebar's top as the rail's
+	 * gap (small) puts "+ New" below it: the field sits midway between the top and the first row. */
+	padding-block: var(--semantic-dimension-space-gap-small) var(--semantic-dimension-space-padding-x-large);
 	padding-inline: 0;
 	border-inline-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
 
-/* Equal insets centre the icon column without moving the controls away from the expanded rail's leading edge. */
+/* Collapsed, the sidebar is as wide as its foot's column. */
 .sidebar[data-collapsed] {
-	--rail-end: var(--rail-start);
 	inline-size: auto;
 	/* In a short window, reaching the footer must scroll the rail, not the main area beside it. */
 	overflow-y: auto;
@@ -69,10 +74,6 @@
 		background: CanvasText;
 		forced-color-adjust: none;
 	}
-}
-
-:where(.sidebar) .railContent {
-	margin-inline: var(--rail-start) var(--rail-end);
 }
 
 /* The list's place, above the foot. Collapsed, the list is hidden but kept with its rendering state
@@ -120,24 +121,35 @@
 }
 
 /* The rail's foot (rail-foot.tsx): the sidebar's collapse control at the start, the things switch and Pi's ⚙ at the
- * end, over a thin line. */
+ * end, over a thin line. Its controls are icon buttons whose glyphs stand where the rows' icon and end do, 16 px from
+ * the edge: the rows' inset and a row's padding, less the half of a button's box its glyph leaves. */
 .railFoot {
 	display: flex;
 	flex: none;
 	align-items: center;
 	justify-content: flex-end;
 	gap: var(--semantic-dimension-space-gap-small);
-	padding-block: var(--semantic-dimension-space-padding-x-small);
+	/* Below the controls the sidebar's or the drawer's own bottom padding: the row stands midway between the line
+	 * above it and the bottom edge. */
+	padding-block: var(--semantic-dimension-space-padding-medium) 0;
+	padding-inline: calc(
+		var(--rail-inset, 0px) +
+		var(--semantic-dimension-space-control-padding-inline-small) -
+		(var(--semantic-dimension-size-small) - var(--semantic-dimension-size-icon)) /
+		2
+	);
 	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
 
-/* The desktop footer's rule spans the rail like the header's; only its controls are inset. */
+/* The desktop footer's rule spans the rail like the header's; only its controls are inset. As far below the rule as
+ * the sidebar's bottom padding below them. */
 .sidebar .railFoot {
-	padding-block-start: var(--semantic-dimension-space-padding-large);
-	padding-inline: var(--rail-start) var(--rail-end);
+	padding-block-start: var(--semantic-dimension-space-padding-x-large);
 }
 
-/* The compact rail's foot: Pi's ⚙ over the expand control, which stays at the foot's bottom start. */
+/* The compact rail's foot: Pi's ⚙ over the expand control, which stays at the foot's bottom start. The foot's insets,
+ * equal on both sides, centre the icon column without moving the controls from where they stand in the expanded
+ * rail. */
 .sidebar[data-collapsed] .railFoot {
 	flex-direction: column;
 }
@@ -257,13 +269,13 @@
 	min-block-size: 0;
 }
 
-/* The header of a frame another app places (session-header.tsx), on the page's canvas as its area's bands of tabs right
- * below it (layout's tab-bar.module.css), whose foot's hairline parts both from the content. The padding is split above
- * and below, so the tabs keep their place. */
+/* The header of a frame another app places (session-header.tsx), on the page's canvas above its area's bands of tabs
+ * (layout's tab-bar.module.css: a step off it, `surface`), whose foot's hairline parts them from the content. The
+ * padding is split above and below, so the tabs keep their place. */
 .frameHead {
 	padding-block: var(--desktop-head-padding);
-	padding-inline: calc(var(--semantic-dimension-radius-large) + var(--semantic-dimension-space-padding-large))
-		var(--semantic-dimension-space-padding-x-large);
+	/* The start of the tabs' content below (the grid's `--pane-inset`, which isn't set outside a group). */
+	padding-inline: var(--semantic-dimension-space-padding-x-large);
 }
 
 .frameHead > * {
@@ -339,12 +351,14 @@
 }
 
 /* The drawer reaches the window's top; in an app its content starts below the top inset and the titlebar area, so the
- * window's own buttons never cover its head (as the chrome's sheets: things/sheet-frame.module.css). */
+ * window's own buttons never cover its head (as the chrome's sheets: things/sheet-frame.module.css). Its rows' fills
+ * stand as the sidebar's do, a row's icon 16 px from its edge. */
 .drawer {
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
 	padding-block: var(--semantic-dimension-space-padding-medium);
+	padding-inline: 0;
 	padding-block-start: max(
 		var(--semantic-dimension-space-padding-medium),
 		var(--safe-area-inset-top, 0px),
@@ -369,7 +383,7 @@
 	gap: var(--semantic-dimension-space-gap-small);
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-large);
-	padding-inline: var(--semantic-dimension-space-padding-small);
+	padding-inline: calc(var(--rail-inset) + var(--semantic-dimension-space-padding-small));
 }
 
 /* The command menu's button at the drawer head's end. */
@@ -380,13 +394,14 @@
 }
 
 .sidebar:not([data-collapsed]) {
-	--rail-row-end: var(--semantic-dimension-space-padding-x-small);
 	min-inline-size: calc(14rem + var(--semantic-dimension-space-padding-x-large));
 	max-inline-size: 50%;
 }
 
-/* The drawer's title: for assistive technology only, the rail's header row names what it shows. */
-.drawerTitle {
+/* The drawer's title, and "New" in a chip of a view new to the person (its dot is decorative): for assistive
+ * technology only, the rail's header row names what the drawer shows. */
+.drawerTitle,
+.unseenLabel {
 	position: absolute;
 	inline-size: 1px;
 	block-size: 1px;
@@ -425,8 +440,8 @@
 }
 
 /* A view of the area (a side entry, a thing) filling its pane, which scrolls it. In the pane grid its content starts
- * where its pane's tabs do (the grid's `--pane-inset`); under a phone's strip, outside any grid, the frame is inset
- * already. */
+ * where its pane's first tab's content does (its icon, else its title: the grid's `--pane-inset`); under a phone's
+ * strip, outside any grid, the frame is inset already. */
 .areaView {
 	display: flex;
 	flex-direction: column;

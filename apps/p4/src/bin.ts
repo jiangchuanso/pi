@@ -58,6 +58,7 @@ import {
 } from "./local-socket.ts";
 import { type CommandRun, pluginCheckCommand } from "./plugin-kit/commands.ts";
 import { type PluginPolicy, PolicyRefused, pluginPolicyOf } from "./plugin-policy.ts";
+import { RequiredFailed, RequiredRefused } from "./required-plugins.ts";
 import { ListenFailed, type RunningServer, type ServerEnd, startServer } from "./server.ts";
 import { changeCommand, installCommand, rowsCommand, type SourcePi } from "./source-command.ts";
 import { watchStalls } from "./stall-watch.ts";
@@ -69,7 +70,7 @@ const USAGE = `Usage: p4 [command] [--pi <name> | --dir <path>] [--port <n>] [--
 
 A Pi (--pi <name>; without it the Pi named "default") keeps its files where this system puts each kind: its config
 (pi.json, plugins/), its data, its log and its cache. On macOS its config is in ~/.config/pi/server/<name>, the rest
-in ~/Library (Application Support/Pi/Pis/<name>, Logs/Pi/Pis/<name>, Caches/Pi/Pis/<name>); on Linux its config in
+in ~/Library (Application Support/Pi/pis/<name>, Logs/Pi/pis/<name>, Caches/Pi/pis/<name>); on Linux its config in
 pi/server/<name> of XDG_CONFIG_HOME, the rest in pi/pis/<name> of XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME
 (by default ~/.config, ~/.local/share, ~/.local/state, ~/.cache). Every Pi also loads the plugins of plugins/ in the
 config's family folder (~/.config/pi on macOS, pi of XDG_CONFIG_HOME on Linux); of two with one name, its own. p4
@@ -416,7 +417,8 @@ async function startedServer(
 	supervised: boolean,
 	end: (code: number) => void,
 ): Promise<RunningServer> {
-	const dirs = await openPiDirs(resolved);
+	// Its plugin roots aren't checked here: the start checks those its device policy loads (`startServer`).
+	const dirs = await openPiDirs(resolved, []);
 	const config = await openConfig(await configPlaces(dirs.config), context);
 	let listenOn: { readonly port: number; readonly keep: boolean };
 	let policy: PluginPolicy;
@@ -459,7 +461,9 @@ async function startedServer(
  */
 async function refused(error: unknown): Promise<never> {
 	const failure = startFailureOf(error);
-	if (failure.code === "other") reportError("p4: the server failed to start", error, context);
+	// What a required plugin threw is the log's alone: its problems name it without.
+	if (failure.code === "other" || error instanceof RequiredFailed)
+		reportError("p4: the server failed to start", error, context);
 	for (const line of startFailureLines(failure)) console.error(`p4: ${line}`);
 	const send = process.send?.bind(process);
 	if (send !== undefined)
@@ -467,7 +471,10 @@ async function refused(error: unknown): Promise<never> {
 	process.exit(1);
 }
 
-/** The start failure `error` is: the config's, the device policy's or the port's refusal, or another (its error to the log). */
+/**
+ * The start failure `error` is: the config's, the device policy's, the port's or the required plugins' refusal, or
+ * another (its error to the log).
+ */
 function startFailureOf(error: unknown): StartFailure {
 	if (error instanceof ConfigRefused) {
 		return {
@@ -497,6 +504,9 @@ function startFailureOf(error: unknown): StartFailure {
 	if (error instanceof UntrustedFolder)
 		return { code: "config", problems: [{ path: error.path, text: error.reason }] };
 	if (error instanceof ListenFailed) return { code: "port", problems: [{ text: error.message }] };
+	// A required plugin missing, refused or denied, or one that failed to start: by name, what it threw in the log.
+	if (error instanceof RequiredRefused || error instanceof RequiredFailed)
+		return { code: "plugins", problems: error.problems.map((text) => ({ text })) };
 	return { code: "other", problems: [{ text: "the server failed to start; see the log" }] };
 }
 
@@ -556,7 +566,8 @@ async function startedOn(
 	resolved: PiDirs,
 	port: number | undefined,
 ): Promise<{ readonly dataDir: string; readonly running: Running }> {
-	const dirs = await openPiDirs(resolved);
+	// Its plugin roots aren't checked here: the server's start checks those its device policy loads.
+	const dirs = await openPiDirs(resolved, []);
 	const dataDir = dirs.data;
 	let supervisor: ChildProcess | undefined;
 	const server = await serverOn(dataDir);

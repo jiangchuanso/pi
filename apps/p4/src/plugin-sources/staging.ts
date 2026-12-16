@@ -6,7 +6,7 @@
 import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
 import { type Context, withAbortSignal } from "@earendil-works/chord/context";
-import { fetchPlugin, type Plugin } from "@earendil-works/chord/plugins";
+import { FetchRefused, fetchPlugin, type Plugin } from "@earendil-works/chord/plugins";
 import {
 	type Artifact,
 	type PluginManifest,
@@ -403,12 +403,8 @@ function withDeadline(ms: number, context: Context): Context {
 /** A fetch's failure as p4 tells it: an npm package over the bound refused; else a failed command, its text for the log. */
 function fetchFailure(error: unknown, what: string, context: Context): Error {
 	context.abortSignal?.throwIfAborted();
+	if (error instanceof FetchRefused) return new Refusal(`unpacks to more than ${MAX_BYTES / 1024 / 1024} MiB`);
 	const message = error instanceof Error ? error.message : String(error);
-	// Chord's text for an npm package over `maxUnpackedBytes` (it has no typed error for it; staging.test.ts pins the
-	// text: "refuses a package that unpacks past the bound before extracting it").
-	if (/: unpacks to more than \d+ bytes$/.test(message)) {
-		return new Refusal(`unpacks to more than ${MAX_BYTES / 1024 / 1024} MiB`);
-	}
 	if (error instanceof Error && error.name === "AbortError")
 		return new CommandFailed(`${what} took longer than ${FETCH_MS / 60_000} minutes`, "");
 	return new CommandFailed(`${what} failed`, message);
@@ -475,9 +471,7 @@ async function finish(at: Staging, dir: string, artifact: Artifact, origin: Plug
 	const { peers, external, tops } = await readPackages(found, warnings, at);
 	// npm reads an `.npmrc` at an install top when it installs a copy's dependencies (never a folder source's).
 	if (at.copy !== undefined) await refuseNpmrc(tops);
-	const offered = [...new Set(plugins.flatMap((plugin) => plugin.requires))].filter(
-		(name) => !names.has(name) && pi.stateOf(name) === "off",
-	);
+	const offered = offeredOf(plugins, pi.stateOf);
 	if (at.copy !== undefined) {
 		const record = {
 			source,
@@ -641,4 +635,18 @@ async function requireTool(tool: string, pi: StagingContext, context: Context): 
 		pi.tools.set(tool, present);
 	}
 	if (!present) throw new Refusal(`${tool} isn't installed on this computer`);
+}
+
+/**
+ * What an install of `plugins` may turn on: the plugins they require (none of their own) that are off now, by
+ * `stateOf`, in their order.
+ */
+export function offeredOf(
+	plugins: readonly StagedPlugin[],
+	stateOf: (name: PluginName) => "on" | "off" | "missing",
+): PluginName[] {
+	const names = new Set<string>(plugins.map(({ manifest }) => manifest.name));
+	return [...new Set(plugins.flatMap((plugin) => plugin.requires))].filter(
+		(name) => !names.has(name) && stateOf(name) === "off",
+	);
 }

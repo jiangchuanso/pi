@@ -13,7 +13,6 @@
 import {
 	arr,
 	bool,
-	ChangeAnswer,
 	type Context,
 	type Ctx,
 	configReportLines,
@@ -46,7 +45,7 @@ import {
 	sourceRowLines,
 	switchAnswer,
 } from "./answer.ts";
-import { InstallAnswer, SOURCE_TEXT, SourceRow, SourcesChanged } from "./contract.ts";
+import { InstallAnswer, SOURCE_TEXT, SourceRow, SourcesChanged, SwitchedAnswer } from "./contract.ts";
 import { controlPlugin } from "./plugin.ts";
 import {
 	APPLY_TOOL,
@@ -285,12 +284,13 @@ function switchTool(session: SessionId) {
 			"plugin required, locked (pi.json, the device policy, the base) or unknown refuses it, and so does a " +
 			"plugin other plugins need (turning off) or one needing plugins that are off (turning on): name them too, " +
 			'or send `others: "leave"` to switch the named plugins alone. Answers `{ kind: "delivered", switched, ' +
-			'states, record }`; `{ kind: "refused", refusals }` (nothing written) and `{ kind: "owed", …, why }` ' +
+			'sources, record, states }` (each switched plugin\'s state after); `{ kind: "refused", refusals }` (nothing ' +
+			'written) and `{ kind: "owed", …, why }` ' +
 			"(written, not on or off on every host yet: apply, or the same switch again, retries) are error results. " +
 			"Turning off a plugin this session runs on (sessions, the harness) ends this run: the call is cut off and " +
 			`never run again; ${LIST_TOOL} says where the change stands. Needs Work on This device.`,
 		parameters: SwitchRequest,
-		structuredOutputSchema: ChangeAnswer,
+		structuredOutputSchema: SwitchedAnswer,
 		execute: async (request, _api, context) => {
 			const answer = await chord(
 				async (ctx) => (await ctx.get(AgentPlugins, { session })).switch(request, ctx),
@@ -298,8 +298,8 @@ function switchTool(session: SessionId) {
 			);
 			const said = switchAnswer(request, answer, TOOL_HINTS);
 			return {
-				// An answer is JSON by its schema (`ChangeAnswer`); its optional fields' `undefined` is TypeScript's alone.
-				structuredOutput: answer as ChangeAnswer & { [key: string]: JsonValue },
+				// An answer is JSON by its schema (`SwitchedAnswer`); its optional fields' `undefined` is TypeScript's alone.
+				structuredOutput: answer as SwitchedAnswer & { [key: string]: JsonValue },
 				output: [{ type: "text" as const, text: said.lines.join("\n") }],
 				isError: !said.ok,
 			};
@@ -373,7 +373,8 @@ function sourceTools(session: SessionId) {
 			description:
 				"Removes a plugin source added here (one listed in pi.json is the file's to edit; the device policy's " +
 				"can't be): its plugins stop, their data stays. Answers each source's outcome, the plugins that needed its " +
-				"own, and the rollout. Needs Work on This device.",
+				"own, and the rollout. `source` is a source's `source` field as the sources tool lists it. Needs Work on This " +
+				"device.",
 			parameters: obj({ source: PluginSourceKey }),
 			structuredOutputSchema: SourcesChanged,
 			execute: async (args, _api, context) =>
@@ -382,8 +383,9 @@ function sourceTools(session: SessionId) {
 		defineTool({
 			name: UPDATE_TOOL,
 			description:
-				"Updates a plugin source to what its last update check found (no `source`: every source with one), and " +
-				"rolls it out. Answers each source's outcome and the rollout. Needs Work on This device.",
+				"Updates a plugin source to what its last update check found, or to its newest match now (no `source`: every " +
+				"source with an update found), and rolls it out. Answers each source's outcome and the rollout. `source` is " +
+				"a source's `source` field as the sources tool lists it. Needs Work on This device.",
 			parameters: obj({ source: opt(PluginSourceKey) }),
 			structuredOutputSchema: SourcesChanged,
 			execute: async (args, _api, context) => changed(await agents((ref, ctx) => ref.update(args, ctx), context)),
@@ -392,7 +394,8 @@ function sourceTools(session: SessionId) {
 			name: RETRY_TOOL,
 			description:
 				"Tries a plugin source's install or link again (after it failed, or a folder came back): it fetches, " +
-				"installs and rolls out code. Answers the source's outcome and the rollout. Needs Work on This device.",
+				"installs and rolls out code. Answers the source's outcome and the rollout. `source` is a source's `source` " +
+				"field as the sources tool lists it. Needs Work on This device.",
 			parameters: obj({ source: PluginSourceKey }),
 			structuredOutputSchema: SourcesChanged,
 			execute: async (args, _api, context) =>

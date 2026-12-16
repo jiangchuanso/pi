@@ -25,6 +25,14 @@ plugins/<plugin>/     a folder of a repository (the built-ins: apps/p4/plugins/,
 ```
 
 `server.ts` runs once per Pi as trusted code, `web.tsx` per tab as the person, `worker.ts` per session as its agent.
+A plugin that fails is left out and reported; only a required one stops the start: the six built-ins the base can't
+run without, and a third party's only when the device policy requires it or a required plugin requires it (target
+§21, "Required plugins").
+
+Where plugins come from: Pi's shipped plugins, the device policy's sources (each of their plugins required), the
+owner's sources (`pi.json`'s and the app's), and the owner's two plugin folders (the Pi's own, then the family's
+`~/.config/pi/plugins`). The device policy may leave out the owner's folders (`ownFolder: false`), limit the owner's
+sources (`allowSources`), require plugins by name and deny them (target §28, "The device policy's plugins section").
 
 - Each facet is `export default defineFacet((host, self) => { … })`, found by file name; nothing registers a plugin.
   `plugin()` makes the names, and the facets register what they serve with `defineFacet` and the things layer's
@@ -85,9 +93,11 @@ folder name the Pi's own folder has too (Chord shadows it: shadowed by the Pi's 
 folder's path; its manifest read for its row, claiming no name); every signed-in person reads a
 chosen plugin's title and description by name (`PluginInfo`). When the files can't be read (out of descriptors), the
 start fails ("p4: the plugins could not be read: …") and an apply is refused before anything loads, its change kept for
-the next apply. Until the manifest's rules exclude them in the selection's hook ([ERNDL-1838 Plugin
-manifest](https://linear.app/earendil/issue/ERNDL-1838), its step 2), refused and shadowed folders still load, but for a
-folder claiming a name turned off, which never runs.
+the next apply. A refused or shadowed folder is excluded in the selection's hook: listed, never built or run on any
+host (one that ran before shows "refused · still running" until an Apply removes it). A refused folder of a root
+required as a whole but Pi's own (a test's tested root, an admin's folder of repositories) fails the start, naming it;
+a refused one of Pi's own plugins is judged by its name with the required set (a required plugin refused fails the
+start, any other is excluded).
 
 **Layouts.** A plugin root holds repositories (Chord's `plugin-authoring.md`, "Layout"); Chord names each plugin by
 its folder's path in the root (the Plugins tab shows it) and reads a repository's plugins from its `package.json`:
@@ -494,13 +504,15 @@ Interface names are reserved in the kind; a plain interface member stays plain; 
 interface tick. Native code goes through the owner's registries keyed by kind
 (`MachineHosts` in `environments/contract.server.ts`).
 
-**Device policy.** An admin's `pi.json` may restrict a kind only if the kind says it may: `thingServer`'s
+**Device policy.** An admin's `pi.json` entry naming a kind applies only if the kind says it may: `thingServer`'s
 `policy: { restrict: {} }` lets `make` refuse it (model providers, SSH machines); `restrict: { runs }` also lets
 `allow` and `deny` judge what each thing runs (an MCP server's address), which the kind then keeps as a fact of the
-thing's row through one write path: mark, write with `writeBlock` in the check, settle. Seeded kinds and workspace
+thing's row through one write path: mark, write with `writeBlock` in the check, settle. An entry naming an interface
+whose owner lets policy restrict it (`thingInterface(host, Face, { restrict: true })`) also binds the kinds
+implementing it that declare no `restrict` (seeded ones excepted). Seeded kinds and workspace
 kinds are never restricted. A blocked thing gives no answer, to server code neither, so a kind's own code needs no
-check of its own, except a live connection: it holds `ThingBlocks { thing, kind }` and runs only while `runBlock`
-admits what it captured. Target [§4](target-api.md), "Device policy"; recipe "I want my kind to be restrictable by an
+check of its own, except a live connection: it holds `ThingBlocks { thing, kind }` and runs only while its `block` is
+`null`, and for a runs kind while `runBlock` admits what it captured. Target [§4](target-api.md), "Device policy"; recipe "I want my kind to be restrictable by an
 admin".
 
 ## 5. Messages, refusals, routes
