@@ -94,7 +94,7 @@ const registeredApp = (app: ViewId): RegisteredApp => ({
 	route: undefined,
 	settingsPiece: undefined,
 	listed: true,
-	frame: undefined,
+	chrome: undefined,
 });
 
 const CODING_APP = registeredApp(APPS.coding);
@@ -107,7 +107,7 @@ const FIXTURE_APPS: RegisteredApps = {
 
 /**
  * A recorded call of the rail's (`RailActs`, and a level's granted calls by the rail's name for them), by name and its
- * first argument.
+ * first argument (`leave`'s both, as `{ session, next }`).
  */
 export type Call = {
 	readonly act: keyof RailActs | "open" | "rename" | "hide" | "archive" | "remove";
@@ -487,6 +487,9 @@ function fixture(state: State): RailFixture {
 		setSwitches: record("setSwitches"),
 		toggle: record("toggle"),
 		copyLink: record("copyLink"),
+		leave: (session, next) => {
+			calls.push({ act: "leave", arg: { session, next } });
+		},
 	};
 	// The state's levels as the views would hold them: answered at once (one answer per level), nothing held.
 	const answers = new Map<WorkspaceId, LevelAnswer<FixtureLevel>>([
@@ -525,7 +528,6 @@ function fixture(state: State): RailFixture {
 		// The state as named: nothing selected, the named levels open as the address opened them.
 		state: {
 			useSelected: () => false,
-			useSelectedAmong: () => false,
 			useOpening: (workspace) => (expanded.has(workspace) ? "path" : "folded"),
 		},
 		menus: railMenusOf(base),

@@ -40,6 +40,13 @@ const MUTATIONS: readonly Mutation[] = [
 		tests: [`${C}/test/plugins-object.test.ts`, `${C}/test/agent-tools.test.ts`],
 	},
 	{
+		rule: "a restart is refused where the checkout would not start",
+		file: `${C}/restart.ts`,
+		find: 'if (check.kind === "unbuilt") {',
+		replace: "if (false) {",
+		tests: [`${C}/test/plugins-object.test.ts`],
+	},
+	{
 		rule: "a restart restarts a supervised server",
 		file: `${C}/restart.ts`,
 		find: "setImmediate(() => runtime.restart());",
@@ -62,9 +69,9 @@ const MUTATIONS: readonly Mutation[] = [
 	},
 	{
 		rule: "the agents apply and restart only while they hold Work on This device",
-		file: `${C}/agent-plugins.ts`,
-		find: "if (!machineAvailable(agents, answer))",
-		replace: "if (false)",
+		file: `${C}/contract.server.ts`,
+		find: "return machineAvailable(agents, await machineAnswer(",
+		replace: "return true || machineAvailable(agents, await machineAnswer(",
 		tests: [`${C}/test/agent-tools.test.ts`],
 		fails: "no Work on This device: refused, saying so",
 	},
@@ -96,8 +103,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a rerun of the agents' restart after the restart asks no second one (in a browser)",
 		file: `${C}/worker.ts`,
-		find: "if ((await api.memo(RESTART_FROM, now, context)) !== now) return true;",
-		replace: "",
+		find: "if ((await api.memo(RESTART_FROM, now, context)) !== now)",
+		replace: "if (false)",
 		tests: [`${C}/test/agent-e2e.test.ts`],
 		// Each rerun restarts the server again: the case fails on the third server, its teardown stops the Pi.
 		fails: "the server restarted again",

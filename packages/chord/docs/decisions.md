@@ -2630,7 +2630,9 @@ validation and copies the v2 kernel added around Delta.
   attempt `broken` instead of waiting for what cannot come; `HostError` `query_failed` carries `query` (the table's
   name for `self.query`, the named query's label otherwise), not `table`; a live query's range is part of its shape;
   staging's recorded handles say whether they stand for a table or a named query of the object, so a table given
-  to a reader and a named query given to `self.query` fail the reload in staging and keep the old code.
+  to a reader and a named query given to `self.query` fail the reload in staging and keep the old code. A
+  reference's recorded handle gives a named query only for a name its contract's `queries` members declare
+  (ERNDL-1854), so a reader given anything else of it fails the reload in staging too.
 - **Slice 14, second part: admission, a route's admission, a delete per plugin (built 2026-11-15 as `slice-14.md`
   §2 and §6 say; owner's decisions of 2026-11-14 in `apps/p3/docs/decisions.md`: "Admission hands the factory its
   data", "Slice 0 changes Chord first"):** supersedes design §7's "there is no async activation guard" and §3's
@@ -5065,6 +5067,32 @@ process the base the first of them built.
 - **Builds under way:** one build per request at a time. A lookup finding one waits, bounded by its own context (a
   closing surface stops waiting; the build goes on), then looks again: a kept base is taken, a failed build (never
   kept) is built again by the first lookup, the others joining it.
+- **Worker bases too** (2026-12-15; the owner: "yeah sure do the memo thing"): every workers component bundled its
+  worker base anew (esbuild over ~280 files, 55 ms idle, ~220 ms under load), a test file's fleets all of the same
+  fixture entry. `createWorkers({ memo })` takes the bundle the memo keeps for the entry and the conditions of its
+  `execArgv` (`workerBase`), under the same rules: no check before a reuse, one build per request at a time, failures
+  never kept, `changedInputs()` covering worker bases too. esbuild gets the entry as the app gave it, with a memo or
+  without, so a server's base is built as before. The memo keeps the build's files in memory; each component writes
+  them into its own directory and removes only that one at its close, and its `built.inputs` are the build's record
+  (what the kit's `base` mark compares). Chord's workers tests pass one memo per test file over the checkout and fail
+  the file when a kept input changed: `workers.test.ts` alone 42.3 and 36.8 s without, 34.4 and 30.2 s with
+  (alternating runs under a load of ~20). Rejected for the same reasons as the page base: a cache inside Chord
+  validated by re-hashing the build's recorded inputs (it misses a resolution that would now pick another file: a
+  changed `package.json`, a new preferred candidate, a swapped link).
+- **Which entries it keeps, one rule for page and worker bases** (2026-12-15, the worker bases' review): an absolute,
+  normalized path naming a file whose real path lies under the memo's directories, so a link out of them (a directory
+  or a file link) is no way in. Any other entry is built every time: a relative one (esbuild resolves it against the
+  working directory it saved when it loaded, which a `chdir` since makes another file than the one the process's
+  working directory names), one not normalized (esbuild drops a `..` after a link lexically while the kernel follows
+  the link: `outside/linked/../main.ts` with `linked` a link into the checkout is the checkout's `main.ts` to the
+  kernel, `outside/main.ts` to esbuild), a package specifier, a directory (esbuild takes its index, or a sibling file
+  it completes with an extension), a path missing its extension. The check is synchronous (a `stat` and a `realpath`
+  per lookup, in a harness only): a lookup takes or joins its build in the turn it was asked, so a close before the
+  owner's build settles fails the closed caller's wait, and a bypassed build starts at once, in the caller's working
+  directory (a lookup that first awaited file system calls answered a closed surface with the owner's kept base, and
+  moved a relative page entry's build to a later working directory). A request is kept by its entry as spelled
+  (`worker` and `worker/` are other entries). Before, page entries were matched lexically, so a page entry linked out
+  of the directories was kept; the harnesses' entries are real absolute files, which keep their reuse.
 - **Rejected:**
   - validating a kept base (the three rounds above);
   - a memo inside Chord for every app (no production gain);
@@ -5656,3 +5684,41 @@ Refines "One file watcher: changed is what differs from what runs".
   not wait again after its watch ended (it ends with its source); a later routine (a restart, another object) starts
   with a wait of its own, which holds and lets go the same way.
 - (Design §14 "A source with no value yet"; tests: `routines.test.ts`, "on over a followed member (ERNDL-1851)".)
+
+## A shared remote object keeps no consumer's contract (2026-12-15; the owner: retired plugin generations must be collectable after a hot swap, Chord changes blessed for it)
+
+Refines "References share one wire hold".
+
+- **Problem:** a host's references with one sharing key share one remote object, which kept the contract of the
+  reference that made it. Each plugin generation bundles its own copy of a contract, and a copy's `hostAddress` is
+  that generation's code, so its closure keeps the generation's whole module scope. A page holding
+  `pi.preferences.mine(pi.chrome.theme)` across plugin applies kept the first generation of chrome alive for as long
+  as any later generation held the key: after four applies, generations 0 and 4 alive, 1 to 3 collected. A private
+  retry after `too_large/part` also placed with that kept contract, so one reference's retry ran another reference's
+  `hostAddress` (failing with its error when only that one threw).
+- **Rule:** the shared object keeps only the data its key names: its type's name and the contract's current version
+  as data (members, grants, fingerprint; equal across copies by the key's fingerprint), and its label; a lacking
+  member's error takes the version's data, not a contract. A private retry (`#retryAlone`) places with the retrying
+  reference's own contract, its path and the address its hold names from that one placement (another address than
+  the shared object's is used, not dropped); the private hold's span starts with that placement's host kind; a
+  placement that throws fails only that private object. The placement runs app code (`hostAddress`, a route's
+  `authorize`): a reference released (or retried again) meanwhile has left the old object, and nothing is held for it
+  afterwards; a route address the placement made for it is forgotten as at a last release.
+- **Relays:** unchanged. A relay forwards a downstream hold by address and keeps no consumer contract.
+- **Rejected:** keeping a representative consumer's contract and handing it to a remaining reference whenever one
+  leaves (both deletion paths, `unhold` and the private retry, would have to keep that invariant, and a contract
+  would still be kept that none of the object's uses needs).
+
+## The file watcher, exported (ERNDL-1840, 2026-12-15; the owner: all of the configuration work's decisions as recommended, Chord changes included)
+
+- **Problem:** p4's config reader must see edits of its config files live (the Pi's folder, the device policy's
+  folder, drop-in folders, the folders holding a link of a chain) with the read rules the plugins component already
+  has: events that only say "look again", stat-first rescans, a bounded number of open descriptors. The watcher was
+  internal to Chord; a second watcher written in p4 would copy its event, debounce and watch-renewal rules.
+- **Rule:** `src/node/files/` is exported as `@earendil-works/chord/files` (Node only): `FileWatcher` with its options
+  and the types its methods name, and `ContentReads`, the limiter a watcher's `reads` gives, for an app's own calls to
+  share the watcher's descriptor budget. Nothing in the watcher changes; an app makes its own instance (the plugins
+  component's stays its own).
+- **Limits:** the watcher's stamps are device, inode, size and modification time, so a `chmod`, a `chown` or an atomic
+  replacement with the same bytes gives no change, and watching the folder of a file lists the whole folder. A watch of
+  one file's metadata without listing its folder is a later change, asked for separately.

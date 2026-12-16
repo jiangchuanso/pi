@@ -13,12 +13,14 @@ import {
 	homePath,
 	MakeElsewhere,
 	navigate,
+	pageHold,
 	pluginTitle,
 	Recommended,
 	workspacePage,
 } from "@earendil-works/p4/v1/web";
 import { codingRoute, SETTINGS } from "./app-route.ts";
 import { CodingAppView } from "./coding-app.tsx";
+import { codingCommands, NewSessionHold } from "./commands.tsx";
 import { CodingApp, Project, ProjectView } from "./contract.ts";
 import {
 	CodingRailActions,
@@ -30,6 +32,7 @@ import {
 	StartComposer,
 } from "./contract.web.ts";
 import { messages } from "./messages.ts";
+import { paneCommands } from "./pane-commands.tsx";
 import { codingPlugin } from "./plugin.ts";
 import { ProjectMake } from "./project-make.tsx";
 import { ProjectScreen } from "./project-screen.tsx";
@@ -60,9 +63,6 @@ export default defineFacet((host, self) => {
 		route: codingRoute,
 		// A Settings face opened in the app (a link or a move to a target's Settings from it) shows in its main area.
 		settingsPiece: SETTINGS,
-		// The chrome's switcher, menu and account its own at both widths: the switcher in its first title bar item on a
-		// desktop, at the drawer's head on a phone; the menu at the bar's end; the person at the rail's foot.
-		frame: "own",
 	});
 	self.contribute(CodingRailSections, [{ id: codingPlugin.id("places"), order: 50, section: PlacesSection }]);
 	self.contribute(CodingRailRows, [{ kind: SessionWorkspace.name, icon: SessionMarkIcon, line: SessionTime }]);
@@ -87,5 +87,8 @@ export default defineFacet((host, self) => {
 			open: (place) => navigate(homePath(["~new", place], CodingApp)),
 		},
 	]);
+	codingCommands(self);
+	paneCommands(self);
+	pageHold(self, NewSessionHold);
 	self.contribute(Translations, messages.translations);
 });

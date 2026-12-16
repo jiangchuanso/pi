@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- `Conversation.abort()` and `ConversationHandle.abort()` resolve with `ConversationAbortResult`, `{ withdrawn }` (they resolved with nothing): the queued inputs the abort withdrew (`WithdrawnInput`, each its `pi.inbox` item with its conversation), decided in the commit that marks the run, so a host hands them back to their senders without missing one that arrived while it prepared the abort (inputs kept with `onAbort: "keep"` are not among them). A type that declares a conversation's `abort` structurally as `Promise<void>` no longer matches. Only the abort copies the withdrawn items out of its commit; a failed run's withdrawal and an abort cascade copy nothing.
+
 ### Added
 
 - `ToolRegistration.subject(args)`: a tool says what a call of it acts on, for a caller that lists its nested calls: a small object from the call's recorded final arguments, kept whole where the arguments are cut for display. A nested call that reached intent carries it as `NestedToolExecutionResult.subject`, whatever its ending; code mode keeps it in each row of `details.calls` (`CodemodeNestedCall.subject`). `write` and `edit` declare `{ path }`, so a script's writes keep their files after the run. `subject()` is pure and called once per settling attempt; only the committed result keeps a value. At most 1,024 characters of compact JSON: a longer subject, one that is not strict JSON, or a throw is dropped whole with a `subject_dropped` warning in the nested result and a report through `onReport`. Results stored before have none

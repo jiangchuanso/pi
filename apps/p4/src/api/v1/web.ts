@@ -32,6 +32,7 @@ export {
 	AutoAwesomeIcon,
 	BuildIcon,
 	CalendarMonthIcon,
+	CallSplitIcon,
 	ChatBubbleIcon,
 	CheckIcon,
 	ChevronLeftIcon,
@@ -62,6 +63,7 @@ export {
 	HowToVoteIcon,
 	InfoIcon,
 	KeyboardArrowDownIcon,
+	KeyboardIcon,
 	KeyIcon,
 	LanIcon,
 	LayersIcon,
@@ -71,6 +73,7 @@ export {
 	MenuIcon,
 	MoreHorizIcon,
 	MoveUpIcon,
+	OpenInFullIcon,
 	PersonAddIcon,
 	PersonIcon,
 	PersonRemoveIcon,
@@ -110,6 +113,7 @@ export {
 	Apps,
 	appView,
 	ChoiceRow,
+	ConfirmPopover,
 	ConfirmSheet,
 	type Destination,
 	ErrorLine,
@@ -154,7 +158,6 @@ export {
 	SearchField,
 	Settings,
 	type SettingsManage,
-	SettingsPath,
 	type SettingsTarget,
 	Share,
 	SheetFrame,
@@ -162,7 +165,6 @@ export {
 	TextRow,
 	ThingPart,
 	type ThingSettingsProps,
-	ThingTitle,
 	type ThingViewProps,
 	TitleRow,
 	thingPage,
@@ -190,7 +192,6 @@ export {
 	type ViewHost,
 	ViewHostProvider,
 	type WholeHold,
-	WorkspaceTitle,
 	type WorkspaceViewProps,
 	workspacePage,
 	workspaceView,
@@ -213,10 +214,14 @@ export { type Action, type Result, useAction } from "./web/action.ts";
 export { type CodeColors, type ShownLines, useCodeColors, useWarmCodeColors } from "./web/code-colors.ts";
 export { codeLanguage } from "./web/code-language.ts";
 export { CodeLines, CodeText } from "./web/code-lines.ts";
+export { useCommandKeys, useCommandTakes, useKeyMatch } from "./web/command-hooks.ts";
+export { CommandScope, useCommand, usePageCommands } from "./web/command-scope.ts";
+export { type Command, type CommandResult, command, type KeyBinding } from "./web/commands.ts";
 export { Components, componentOf, useComponent } from "./web/component-tokens.ts";
 export { type Hold, useHeld, useHeldEach } from "./web/held.ts";
 export { LinkBase, useLinkHref } from "./web/links.ts";
 export { namedContext } from "./web/named.ts";
+export { ContextMenu, Menu, Popover, type PopupRootProps } from "./web/overlay-wrappers.ts";
 export {
 	type PageSlot,
 	type PageSlotOptions,
@@ -227,7 +232,7 @@ export {
 	slotOf,
 	usePageSlot,
 } from "./web/page-slot.ts";
-// The Pi mark, the pixel π: the chrome's way Home and the coding app's start.
+// The Pi mark, the pixel π: Home in the corner button's menu and the apps sheet, and the coding app's start.
 export { PiMark } from "./web/pi-mark.ts";
 export { type Popup, usePopup } from "./web/popup.ts";
 export {
@@ -236,6 +241,7 @@ export {
 	type OnPiece,
 	type RouteShape,
 	redirect,
+	replaceAddress,
 	type Target,
 	useScreenId,
 	type ViewRoute,

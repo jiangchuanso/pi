@@ -21,6 +21,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/p4/v1";
 import {
+	type Command,
 	type Hold,
 	PageConnection,
 	PageView,
@@ -28,12 +29,15 @@ import {
 	useAction,
 	useArchived,
 	useCodeColors,
+	useCommandKeys,
+	useCommandTakes,
 	useComponent,
 	useErrorText,
 	useHeld,
 	useHeldEach,
 	useHost,
 	useHostedRoute,
+	useKeyMatch,
 	useKindGrouping,
 	useKindIcon,
 	useLinkHref,
@@ -63,23 +67,32 @@ import {
 	useWatch,
 	useWorkspace,
 } from "@earendil-works/p4/v1/web";
+import { useCommandMenuQuery } from "@earendil-works/p4/v1/web/commands";
 import { useMachines } from "@earendil-works/p4/v1/web/environments";
+import { useFileLink } from "@earendil-works/p4/v1/web/files";
 import {
 	type PageShown,
 	useAgentsPicker,
 	useAllGroups,
 	useAllInviteLinks,
 	useAllPeople,
+	useCommandScopeMark,
+	useCommandsVersion,
 	useDialog,
 	useDrawingApp,
 	useDrawnPage,
 	useHostedView,
 	useInviteLink,
 	useInviteLinks,
+	useKeyedCommandScopes,
+	useMainCommandScope,
+	useModalRouteHref,
+	useModalRouteView,
 	useMove,
 	useMoveRead,
 	useOpensWith,
 	useOpenThing,
+	useOverlayCommandScope,
 	usePageStep,
 	usePersonRoles,
 	usePicker,
@@ -90,18 +103,20 @@ import {
 	useViewChoices,
 	useViewOrder,
 } from "@earendil-works/p4/v1/web/kit";
+import { type ListGroup, type ListSource, useReportedList } from "@earendil-works/p4/v1/web/mentions";
 import { usePreference } from "@earendil-works/p4/v1/web/preferences";
 import { useModelNotice, useSessionModels } from "@earendil-works/p4/v1/web/providers";
 import {
 	useConversationLocation,
 	useMainConversation,
 	useNearestDefaults,
+	usePlaceActs,
 	useSessionAgent,
 } from "@earendil-works/p4/v1/web/sessions";
-import { useThingTitleScope } from "@earendil-works/p4/v1/web/things";
 import { useMarkRead, useOpenConversation, useSessionSide } from "@earendil-works/p4/v1/web/transcript";
 import { memo, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { BellKind, Flag, messages, Places } from "./contract.ts";
+import { hooksProbePlugin } from "./plugin.ts";
 
 /** What the identity probes count, for a test to read. */
 const counts = {
@@ -199,6 +214,23 @@ const INFO = ["info"] as const;
 /** A hold reading no member. */
 const NO_READ = [] as const;
 
+/** The probe's command, for the command hooks (`web.tsx` declares it). */
+export const Ring: Command = {
+	id: hooksProbePlugin.id("ring"),
+	title: messages.message("tickPull"),
+	keys: ["mod+shift+b"],
+};
+
+/** The keys of `useKeyedCommandScopes`' fixture. */
+const PANES = ["left", "right"];
+
+/** What `useReportedList`'s fixture asks: a query, one group of one source (never rendered: nothing reports), limits. */
+const ASKED = { query: "" };
+const GROUPS: readonly ListGroup<ListSource, string>[] = [
+	{ key: "probe", title: "Probe", sources: [{ key: "probe", component: () => null }] },
+];
+const LIMITS = { group: 5, step: 10 };
+
 /** The probe's page slot, for `usePageSlot`. */
 const SLOT = plugin("p4-test-hooks-probe").pageSlot("identity", { initial: 0 });
 
@@ -211,12 +243,17 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
 	useAllPeople: () => useAllPeople(),
 	useArchived: ({ w }) => useArchived(w),
 	useCodeColors: () => useCodeColors(CODE, "txt", SHOWN),
+	useCommandKeys: () => useCommandKeys(Ring),
+	useCommandMenuQuery: () => useCommandMenuQuery(),
+	useCommandTakes: () => useCommandTakes(),
 	useComponent: () => useComponent(PageView),
 	useConversationLocation: ({ session }) => useConversationLocation(session, undefined),
 	useDialog: () => useDialog(onClose),
 	useDrawingApp: () => useDrawingApp(),
 	useDrawnPage: () => useDrawnPage(usePageView()),
 	useErrorText: () => useErrorText(),
+	// Outside `FileLinks`: no link, the same answer.
+	useFileLink: () => useFileLink("a.txt"),
 	useHeld: ({ w }) => useHeld(Workspace, { workspace: w }, INFO),
 	useHeldEach: ({ held }) => useHeldEach(Workspace, held, INFO),
 	useHost: () => useHost(),
@@ -224,6 +261,7 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
 	useHostedView: () => useHostedView(),
 	useInviteLink: ({ w }) => useInviteLink(w, NO_LINK),
 	useInviteLinks: ({ w }) => useInviteLinks(w),
+	useKeyMatch: () => useKeyMatch(Ring),
 	useKindGrouping: () => useKindGrouping(),
 	useKindIcon: () => useKindIcon(),
 	useLinkHref: () => useLinkHref(),
@@ -246,6 +284,14 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
 	useOpenConversation: () => useOpenConversation(),
 	useOpenThing: () => useOpenThing(),
 	useOpensWith: ({ w }) => useOpensWith(w),
+	usePlaceActs: ({ w }) => usePlaceActs(w),
+	useOverlayCommandScope: () => useOverlayCommandScope(),
+	useCommandScopeMark: () => useCommandScopeMark(),
+	useCommandsVersion: () => useCommandsVersion(),
+	useKeyedCommandScopes: () => useKeyedCommandScopes("pane", PANES),
+	useMainCommandScope: () => useMainCommandScope(),
+	useModalRouteHref: () => useModalRouteHref(),
+	useModalRouteView: () => useModalRouteView(),
 	useOverriddenStart: ({ w, t }) => useOverriddenStart(BellKind, w, t, NO_READ, pickFirst, FIRST),
 	usePageSlot: () => usePageSlot(SLOT, "identity"),
 	usePageStep: () => {
@@ -269,6 +315,7 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
 	usePreference: () => usePreference(Flag),
 	usePrivatePreview: ({ w }) => usePrivatePreview(w),
 	useRegistry: () => useRegistry(PageConnection),
+	useReportedList: () => useReportedList(ASKED, GROUPS, LIMITS),
 	useRolePlaces: ({ w }) => useRolePlaces(w, {}),
 	useRoute: () => useRoute(),
 	useScreenId: () => useScreenId(),
@@ -281,7 +328,6 @@ const FIXTURES: Readonly<Record<string, Fixture>> = {
 	useTargetNames: ({ w, t }) => useTargetNames({ workspaces: [w], things: [t] }),
 	useThing: ({ w, t }) => useThing(BellKind, w, t as IdOf<typeof BellKind>, NO_READ),
 	useThingFaces: () => useThingFaces(),
-	useThingTitleScope: () => useThingTitleScope(),
 	useThings: ({ w }) => useThings(w),
 	useViewChoices: ({ target }) => useViewChoices(target, "page"),
 	useViewOrder: ({ target }) => useViewOrder(target, { where: "page" }),

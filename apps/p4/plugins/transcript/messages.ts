@@ -46,6 +46,7 @@ export const messages = transcriptPlugin.messages({
 		sessionView: "Conversation",
 		denied: "You can't read this conversation.",
 		missing: "This conversation isn't here.",
+		messageUnavailable: "This message is unavailable.",
 		/** Where the composer goes when the session's agent thing isn't there for the reader (no reason given). */
 		composerUnavailable: "You can't send to this conversation here.",
 		loading: "Loading…",
@@ -56,6 +57,8 @@ export const messages = transcriptPlugin.messages({
 		gap: "Load more",
 		/** A load that failed: the conversation's view, an earlier page, a gap's page; each with Retry. */
 		conversationFailed: "Couldn't load the conversation.",
+		revealFailed: "Couldn't load this message.",
+		findingMessage: "Finding message…",
 		earlierFailed: "Couldn't load earlier messages.",
 		gapFailed: "Couldn't load these messages.",
 		toEnd: "Scroll to the end",
@@ -126,8 +129,10 @@ export const messages = transcriptPlugin.messages({
 		outputNotKept: "This call's output isn't kept after it ends.",
 		runningNow: "Running…",
 		copy: "Copy",
-		/** The detail level on /me: its title and each level's name. */
-		detail: "Transcript detail",
+		/** The detail level in the person's own modal route: its group, its title, what it means and each level's name. */
+		detailGroup: "Transcript",
+		detail: "Detail level",
+		detailHint: "How much of each turn the transcript shows",
 		detailLevel: (level: number): string =>
 			level === 1 ? "Answers only" : level === 2 ? "Standard" : level === 3 ? "With thinking" : "Every step",
 		message: "Message",
@@ -144,6 +149,13 @@ export const messages = transcriptPlugin.messages({
 		steer: "Steer",
 		queue: "Queue",
 		stop: "Stop",
+		/** The composer's keys as the keys editor lists them (`composer-keys.ts`). */
+		sendCommand: "Send message",
+		queueCommand: "Queue message",
+		stopCommand: "Stop the agent",
+		// The command menu's commands (`menu-commands.tsx`).
+		stopRun: "Stop run",
+		detailCommand: "Detail level…",
 		close: "Close",
 		draftNotSaved: "This draft can't be saved on this device: the browser's storage is full or turned off.",
 		suggestions: "Suggestions",
@@ -235,6 +247,7 @@ export const messages = transcriptPlugin.messages({
 		pictureCount: (index: number, count: number) => `${formatNumber(index)} of ${formatNumber(count)}`,
 		pictureActions: "Actions",
 		pictureDownload: "Download",
+		pictureOpen: "Open in tab",
 		pictureClose: "Close",
 		picturePrevious: "Previous image",
 		pictureNext: "Next image",

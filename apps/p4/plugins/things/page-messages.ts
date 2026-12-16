@@ -19,9 +19,7 @@ export const page = thingsPlugin.messages(
 			opensWithDefault: "Its default view",
 			// Opens with's default where an Opens with above names an app (it holds below), and its two groups.
 			opensWithAbove: (app: string) => `Inherited: ${app}`,
-			settings: "Settings",
 			// The Settings path's menu of the places above, folded (`settings-path.tsx`).
-			settingsPath: "Settings path",
 			settingsOf: (name: string) => `Settings of ${name}`,
 			// The Settings face's way up: the Settings of the place it is seen from, or of a place's parent.
 			settingsUp: (place: string) => `${place} Settings`,
@@ -115,16 +113,24 @@ export const page = thingsPlugin.messages(
 			copy: "Copy",
 			// Share (target §11, §18): its people, role menus, Why?, Add people, the links, Private.
 			share: "Share",
+			// The commands on a hosted view's target (`target-commands.tsx`).
+			copyLink: "Copy link",
+			shareCommand: "Share…",
+			copyInviteLink: "Copy invite link…",
+			inviteAs: "Copy a link that invites as",
+			inviteDefaults: "one person, valid 7 days",
 			shareOf: (name: string) => `Share ${name}`,
-			addPeople: "Add people",
-			addPeoplePeople: "People and groups",
-			addPeopleAgents: "Agents",
-			addPeopleFind: "Find people and groups",
-			addAgentsFind: "Find agents",
-			addPeopleAmong: "Who",
-			addPeopleRole: "Their role",
-			addPeopleMissing: "Pick someone first.",
-			addPeopleGo: "Add",
+			peopleWithAccess: "People with access",
+			sharingOptions: "Sharing options",
+			addPeople: "Add access",
+			addPeopleBack: "Back to Share",
+			addPeopleRecipient: "Recipient",
+			addPeopleChange: "Change",
+			addPeopleChangeNamed: (name: string) => `Change recipient: ${name}`,
+			addPeopleFind: "Search people, groups, or agents",
+			clearRecipientSearch: "Clear recipient search",
+			addPeopleAs: (name: string, role: string) => `Add ${name} as ${role}`,
+			pickerPluginGroup: (plugin: string) => `${plugin} group`,
 			addAgentPrivate: (name: string) =>
 				`${name} becomes Private: people with inherited roles, but Admins, no longer see it.`,
 			inviteLinkOpen: "Invite link",
@@ -304,7 +310,7 @@ export const page = thingsPlugin.messages(
 			manage: "Manage",
 			moveOpen: "Move…",
 			move: "Move",
-			// The person and group pages (target §10) and `/me`'s details.
+			// The person and group pages (target §10) and the details in the person's own modal route.
 			personView: "Person",
 			groupView: "Group",
 			owner: "Owner",
@@ -320,8 +326,12 @@ export const page = thingsPlugin.messages(
 			// The group page's Delete question.
 			deleteGroupText: (name: string, members: number) =>
 				`${members === 0 ? `Nobody is in ${name}.` : members === 1 ? `Its member leaves ${name} and stays in this Pi.` : `Its ${members} members leave ${name} and stay in this Pi.`} The roles and open invite links of ${name} go. This can't be undone.`,
+			// The reader's account rows (`account-rows.tsx`): Pi's Settings face's You group, their own page, their own
+			// party sheet's way there.
 			account: "Account",
-			yourSignIns: "Your sign-ins",
+			profile: "Profile",
+			preferences: "Preferences",
+			yourAccount: "Your account",
 			managedByNamed: (name: string) => `Managed by ${name}`,
 			managedElsewhere: "Managed by a workspace elsewhere",
 			managedByOwners: "Managed by the owners",

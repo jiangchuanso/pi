@@ -11,7 +11,8 @@ They aren't installed: copy one into a plugin root (its own repository: one plug
 without dependencies), or into `apps/p4/plugins/<name>/` (fixing its relative test imports), and rename. Every name they
 declare is their plugin name's (`acme.counter`, `acme.tally`, `acme.team`, `acme.gauge`, `acme.ops`), made by their
 maker in `plugin.ts` (`counterPlugin`, `tallyPlugin`, `teamPlugin`, `gaugePlugin`; [target-api.md](target-api.md)
-§2 "Names"): rename it in `plugin(...)` when you copy one.
+§2 "Names"): rename it in `plugin(...)` when you copy one. Or start from `p4 plugin new` (planned), which writes
+`rc-counter` renamed for your plugin into a repository of its own ([writing-plugins.md](writing-plugins.md)).
 
 ---
 
@@ -798,7 +799,7 @@ See: target [§8 "A workspace kind"](target-api.md#a-workspace-kind).
 ### I want an app
 
 An app draws the whole main area for a path and a focus, its own way. It draws wherever a place on the address's path
-opens with it (Opens with, holding below) or the address names it (`?app=`: the switcher's pick, lasting until a move
+opens with it (Opens with, holding below) or the address names it (`?app=`: Switch app's pick, lasting until a move
 reaches a workspace whose own Opens with names another registered app);
 a workspace kind whose workspaces should open in it answers `opensWith` from its `making`. It gets the path rows from
 Pi (inert ancestors named), the focus, and its own piece after `-`, decides what the focus shows, and says so where it
@@ -845,7 +846,7 @@ import { messages } from "./messages.ts";
 ```
 ```tsx
 // rc-team/hub-app.tsx
-import { Stack, Text } from "@earendil-works/elanor-react";
+import { Container, Stack, Text } from "@earendil-works/elanor-react";
 import { AppCannotShow, type AppProps, useMessages } from "@earendil-works/p4/v1/web";
 import { HubApp } from "./contract.ts";
 import type { HubMode } from "./hub-route.ts";
@@ -853,12 +854,18 @@ import { messages } from "./messages.ts";
 
 export function HubAppView({ root, path, focus, route }: AppProps<HubMode>) {
   const { t } = useMessages(messages);
-  if (root === null) return focus === null ? <Text>{t("noHub")}</Text> : <AppCannotShow app={HubApp} target={focus} />;
+  // An app draws the main area to its edges: `Container` insets what it draws.
   return (
-    <Stack direction="row" gap="medium">
-      <Teams root={root} />
-      <Main root={root} path={path} focus={focus} route={route} />
-    </Stack>
+    <Container>
+      {root === null ? (
+        focus === null ? <Text>{t("noHub")}</Text> : <AppCannotShow app={HubApp} target={focus} />
+      ) : (
+        <Stack direction="row" gap="medium">
+          <Teams root={root} />
+          <Main root={root} path={path} focus={focus} route={route} />
+        </Stack>
+      )}
+    </Container>
   );
 }
 ```
@@ -880,7 +887,7 @@ function Focused({ target, route }: { readonly target: Target; readonly route: V
 
 - The focus shows its view by the view order (`HostedView` with no `view`), hosted with the app's piece; no view: its
   Settings face; not offered to the reader: "Not available".
-- `root === null` (no place opening with the hub app reaches the target: the switcher's pick, or home) comes before any
+- `root === null` (no place opening with the hub app reaches the target: Switch app's pick, or home) comes before any
   hook needing the root: at home a line, for a target `AppCannotShow` ("Hub can't show <place>.", its own view, the
   other apps).
 - Which app draws; links and moves inside it: [`apps.md`](apps.md), [`page.md`](page.md).
@@ -889,8 +896,8 @@ function Focused({ target, route }: { readonly target: Target; readonly route: V
   render (fifty rows are fifty strings), and the page finds each team's path on arrival, where the team opens in its
   own Opens with's app if it names one, else in the hub app the link was made in.
 
-Test it from the switcher: [`testing.md`](testing.md) "UI tests" ("An app from the switcher"),
-`plugins/chrome/test/workspace-switcher.test.ts`.
+Test it from its address or a tile: [`testing.md`](testing.md) "UI tests" ("An app from its address"),
+`plugins/chrome/test/corner-button.test.ts`.
 
 See: target [§20](target-api.md#20-writing-an-app-the-coding-app), [§21 "Views and
 apps"](target-api.md#views-and-apps).
@@ -938,11 +945,12 @@ self.contribute(SessionParts, [
 ]);
 ```
 
-- `header` items show before the gear, every plugin's, in plugin order. Each `side` entry gets a toggle in the header
-  and opens as a view of the session's area: beside the transcript, as a tab, or wherever the person drags it. An
-  entry that only opens at something (the File pane, at a file) takes `opens: "open"`: no toggle; `placement`
-  `"below"` opens it the first time under the transcript, `"grouped"` with its own other tabs, else in a pane of its
-  own right beside the transcript. `tabs: "each"` gives it a tab per piece (the File pane: a tab per file, titled by
+- `header` items show in the session's header, every plugin's, in plugin order. Each `side` entry is offered in the
+  "+" menu after each pane's tabs (on a phone, the "+" chip after the strip's views; one with one tab only while it
+  isn't open) and opens as a view of the session's area as its placement says, from the pane whose "+" the person
+  used (below it, or beside it: a tab of the pane right of it, else a new pane to its right), else from the transcript, or wherever the person drags it. An entry that only opens at something (the File pane, at a file)
+  takes `opens: "open"`: not in the menu; `placement` `"below"` opens it the first time under the transcript,
+  `"grouped"` with its own other tabs, else in a pane of its own right beside the transcript. `tabs: "each"` gives it a tab per piece (the File pane: a tab per file, titled by
   `tabTitle`, the file's name); left out, one tab whose piece moves.
 - The token's part is `<plugin>.<short>`: the address carries the focused entry's, `~side/<part>/<piece…>`.
 - A side entry's piece is its own: declare its `RouteShape` of the token's type (as a view's), read `route.value`,
@@ -1115,16 +1123,18 @@ See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The coding 
 
 ### I want a menu item on the coding rail's rows
 
-A row's menu (right click or ⋯; on a phone ⋯ only) shows the base items by the roles rules, then your
-`CodingRailActions` (`/v1/web/coding`) by `order` (50-89 sit between Copy link and Hide): on every row, or where
-`appliesTo` holds; a kind's own items go in its `CodingRailRows` entry's `actions`.
+A row's menu (right click or ⋯; on a phone ⋯ only) is one flat list: the base items by the roles rules, your
+`CodingRailActions` (`/v1/web/coding`) among them by `order`, on the base items' scale: Archive 5, Open in 10, New 20,
+Rename 30, Move 40, Copy link 50, Share 60, Disable here 65, Settings 90, Delete… always last (70-89 is the usual
+place; a tie sits after the base item). Yours show on every row, or where `appliesTo` holds; a kind's own items go in
+its `CodingRailRows` entry's `actions`.
 
 ```tsx
 // rc-team/coding.tsx
 export const OPEN_BOARD: RailAction = {
 	id: teamPlugin.id("open-board"),
 	title: messages.message("openBoard"),
-	order: 60,
+	order: 70,
 	appliesTo: (row) => row.kind === "workspace" && row.workspaceKind === Team.name,
 	run: async (row, _ctx, links) =>
 		links.open({ kind: "workspace", workspace: row.workspace }, { kind: "view", view: BoardView }),
@@ -1454,8 +1464,8 @@ a time (`action.pending`), a refusal on its `ErrorLine`.
   party would have without its own row (`PartyInherited`) and who Private would stop (`usePrivatePreview`) are objects
   of their own, held only where a sheet shows them.
 - Offer a role on a thing only where its row says `shares` (the reader's per-thing Share, as the write checks).
-- `<Share workspace thing? />` is the built-in one: role menus, Why?, Add people, Invite link, the open links,
-  Private.
+- `<Share workspace thing? />` is the built-in one with role menus, Why?, Add access for one recipient, Invite link,
+  the open links, and Private.
 
 Test: `rc-team/test/team-page.test.tsx`, "the may write switch".
 
@@ -2176,7 +2186,7 @@ Its agents live in its fixed agent thing; a person with Send there writes to the
 (`/v1/sessions`), one conversation of the session on its worker: `submit({ parts, whenBusy, requestId })` (Send:
 words, and mentions as
 `{ kind: "mention", type, subject, label }`; `whenBusy` how it reaches an agent that is working, `"steer"` at its next
-step or `"followUp"` once its run ended), `abort()` (Stop), `end({ submission })` (where a queued input stands now). The first hold
+step or `"followUp"` once its run ended), `abort()` (Stop), `returned` (followed state) and `take({ item })` (the caller's queued messages a Stop withdrew). The first hold
 starts the worker.
 
 ```ts
@@ -2305,7 +2315,7 @@ See: target [§9 "Reaching the worker"](target-api.md#reaching-the-worker),
 
 ### I want to keep a secret for a thing
 
-`Secrets` (`/v1/server/secrets`, server code only) keeps bytes for an ordinary thing in Pi's file vault: `put` answers
+`Secrets` (`/v1/server/secrets`, server code only) encrypts bytes for an ordinary thing with Pi's active vault key: `put` answers
 an opaque `token` that your plugin keeps in its store; `withSecret` hands the value to a callback and zeroes it
 after; `replace` and `remove` change it. The secret goes with its thing.
 
@@ -2344,14 +2354,15 @@ describe("a secret", () => {
 
 - Never the value in state, a make input, a log or a feature plugin's store row: a credential comes into a make as a
   one-time sign-in attempt that `making` puts into `Secrets` (the model provider kinds).
-- Every `put` uses Pi's fixed file vault. There is no workspace, vault or backend selector, and another `VaultV1` kind
-  does not become eligible by being installed.
+- Every `put` uses Pi's active vault. The owner can change it under Settings → This Pi → Secrets. To offer a vault,
+  serve a `VaultV1` kind and contribute its backend to `VaultBackends` on compatible hosts. Set `migration.label` for
+  the name shown in Settings and provide `migration.input` if the kind's make needs input beyond an empty object.
 - Secrets stores authenticated ciphertext and the vault's expected key fingerprint; the file vault stores its one
   32-byte key. A Chord backup carries ciphertext and the fingerprint, not the key. Keep and restore the key file
-  separately, or the owner's recovery key (the key as text, Settings' This Pi), typed on the restore card and checked
-  and written before the restart; a Pi restored without its key adopts the new Pi's vault and drops what it can't read
-  (target §15, "A restore's carry-over"). Whether a value can't be had here: `valueUnavailable(error)` (`vault-failed`
-  passes on).
+  separately, or use the owner's recovery key from Backup Settings or the completion sheet after a change to a file
+  vault. The restore card checks and writes the typed key before the restart. A Pi restored without its file key adopts
+  the new Pi's vault and drops the unreadable file-vault values (target §15, "The vault over a restore"). Use `valueUnavailable(error)` to
+  tell when a value can't be read here (`vault-failed` passes on).
 - A successful write promotes pending Things metadata only after its ciphertext exists. Before going live Secrets
   removes abandoned reservations and provisional ciphertext and sweeps encrypted rows with no committed `things.secrets`
   record.
@@ -2360,10 +2371,24 @@ describe("a secret", () => {
 - Workers and pages can't hold `Secrets`: Provider server code answers a worker with one request's authorization, never
   the stored credential, token, ciphertext or key.
 
-Future custodians require the whole-Pi migration and recovery design in
-[ERNDL-1521](https://linear.app/earendil/issue/ERNDL-1521), not workspace routing or a public backend registry.
-
 See: target [§15](target-api.md#15-secrets-the-vault).
+
+### I want to keep Pi's vault key in macOS Keychain
+
+When the Pi server itself runs on macOS, open **Settings → This Pi → Secrets**, expand **Current vault**, choose
+**macOS Keychain**, and select **Migrate vault**. If macOS prompts for access, respond on the Mac that runs the server.
+Opening Settings does not read the key. Pi creates a fresh key and moves the saved secrets without changing their
+bindings. If migration stops before the switch, you can resume or cancel it; after the switch, resume to move the
+remaining secrets.
+
+Keep the original keys for old backups. Pi does not include Keychain keys in a backup and does not show them as a
+recovery key. To restore Keychain-backed secrets, the same items must be readable from the macOS account that runs the
+restored Pi. Start a restore on a fresh Pi still using its file vault. On macOS, if the original Keychain items cannot
+be read, the vault step of the restore waits without deleting those secrets. On another operating system, the restored
+Pi uses its file vault instead and you must sign in again for secrets stored under Keychain.
+
+To return to a file vault, migrate to **File vault** while the Keychain key is still readable, save the new recovery
+key and take a new backup.
 
 ### I want to give the backup a target
 
@@ -2798,7 +2823,7 @@ See: target [§21 "Views and apps", "Which app or view draws"](target-api.md#vie
 
 Home is drawn by an app with no path and no focus: `?app=`, the install's default (an owner's Start app on Pi's
 Settings face), the first listed app in plugin order. A Pi's default is the home plugin's launcher (`pi.home.app`, set
-at its first start), so a new app shows there as a tile and in the switcher (unless it registers `listed: false`), and
+at its first start), so a new app shows there as a tile and in Switch app (unless it registers `listed: false`), and
 draws home only by its tile or entry (`?app=`), or when an owner makes it the start app. Every app is an `appView`; it
 also draws anywhere the address names it.
 
@@ -2856,22 +2881,23 @@ body is the query container.
 See: target [§18](target-api.md#18-reusing-built-ins); [`testing.md`](testing.md) "UI tests" (`PHONE`,
 `DESKTOP`).
 
-### I want my screen's title and buttons in the window's title bar
+### I want a control in the window's title bar
 
-The window's top row is the chrome's title bar ([`page.md`](page.md) "Phone and desktop"). Your screen names itself
-with `TitleBarTitle` and puts each of its buttons there in a `TitleBarItem`; both show while the screen is mounted. The
-hub app at the hub itself:
+The window's top row is the chrome's title bar ([`page.md`](page.md) "Phone and desktop"): the chrome's statuses and
+the account at its end, the same for every app, and no title. A control that must stay in reach while your main area
+changes goes in a `TitleBarItem` at its start; it shows while the screen declaring it is mounted. Your screen names
+itself in its content. The hub app at the hub itself:
 
 ```tsx
 // rc-team/hub-app.tsx
-import { Button, Text } from "@earendil-works/elanor-react";
-import { TitleBarItem, TitleBarTitle } from "@earendil-works/p4/v1/web/chrome";
+import { Button, Heading, Text } from "@earendil-works/elanor-react";
+import { TitleBarItem } from "@earendil-works/p4/v1/web/chrome";
 
 	if (focus === null) {
 		const name = path.at(-1)?.name ?? "";
 		return (
 			<>
-				<TitleBarTitle title={name} />
+				<Heading level={2}>{name}</Heading>
 				<TitleBarItem>
 					<Button hierarchy="tertiary" data-team-gear onClick={() => route.go("settings")}>
 						{t("settings")}
@@ -2883,23 +2909,21 @@ import { TitleBarItem, TitleBarTitle } from "@earendil-works/p4/v1/web/chrome";
 	}
 ```
 
-- One control per item: the item is what the bar folds. The bar shows the items after the title in tree order, so your
-  frame's come before your screen's, wherever they mounted; when they don't fit, it folds them into ⋯ (a popover, a
-  sheet on a phone) from the end: the deepest and last declared first. Put a screen's most needed button first. Give
-  the same items at both widths: the fold is the bar's. Controls that must stay together (a segmented control) share
-  one item and fold as one. One `TitleBarTitle` per screen.
+- One control per item: the item is what the bar folds. The bar shows the items in tree order, so your frame's come
+  before your screen's, wherever they mounted; when they don't fit, it folds them into ⋯ (a popover, a sheet on a
+  phone) from the end: the deepest and last declared first. Put a screen's most needed control first. Give the same
+  items at both widths: the fold is the bar's. Controls that must stay together (a segmented control) share one item
+  and fold as one.
 - A folded item's own content shows in ⋯ as it shows in the bar; a press of a button or link there closes ⋯ first, but
   for one opening a popup of its own (`aria-haspopup`).
-- `title` and `subtitle` take any content, not only words: a link to another place (`<a href={links.href(target)}>`,
-  `useLinks()`), a control. A Settings screen's title is `SettingsPath` (`/v1/web`): its places are links to their
-  Settings.
-- In a hosted view (a pane's view) both render nothing: only the page's top view fills the bar.
-- The chrome adds its own items (π and the switcher, the statuses, the account) unless your app places them itself
-  (`frame: "own"`, [`apps.md`](apps.md) "The chrome around an app").
+- In a hosted view (a pane's view) an item renders nothing: only the page's top view fills the bar.
+- The built-in apps put in the bar only what must stay in reach (the coding app's ☰ on a phone); their rails say where
+  the page is.
+- A control on every page, not one screen's, is a `TitleBarItem` your page hold renders ([`page.md`](page.md) "Phone
+  and desktop"): it shows after the app's and the screen's items and folds first.
 
-Test your screen's items where they show: `[data-title-bar] <your hook>` (folded ones are under
-`[data-title-bar-panel]` while ⋯ is open). Where the bar sits in an app's window is the
-chrome's to test (`plugins/chrome/test/frame.test.ts`).
+Test your items where they show: `[data-title-bar] <your hook>` (folded ones are under `[data-title-bar-panel]` while
+⋯ is open). Where the bar sits in an app's window is the chrome's to test (`plugins/chrome/test/frame.test.ts`).
 
 See: target [§18](target-api.md#18-reusing-built-ins), [§21 "The chrome"](target-api.md#the-chrome).
 
@@ -3037,9 +3061,11 @@ import { messages } from "./messages.ts";
 - An object names what the reader knows: never an id from the arguments.
 - A call people should see without opening anything: `standalone: true`. A script's call of the tool is then also a
   row of its own right after the script's, drawn by `callDetail`; a top-level call is a card row outside the activity.
-- To react when a call ends while someone watches (not on a reload): `arrived(call, { reader, side })`, once per call
-  that ends without error; the agents' `open` opens its thing for the person it was shown to there
-  (`apps/p4/plugins/harness/open-card.tsx`).
+- To react when a call ends while someone watches (not on a reload): `arrived(call, { side })`, once per call
+  that ends without error, in each transcript of the call's conversation that watched it; no built-in card uses it now.
+  (What must reach every page
+  viewing the session, whichever conversation it shows, is an event of the session's instead: the agents' `open` emits
+  on `Shows`, `apps/p4/plugins/harness/shown-things.ts`.)
 
 Test: `apps/p4/plugins/transcript/test/transcript-view.test.ts`, "tool cards", with the probe's card
 (`apps/p4/test/plugins/transcript-probe/web.tsx`). See: target [§18](target-api.md#tool-cards).

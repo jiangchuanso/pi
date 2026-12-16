@@ -1,19 +1,25 @@
 // The base's plugin state as data (target §21), which the control plugin shows to the owner.
 // The base keeps it (`ServerRuntime.plugins`); server code only reads it.
 
-import { arr, bool, int, lit, nul, obj, oneOf, type Static, str, union } from "@earendil-works/chord";
-import { EpochMs, PluginPath, SessionId } from "./ids.ts";
+import { arr, type Brand, bool, int, lit, nul, obj, oneOf, type Static, str, union } from "@earendil-works/chord";
+import { EpochMs, PluginName, PluginPath, SessionId } from "./ids.ts";
 
 /**
  * One plugin's failure on one host: Chord's message as Chord formats it (`file:line:column: text` where located), a
- * line each.
+ * line each; a failure to load in an owner's page is what the plugin threw there, its first line starting
+ * `failed to load in a page: `.
  */
 export const FailedPlugin = obj({ plugin: PluginPath, lines: arr(str()) });
 
 /** One plugin's failure on one host (see `FailedPlugin`). */
 export type FailedPlugin = Static<typeof FailedPlugin>;
 
-/** What one host of an apply did: reloaded (the plugins whose new code failed there), stopped during it, or failed. */
+/**
+ * What one host of an apply did: reloaded (the plugins whose new code failed there; the page's step also lists the
+ * plugins that failed to load in the owner's pages, reported since and not published anew by it), stopped during it,
+ * or failed (its lines; the page's step fails "base code changed: restart first", then the page base's changed files,
+ * while one changed, publishing nothing).
+ */
 export const AppliedHost = union([
 	obj({ kind: lit("reloaded"), host: str(), failed: arr(FailedPlugin) }),
 	obj({ kind: lit("stopped"), host: str() }),
@@ -73,9 +79,12 @@ export const RunningHost = union([
 export type RunningHost = Static<typeof RunningHost>;
 
 /**
- * A host that runs (the server; the page once its first set is published; each running worker by its session),
- * with the plugins failing there now (empty when none): exactly what that host last reported, each report its complete
- * list against the set it was told to run (its start's, then each apply step's), the latest replacing the one before.
+ * A host that runs (the server; the page once its first set is published or an owner's page reported a plugin failing
+ * to load; each running worker by its session), with the plugins failing there now (empty when none): what that host
+ * last reported, each report its complete list against the set it was told to run (its start's, then each apply
+ * step's), the latest replacing the one before. The page's entry also holds the plugins that failed to load in the
+ * owner's pages, each kept until an apply's page step publishes that plugin anew (a plugin whose build fails shows
+ * that failure alone meanwhile).
  */
 export const HostFailures = obj({ host: RunningHost, failed: arr(FailedPlugin) });
 
@@ -99,3 +108,104 @@ export const PluginMarks = obj({ dirty: arr(PluginPath), install: arr(PluginPath
 
 /** The plugins' marks (see `PluginMarks`). */
 export type PluginMarks = Static<typeof PluginMarks>;
+
+/** A plugin by its declared name, on or off: a stored switch and a request's entry. */
+export const PluginOnOff = obj({ plugin: PluginName, on: bool() });
+
+/** A plugin by its declared name, on or off (see `PluginOnOff`). */
+export type PluginOnOff = Static<typeof PluginOnOff>;
+
+/** A plugin source's key: the repository it names, without transport, account or what it asks for. */
+export type PluginSourceKey = Brand<string, "pi.plugin-source">;
+
+/** A plugin source's key (see the type). */
+export const PluginSourceKey = str<PluginSourceKey>();
+
+/** What a plugin source resolved to: the exact thing installed (an npm version, a git commit, a folder). */
+export const Artifact = union([
+	obj({ kind: lit("npm"), name: str(), version: str() }),
+	obj({
+		kind: lit("git"),
+		url: str(),
+		ref: union([
+			obj({ kind: lit("branch"), name: str() }),
+			obj({ kind: lit("tag"), name: str() }),
+			obj({ kind: lit("head") }),
+			obj({ kind: lit("commit") }),
+		]),
+		commit: str(),
+	}),
+	obj({ kind: lit("dir"), path: str() }),
+]);
+
+/** What a plugin source resolved to (see `Artifact`). */
+export type Artifact = Static<typeof Artifact>;
+
+/** Where a plugin source is listed: the admin's file, the Pi's `pi.json`, or the app's own list. */
+export const SourceLayer = oneOf("admin", "file", "app");
+
+/** Where a plugin source is listed (see `SourceLayer`). */
+export type SourceLayer = Static<typeof SourceLayer>;
+
+/** How many characters of a commit are shown. */
+const SHORT_COMMIT = 7;
+
+/**
+ * An artifact's version as every surface shows it: an npm package's version, a git tag's name, else the commit's first
+ * seven characters; a folder has none (empty).
+ */
+export function shownVersion(artifact: Artifact): string {
+	switch (artifact.kind) {
+		case "npm":
+			return artifact.version;
+		case "git":
+			return artifact.ref.kind === "tag" ? artifact.ref.name : artifact.commit.slice(0, SHORT_COMMIT);
+		case "dir":
+			return "";
+	}
+}
+
+/**
+ * What a plugin source's last update check found: nothing newer, an update (and a newer version beside it that this
+ * p4 can't run), only a newer version this p4 can't run (`needs`: the p4 version range it asks for), or a failed check.
+ */
+export const UpdateCheck = union([
+	obj({ kind: lit("current") }),
+	obj({ kind: lit("available"), to: Artifact, blocked: union([nul(), obj({ to: Artifact, needs: str() })]) }),
+	obj({ kind: lit("blocked"), to: Artifact, needs: str() }),
+	obj({ kind: lit("failed"), why: str() }),
+]);
+
+/** What a plugin source's last update check found (see `UpdateCheck`). */
+export type UpdateCheck = Static<typeof UpdateCheck>;
+
+/**
+ * What a change did to one plugin source: installed, updated, removed, retried (what it fetched, if anything),
+ * committed but not on disk yet (`pending`: a link that failed to change, or a change Windows makes at the next start),
+ * refused, or failed before anything was committed.
+ */
+export const SourceOutcome = union([
+	obj({ kind: lit("installed"), artifact: Artifact }),
+	obj({ kind: lit("updated"), from: Artifact, to: Artifact }),
+	obj({ kind: lit("removed") }),
+	obj({ kind: lit("retried"), artifact: union([nul(), Artifact]) }),
+	obj({ kind: lit("pending"), why: str() }),
+	obj({ kind: lit("refused"), why: str() }),
+	obj({ kind: lit("failed"), why: str() }),
+]);
+
+/** What a change did to one plugin source (see `SourceOutcome`). */
+export type SourceOutcome = Static<typeof SourceOutcome>;
+
+/**
+ * How a batch of source changes rolled out: applied (its record; null when there was nothing to roll out), owed (the
+ * plugins wait for an Apply or a later change: why, with the record when an apply ran), or none (nothing committed).
+ */
+export const Rollout = union([
+	obj({ kind: lit("applied"), record: union([nul(), ApplyRecord]) }),
+	obj({ kind: lit("owed"), record: union([nul(), ApplyRecord]), why: str() }),
+	obj({ kind: lit("none") }),
+]);
+
+/** How a batch of source changes rolled out (see `Rollout`). */
+export type Rollout = Static<typeof Rollout>;

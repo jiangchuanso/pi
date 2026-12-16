@@ -4,7 +4,7 @@
 
 Node 26.3.1 or newer. In a fresh worktree, after `npm ci --ignore-scripts`, run `npm run hydrate:model-data` once at
 the root: pi-ai's generated model data is gitignored, and the checks and tests need it. Some tests need `npm run
-build`. Which of these a change runs before it lands: [process.md](process.md) "Check".
+build`. Which of these a change runs before it lands: [process.md](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/process.md) "Check".
 
 Tests of This device and Files need this machine's pi-env daemon (`piEnvDaemons().local`, `base.md`): on your own
 machine `npm run build:daemon` in `packages/env` (cargo); elsewhere prebuilt only, never cargo: `P4_PI_ENV_DAEMONS`
@@ -16,13 +16,15 @@ server's start itself.
 
 | Command (in `apps/p4`) | What |
 | --- | --- |
-| `npm run check` | Biome and TypeScript, `bench/**` included (the root check skips `apps/`) |
+| `npm run check` | Biome and TypeScript, `bench/**` included; the root `npm run check` runs it too, beside the packages' checks |
 | `npm run check:doc-imports` | every name the docs' code imports from `@earendil-works/p4/v1…` type-checked against the entry points and contracts, each miss with its doc and line (`scripts/check-doc-imports.sh`; prose mentions such as "`X` (`/v1/web`)" are grepped by hand) |
 | `node --conditions=source --disable-warning=ExperimentalWarning --test --test-timeout=120000 <file>` | one test file |
-| `npm test` | the whole suite through the runner (`scripts/test.ts`, "Running the suite" below), the stand-ins included; with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`, its browser tests too: in the background after a change to the base, `/v1*`, the things layer, the harness, Chord or Durable; not a condition for the push ([process.md](process.md) "Check"). `npm test -- <files>` runs some files the same way |
-| `npm run test:timings` | the whole suite, then its timings written into `test/timings.json` (commit it) |
+| `npm test` | the whole suite through the runner (`scripts/test.ts`, "Running the suite" below), the stand-ins included; with `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`, its browser tests too: in the background after a change to the base, `/v1*`, the things layer, the harness, Chord or Durable; not a condition for the push ([process.md](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/process.md) "Check"). `npm test -- <files>` runs some files the same way |
+| `npm run test:timings` | the whole suite, then its timings written into `test/timings.json` (this checkout's own, gitignored) |
 | `P4_BROWSER_TESTS=1 CHROMIUM_BIN=<chromium> node … --test <file>` | a browser test (skipped without them); `CHROMIUM_BIN` is Chromium or a wrapper that exits only once its Chromium did (`test/browser.test.ts` checks it) |
 | `npm run test:page`; one file: `node --conditions=source --disable-warning=ExperimentalWarning --import @earendil-works/p4/v1/testing/page --test --test-timeout=120000 --test-force-exit ./<file>.test.tsx` | the page stand-ins' tests (`*.test.tsx`, below), grouped ("Running the suite"); `npm test` runs them beside the rest. A file's path starts with `./` (Node's runner reads a bare `.tsx` path as a pattern). One beside a browser test of its name is `<name>.stand-ins.test.tsx` (`test/api-surface.test.ts` refuses `x.test.tsx` beside `x.test.ts`); `npm run check` type-checks them all |
+| a third party's plugin repository: `node --disable-warning=ExperimentalWarning --import @earendil-works/p4/v1/testing/register --test --test-timeout=120000 "test/*.test.ts"`; its page tests with `--import @earendil-works/p4/v1/testing/page` (which loads the register first) | p4 installed as the repository's dev dependency, resolved as anyone who installs it gets it: no `--conditions=source`, so `/v1*` load from p4's `dist`. Node strips types from no file under `node_modules`, and plugins ship as source, so a test importing another plugin's contract from npm needs the register's hook: it strips the types of an ESM `.ts` (a `type: module` package) or `.mts` there; CommonJS TypeScript fails in Node's own loader, with or without it (`test/testing-register.test.ts`). A facet importing either register is refused at its build (`test/plugin-api-boundary.test.ts`) |
+| `npm run test:examples` | the example plugin's tests (`examples/hello`: `p4 plugin new`'s output, which `npm run examples:write` regenerates; `test/plugin-scaffold.test.ts` keeps it equal), the server tests with the register hook, the page tests with the page register |
 | `P4_LOCAL_PI_ENV=1 node … --test plugins/environments/test/*.test.ts` | a suite with This device wholly through pi-env's daemon |
 | `node --conditions=source --disable-warning=ExperimentalWarning plugins/<p>/test/mutations.ts --rule=<rule>` | the mutation check |
 
@@ -36,7 +38,7 @@ server's start itself.
   GiB a browser file). More is slower: on 24 CPUs 12 at once ran fastest, 16 and 24 only made each file slower. Set
   them with `--concurrency`, `--browser-concurrency`, `--heavy-concurrency`, `--groups` or `P4_TEST_CONCURRENCY`.
 - **Longest first**, by the seconds `test/timings.json` records for each file (a file it doesn't know first), so no long
-  file starts last. `npm run test:timings` records a run's into it; refresh and commit it when files come or grow.
+  file starts last. The file is each checkout's own (gitignored); `npm run test:timings` records a run's into it.
 - **A long file split:** a file recorded past 60 s (`--split-above`, `--no-split`) runs as several processes at once
   (at most six), each a share of its cases chosen by name (`--test-name-pattern`), from the parts the timings keep
   for each file of 30 s or more (its top-level tests and suites, a suite's children). The first shard skips what the
@@ -46,8 +48,8 @@ server's start itself.
   in a lane of their own that starts with the run, all at once, one process per file (`--test-name-pattern`); the rest
   of the file skips them (`--test-skip-pattern`). Their waits are idle time beside the other files, so they never
   lengthen the run, and nothing skips them.
-- **Heavy files** (`"heavy": true` in the timings: end-to-end files that launch a copy of p4 or apply with builds)
-  run at most a few at once.
+- **Heavy files** (a line `// p4-test: heavy` in the file: end-to-end files that launch a copy of p4 or apply with
+  builds) run at most a few at once.
 - **Browser files** (a file that reads `BROWSER_SKIP`) run in a pool of their own after the others when browser tests
   are asked for; without, they run with the rest and their browser cases skip.
 - **Only what a change needs** (`--changed`, the landing gates; `scripts/test-changes.ts`): every non-browser file and
@@ -100,7 +102,7 @@ file whole: nothing split, grouped or moved to the slow lane; rule 9).
 ## What runs where: the tiers
 
 A plugin's tests live in `plugins/<name>/test/`; no build reads it and no release ships it. The base's own tiers are
-in [base.md](base.md). What a test may import:
+in [base.md](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/base.md). What a test may import:
 
 | | built-in plugin's test | third party's test |
 | --- | --- | --- |
@@ -108,6 +110,7 @@ in [base.md](base.md). What a test may import:
 | by relative path: the shared helpers under `apps/p4/test/` (`test/until.ts`, `test/page-tools.ts`, `test/sessions-server.ts`, `test/harness-world.ts`, ...: built on `/v1*`, `src/` and p4's own test plugins, never on a plugin's files); never another plugin's files (`test/api-surface.test.ts`) | yes | no |
 | Chord directly | `NodeSqliteDatabase`, for a plan test | no |
 | Testing Library (`@testing-library/dom`, `@testing-library/user-event`), with page stand-ins | yes | yes (optional peers of p4: the plugin's repository installs them with `jsdom`) |
+| another plugin's contract installed from npm (`.ts` under `node_modules`) | no (a built-in imports another's contract through `/v1/<plugin>`) | yes, with `--import @earendil-works/p4/v1/testing/register` ("Commands") |
 
 | Tier | Helper | What is real | Who has it |
 | --- | --- | --- | --- |
@@ -539,7 +542,7 @@ direction and the phone's real drawer), at the one width its browser-only step n
   | a phone sheet opened | `["pushState"]` |
   | a pick from an open sheet (it replaces the sheet's entry) | `["replaceState"]`: open and pick, `["pushState", "replaceState"]` |
   | the sheet's close button | `["traverseTo"]` |
-  | a navigation the page settles (the switcher's Home) | `["pushState", "replaceState"]` |
+  | a navigation the page settles (the corner menu's Home) | `["pushState", "replaceState"]` |
   | the browser's Back | none: assert `(await browser.history()).index` and `at` |
 
   To prove nothing more moved, `evaluate(TRACK_TRAVERSALS)`, then `evaluate(TRAVERSALS_SETTLED)`
@@ -554,11 +557,11 @@ direction and the phone's real drawer), at the one width its browser-only step n
   `eventually(() => heldFrames(page), …)` until it holds every hold of the open, sent before any answer (`gatedFrames`
   returns too early); release; assert `sentFrames` has no `follow` for those hold ids. The counts per open:
   `test/open-request-waves.test.ts`.
-- **An app from the switcher:** `openPage` with `plugins: []` for a built-in app, its rows made in `as(server, ctx)`;
-  open `/me`; click `[data-switcher]`, then `[data-switcher-popup] [data-switcher-app="<app>"]` (π is
-  `[data-switcher-pi]`); over a whole-page view with no bar, `[data-corner-button]`, then in `[data-corner-popup]`
-  (`[data-switcher-home]` there); assert what opened is visible (`plugins/chrome/test/switcher-view.test.ts`). An app
-  not listed (`listed: false`) has no entry: open its address.
+- **An app from its address:** `openPage` with `plugins: []` for a built-in app, its rows made in `as(server, ctx)`;
+  open the place's address with `?app=<app>` (at home `/?app=<app>`), or the app's tile on home
+  (`[data-app-tiles]`); over a whole-page view with no bar, `[data-corner-button]`, then in `[data-corner-popup]`
+  `[data-switcher-app="<app>"]` (`[data-switcher-home]` there); assert what opened is visible
+  (`plugins/chrome/test/corner-button.test.ts`). An app not listed (`listed: false`) has no entry: open its address.
 - **Switching sessions in one document:** a second `page.open` reloads and can't catch state kept across a switch.
   Go with `history.pushState({ p4entry: crypto.randomUUID() }, "", path)` in `evaluate`
   (`plugins/transcript/test/session-view.test.ts`), or `test/plugins/page-opener` (`useLinks().open`); entries at
@@ -573,7 +576,7 @@ direction and the phone's real drawer), at the one width its browser-only step n
   earlier one.
   A link site's click needs no case of its own: the base's one listener follows it, and its rules (the modifier keys
   among them) are pinned once, in `test/follow-links.test.ts`; a site's case clicks the link and waits for the address
-  (`at`). The real new-tab clicks are the switcher's and the apps sheet's (`plugins/chrome/test/`,
+  (`at`). The real new-tab clicks are the corner menu's and the apps sheet's (`plugins/chrome/test/`,
   `clickElsewhere`): the platform's new-tab modifier, Cmd on macOS (where Ctrl and a click is a context menu, no click)
   and Ctrl elsewhere.
 - **An apply while open:** a new plugin goes into `server.userRoot`; the next `apply` loads it (no dirty mark comes:
@@ -678,7 +681,7 @@ await browser.click("[data-pane-close]");
 
 ## Performance and benches
 
-Performance work reads [performance.md](performance.md): benches, `bench:compare`, profiles, counters and the 55 MiB
+Performance work reads [performance.md](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/performance.md): benches, `bench:compare`, profiles, counters and the 55 MiB
 worker budget. A change's checks don't run benches: `npm run check` type-checks `bench/**`, and a change that breaks a
 bench fixes it to compile. A change about cost runs its bench against main (`bench:compare`).
 

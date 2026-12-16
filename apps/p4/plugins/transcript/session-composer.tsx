@@ -1,4 +1,5 @@
-// The composer wired to a conversation (`SessionComposer`, target §18), with its model picker and figures.
+// The composer wired to a conversation (`SessionComposer`, target §18), with its model picker, where it works (a computer
+// icon, its tooltip saying where; a press moves it with Configure) and figures.
 // Nothing for a reader without Send (no disabled composer). On an archived subagent, a send by a reader with Archive
 // restores it first; a reader without Archive gets no composer there. Its model choice, the subagent's name and whether
 // it is archived are the conversation's own (`ConversationChoice`), so another conversation's activity renders it not.
@@ -23,12 +24,18 @@ import {
 } from "@earendil-works/p4/v1/sessions";
 import { type Access, ErrorLine, type Held, useHeld, useMe, useMessages } from "@earendil-works/p4/v1/web";
 import {
+	ModelCommands,
 	ModelPicker,
 	type ModelPickerHandle,
 	useModelNotice,
 	useSessionModels,
 } from "@earendil-works/p4/v1/web/providers";
-import { useSessionAgent } from "@earendil-works/p4/v1/web/sessions";
+import {
+	LocationCommand,
+	MakeDefaultCommand,
+	SessionLocation,
+	useSessionAgent,
+} from "@earendil-works/p4/v1/web/sessions";
 import {
 	type ReactNode,
 	type RefObject,
@@ -50,9 +57,10 @@ import { useConversationHold } from "./conversation-hold.ts";
 import type { ConversationModel, ConversationModels } from "./conversation-model.ts";
 import { conversationDraft } from "./draft.ts";
 import { ConversationFigures } from "./figures.tsx";
+import { useStopRun } from "./menu-commands.tsx";
 import { messages } from "./messages.ts";
 import { type ModelSetter, useModelChoice } from "./model-choice.ts";
-import { TakenBack } from "./taken-back.tsx";
+import { useTakenBack } from "./taken-back.ts";
 import { useTouch } from "./touch.ts";
 import { useSliceSubscribe } from "./transcript-context.ts";
 
@@ -162,10 +170,11 @@ function Wired(
 					session={session}
 					value={choice.chosen ?? null}
 				/>
+				<SessionLocation conversation={conversation} look="icon" session={session} />
 				<ConversationFigures model={model} size={size} />
 			</>
 		),
-		[shownModels, setter, choice.chosen, choice.choose, session, model, size],
+		[shownModels, setter, choice.chosen, choice.choose, session, conversation, model, size],
 	);
 	const send = useCallback(
 		async (parts: readonly SendPart[], whenBusy: WhenBusy, ctx: Context) => {
@@ -186,19 +195,26 @@ function Wired(
 	const where = useMemo<MentionWhere>(() => ({ workspace: session, session, conversation }), [session, conversation]);
 	// Stop's `abort`: the reference's own method, one function while Stop stays.
 	const stop = feed.can.stop?.abort;
+	useStopRun(busy ? stop : undefined);
 	const reader = useMe();
-	const person = reader?.kind === "person" ? reader.person : undefined;
+	// The reader's own queued messages a Stop withdrew come back into this draft.
+	const draft = conversationDraft(session, conversation);
+	useTakenBack(session, conversation, sender, reader?.kind === "person" ? reader.person : undefined, draft);
 	// Where the composer goes, a refused or failed agent thing or choice says so (the transcript's hold is ready).
 	const missing = hold.kind === "ready" ? own : hold;
 	if (missing?.kind === "failed") return <ErrorLine text={missing.error} />;
 	if (missing?.kind === "unavailable") return <ErrorLine text={missing.why ?? t("composerUnavailable")} />;
 	// Both held first: the field never shows before what the reader may do there is known (Configure, Archive).
 	if (hold.kind !== "ready" || restore === undefined) return null;
-	const draft = conversationDraft(session, conversation);
 	return (
 		<>
-			{/* The reader's own queued messages a Stop withdraws come back into this draft. */}
-			{person === undefined ? null : <TakenBack draft={draft} live={model.live} person={person} send={sender} />}
+			{setter === undefined ? null : (
+				<ModelCommands models={shownModels} onChange={choice.choose} value={choice.chosen ?? null} />
+			)}
+			<MakeDefaultCommand models={shownModels} value={choice.chosen} workspace={session} />
+			{configure === undefined ? null : (
+				<LocationCommand conversation={conversation} kind="conversation" session={session} />
+			)}
 			<Composer
 				draft={draft}
 				where={where}

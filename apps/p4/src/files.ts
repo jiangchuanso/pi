@@ -17,6 +17,7 @@ import { flushDir } from "@earendil-works/chord/app/files";
 import type { Context } from "@earendil-works/chord/context";
 import { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 import { piFoldersOn } from "@earendil-works/pi-env";
+import type { EpochMs } from "./api/v1/shared/ids.ts";
 import { checkSocketPaths } from "./local-socket.ts";
 
 /** Which Pi a command line names: `--pi <name>`, `--dir <path>`, or neither (the default Pi). */
@@ -104,8 +105,8 @@ export function piDirsOn(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home
 /**
  * The folders the Pis on `platform` keep their files in, by kind, for the user whose home is `home`, in pi-env's family
  * folders (`piFoldersOn`, its `docs/paths.md`): the config in the servers' folder, which holds the Pis' folders alone,
- * `Server` on Windows and `server` elsewhere (macOS's `~/.config/pi` follows the XDG spelling); the rest in `Pis` on
- * macOS and Windows, `pis` elsewhere.
+ * `server` (the config family folder follows the XDG spelling on every system); the rest in `Pis` on macOS and Windows, `pis`
+ * elsewhere.
  */
 export function pisDirsOn(
 	platform: NodeJS.Platform,
@@ -116,7 +117,7 @@ export function pisDirsOn(
 	const path = platform === "win32" ? win32 : posix;
 	const titled = platform === "darwin" || platform === "win32" ? "Pis" : "pis";
 	return {
-		config: path.join(folders.config, platform === "win32" ? "Server" : "server"),
+		config: path.join(folders.config, "server"),
 		data: path.join(folders.data, titled),
 		state: path.join(folders.state, titled),
 		cache: path.join(folders.cache, titled),
@@ -382,10 +383,10 @@ async function checkParent(dir: string, own: number): Promise<void> {
 /**
  * Windows: no owner or mode Node can read or set (`stat` answers 0o666 for every file, `chmod` only flips read-only),
  * so a Pi's directories are the owner's through the profile's access list, which keeps everything under `%USERPROFILE%`
- * to the user, SYSTEM and Administrators, as p4's default directories are (`%APPDATA%`, `%LOCALAPPDATA%`). Each is
- * made when missing and refused as p4's own place (`checkOwnPlace`); a data directory outside the profile is warned
- * about, not refused (`warnOutsideProfile`): the owner may have restricted it. The channels need no path check: a
- * pipe's name is a hash (`local-pipe.ts`).
+ * to the user, SYSTEM and Administrators, as p4's default directories are (`<home>\.config\pi`, `%LOCALAPPDATA%`).
+ * Each is made when missing (missing parents in the same make) and refused as p4's own place (`checkOwnPlace`); a data
+ * directory outside the profile is warned about, not refused (`warnOutsideProfile`): the owner may have restricted it.
+ * The channels need no path check: a pipe's name is a hash (`local-pipe.ts`).
  */
 const WINDOWS_DIRS: DirRules = {
 	open: async (dirs) => ({
@@ -462,6 +463,19 @@ export async function openPrivateStore(path: string, context: Context, options?:
  * again without a crash's wait. 75 is `EX_TEMPFAIL`.
  */
 export const RESTART_EXIT = 75;
+
+/**
+ * A start of the server that died before it served (`supervisor.ts`): when it began, and how it ended ("exit 1",
+ * "signal SIGKILL").
+ */
+export type FailedStart = { readonly at: EpochMs; readonly exit: string };
+
+/**
+ * The variable a supervisor hands a start the starts that died before serving since the last one that served (JSON,
+ * `FailedStart[]`, at most `supervisor.ts`' tries): the server reads and removes it (`ServerRuntime.failedStarts`), so
+ * its workers and their tools never see it.
+ */
+export const FAILED_STARTS = "P4_FAILED_STARTS";
 
 /**
  * Where data staged to replace this Pi's lies (`staged/` in the data directory), each entry under its name in the data

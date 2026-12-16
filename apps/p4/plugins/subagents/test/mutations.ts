@@ -176,7 +176,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "subagents: a subagent its worker never reported is starting",
 		file: `${S}/agent-list.tsx`,
-		find: 'return row.lastActivityAt === NO_TIME ? t("starting") : t("answered");',
+		find: 'return groupOf(row) === "running" ? t("starting") : t("answered");',
 		replace: 'return t("answered");',
 		tests: STATES,
 		fails: "starting, before its worker reported it",
@@ -184,8 +184,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "subagents: Files in a subagent's view opens at its folder, archived too",
 		file: "plugins/files/start.tsx",
-		find: "					: where.chosen;",
-		replace: "					: undefined;",
+		find: "=== conversation) ? undefined : where.chosen;",
+		replace: "=== conversation) ? undefined : undefined;",
 		tests: STATES,
 		fails: "data-files-path",
 	},

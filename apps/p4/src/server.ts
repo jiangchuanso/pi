@@ -54,6 +54,7 @@ import {
 	type EpochMs,
 	epochNow,
 	epochOf,
+	type FailedPlugin,
 	type FolderPath,
 	type PluginPath,
 	reportError,
@@ -92,14 +93,25 @@ import { ApplyRecords } from "./apply-records.ts";
 import { Applying } from "./applying.ts";
 import { BaseRecords, type Bases, INSTALLED_BASES } from "./base-code.ts";
 import { CurrentWorkers } from "./current-workers.ts";
-import { openPiDirs, openPrivateStore, type PiDirs, privateDirectory, takeStaged } from "./files.ts";
-import { PLUGIN_API, WEB_ENTRY } from "./install.ts";
+import {
+	type FailedStart,
+	openPiDirs,
+	openPrivateStore,
+	type PiDirs,
+	privateDirectory,
+	serverLog,
+	takeStaged,
+} from "./files.ts";
+import { CHECKOUT, PLUGIN_API, WEB_ENTRY } from "./install.ts";
 import { A_DAY, INSTALLABLE_CSP, INSTALLABLE_HEAD, installableFiles } from "./installable.ts";
 import { SignInLinks } from "./links.ts";
 import { channelName, type ServerAnswer, type ServerStatus, serverSocket, takeSocket } from "./local-socket.ts";
 import { ObservedPlugins } from "./observed-plugins.ts";
+import { pagePluginsFacet } from "./page-plugins-server.ts";
 import { PluginFailures } from "./plugin-failures.ts";
 import { RouteRecovery } from "./route-recovery.ts";
+import { servePluginStateStore } from "./selection-store.ts";
+import { startCheck } from "./start-check.ts";
 import thingsServerFacet from "./things/server.ts";
 
 /** What the server's start takes. */
@@ -146,6 +158,8 @@ export type ServerOptions = {
 	readonly onStop: (end: ServerEnd) => void;
 	/** Whether a supervisor runs this server, so the exit `onStop` makes for a `restart` starts it again. */
 	readonly supervised: boolean;
+	/** The starts that died before this one served (`ServerRuntime.failedStarts`): its supervisor's, else none. */
+	readonly failedStarts: readonly FailedStart[];
 	/** Where it fetches live model catalogs (`ServerRuntime.modelCatalogOrigin`; `null`: none). */
 	readonly modelCatalogOrigin: string | null;
 	readonly onError: (error: ServerError) => void;
@@ -167,6 +181,8 @@ export type ServerError =
 	| { readonly kind: "plugins"; readonly error: PluginsError }
 	/** A plugin of a root that is not required failed at the start (its build, evaluation or setup): left out. */
 	| { readonly kind: "plugin_failed"; readonly error: PluginFailure }
+	/** A plugin's web facet failed to load in an owner's page (its script threw there): once per new failure. */
+	| { readonly kind: "web_plugin_failed"; readonly error: FailedPlugin }
 	/** A base did not build (the page's) or scan (the server's, the workers'): not compared until it does. */
 	| { readonly kind: "base"; readonly base: ServerBase; readonly error: unknown }
 	/** The last apply's record could not be read at the start (taken as none) or written after an apply. */
@@ -260,6 +276,7 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			host,
 			{
 				listen,
+				closeTimeout: HTTP_CLOSE_MS,
 				links: {
 					path: "/chord",
 					opened: (request, authenticated, closeLink) => {
@@ -403,6 +420,7 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		answering.applying = applying;
 		let listening: ListenAddress | undefined;
 		const runtime: ServerRuntime = {
+			configDir: dirs.config,
 			dataDir,
 			stateDir: dirs.state,
 			cacheDir: dirs.cache,
@@ -430,6 +448,9 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			supervised: options.supervised,
 			stop: () => options.onStop({ kind: "stopped" }),
 			restart: () => options.onStop({ kind: "restart" }),
+			startCheck: (ctx) => startCheck(CHECKOUT, ctx),
+			failedStarts: options.failedStarts,
+			log: serverLog(dirs.state),
 			closeLinks: (signIn) => signInLinks.close(signIn),
 		};
 		const core = [
@@ -437,6 +458,10 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			{ name: "chord.web", facet: web.facet },
 			{ name: "pi.page", facet: pageFacet(await pageAssets()) },
 			{ name: "pi.server", facet: serverCoreFacet(runtime) },
+			{
+				name: "pi.page-plugins",
+				facet: pagePluginsFacet(failures, (error) => options.onError({ kind: "web_plugin_failed", error })),
+			},
 			{ name: "pi.things", facet: thingsServerFacet },
 			{ name: "pi.signed-in", facet: SIGNED_IN },
 			...(options.facets ?? []),
@@ -453,7 +478,13 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		// Pages go out once nothing of the start can fail: one served earlier would be a failed start's.
 		signedOutPageScripts.resolve(signedOut);
 		starting = false;
-		answering.status = { kind: "running", port: listening.port, version: options.version, startedAt: epochNow() };
+		answering.status = {
+			kind: "running",
+			port: listening.port,
+			version: options.version,
+			startedAt: epochNow(),
+			failedStarts: options.failedStarts,
+		};
 		answering.host = host;
 		return { dataDir, port: listening.port, runtime, runner: used, plugins: plugins.state, close };
 	} catch (error) {
@@ -463,6 +494,13 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		throw error;
 	}
 }
+
+/**
+ * How long a stop waits for the sockets it closed and the requests still running (Chord's default is 30 s): a page whose
+ * tab sleeps (a Mac asleep, a background phone app) never answers the close, and a restart waited the whole 30 s for
+ * it. Pages reconnect after a restart anyway; a request still running then is cut off after this.
+ */
+const HTTP_CLOSE_MS = 3_000;
 
 /**
  * This device's home, `path` as a real full path (`ServerRuntime.home`: a home behind a link lists as its target), an
@@ -603,7 +641,13 @@ async function closeAll(closers: readonly ((context: Context) => Promise<void> |
 type Answering = {
 	status:
 		| { readonly kind: "starting" }
-		| { readonly kind: "running"; readonly port: number; readonly version: string; readonly startedAt: EpochMs };
+		| {
+				readonly kind: "running";
+				readonly port: number;
+				readonly version: string;
+				readonly startedAt: EpochMs;
+				readonly failedStarts: readonly FailedStart[];
+		  };
 	host: Host<P4Principal> | undefined;
 	runner: UsedRunner | undefined;
 	/** The apply path, once made: a status says what an apply in flight waits on. */
@@ -649,7 +693,8 @@ export const SIGNED_IN: Facet<P4Principal> = defineFacet<P4Principal>((_host, se
 );
 
 /**
- * The base's facet: it serves `ServerRuntime` (the process values), `WorkerRunners` (the one runner: the first by
+ * The base's facet: it serves `ServerRuntime` (the process values), `PluginStateStore` (the plugins' switches and
+ * sources, `selection-store.ts`), `WorkerRunners` (the one runner: the first by
  * plugin name, a second one reported as a conflict), `WorkerRunnerWraps` (in plugin order), `LinkOpened` (every hook
  * called, in plugin order), `SignedOutPageScripts` (in plugin order, composed into the page's inline script once),
  * and `ServerCommands` (each name's first command by plugin name; a second one of a name is reported as a conflict).
@@ -657,6 +702,7 @@ export const SIGNED_IN: Facet<P4Principal> = defineFacet<P4Principal>((_host, se
 export function serverCoreFacet(runtime: ServerRuntime): Facet<P4Principal> {
 	return defineFacet<P4Principal>((host) => {
 		host.serve(ServerRuntime, { compose: () => runtime });
+		servePluginStateStore(host);
 		host.serve(WorkerRunners, {
 			compose: ([first, ...others], { report }) => {
 				// Two runners would each start workers of one session's store: a misconfiguration, never a choice.
@@ -748,7 +794,7 @@ function pageHtml(nonce: string, assets: PageAssets, signedOut: string): string 
 		'<html lang="en">',
 		"<head>",
 		'<meta charset="utf-8">',
-		'<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">',
+		'<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">',
 		"<title>Pi</title>",
 		`<script nonce="${nonce}">${signedOut}</script>`,
 		...INSTALLABLE_HEAD,

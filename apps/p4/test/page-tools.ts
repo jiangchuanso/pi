@@ -1,11 +1,13 @@
 // p4's own page tests' tools (built-in plugins' tests and the base's; not public): the frame recorder and its gate
 // (`/v1/testing`'s `pageWorld` records with it too), every value an attribute takes, the history calls a page makes, a
-// target's address and the wait for it, a click on what is drawn for good, the looks a page can be drawn in, and a
-// component's browser runs on the things probe (`onPages`).
+// target's address and the wait for it, Pi's Settings face (a page that passes through) and the person's own modal
+// route over a page, a click on what is drawn for good, a pick from a session area's "+" menu, the looks a page can be
+// drawn in, and a component's browser runs on the things probe (`onPages`).
 
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { it } from "node:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/p4/v1";
 import {
 	DESKTOP,
 	type OpenedPage,
@@ -14,6 +16,7 @@ import {
 	PHONE,
 	pageWorld,
 	SHOTS,
+	thingsStore,
 	type Viewport,
 } from "@earendil-works/p4/v1/testing";
 import type { Paged } from "../src/api/v1/testing/frames.ts";
@@ -179,6 +182,21 @@ export function pathTo(idList: readonly string[], rest = ""): string {
 	return `/w/${idList.join("/")}${rest}`;
 }
 
+/**
+ * Pi's Settings face (`/w/<pi>/settings`) on `page`'s server: a page drawn in the main area by no app, its address
+ * never corrected, so a test passing through a page (or wanting one of the chrome's with no app) moves exactly once.
+ */
+export async function piSettings(page: OpenedPage): Promise<string> {
+	const { pi } = await thingsStore(page.server.host, BACKGROUND_CONTEXT);
+	return pathTo([pi], "/settings");
+}
+
+/** The address of the person's own modal route (`pi.chrome.me`) at `section` (none: its start) over the page `page`. */
+export function meOver(page: string, section?: string): string {
+	const piece = section === undefined ? "" : `/${section}`;
+	return `${page}${page.includes("?") ? "&" : "?"}modal=pi.chrome.me${piece}`;
+}
+
 /** Waits until the page's address is `path`. */
 export async function at(page: OpenedPage, path: string): Promise<void> {
 	await page.browser.wait(`location.pathname + location.search === ${JSON.stringify(path)}`);
@@ -201,6 +219,15 @@ export async function press(w: { readonly page: Paged }, selector: string): Prom
 	})()`);
 	await w.page.browser.evaluate("delete window.__pressed");
 	await w.page.browser.click(selector);
+}
+
+/**
+ * Picks side entry `part` from a "+" menu of a session's area in the coding app: the "+" `add` finds (by default the
+ * first: a desktop's first group's, a phone's strip chip), then its item, each pressed once drawn for good.
+ */
+export async function addView(page: Paged, part: string, add = "[data-coding-add]"): Promise<void> {
+	await press({ page }, add);
+	await press({ page }, `[data-coding-add-menu] [data-coding-add-item='${part}']`);
 }
 
 /**
