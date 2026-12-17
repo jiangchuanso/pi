@@ -40,6 +40,9 @@ export const catalog = {
 		laterRemoteOpen: "Einschalten",
 		signedInLine: (user: string, organization: string) => `Angemeldet als ${user} (${organization}).`,
 		turnOnRemote: "Fernzugriff einschalten",
+		profileLabel: "Radius",
+		profileLinked: "Verknüpft",
+		profileAccount: "Kontoeinstellungen",
 		reachableLine: "Der Fernzugriff ist an.",
 		openSettings: "Global → Radius öffnen",
 		cancel: "Abbrechen",
@@ -71,6 +74,9 @@ export const catalog = {
 		modelsSignedIn: "Über Global → Radius angemeldet",
 		modelsSignedOut: "Global → Radius braucht eine Anmeldung",
 		modelsSignIn: "Radius-Modelle nutzen die Anmeldung dieses Pi: Melde es unter Global → Radius an.",
+		modelsOff: "Die Radius-Modelle sind für diesen Pi ausgeschaltet.",
+		accountPolicyApplying:
+			"Die Geräterichtlinie für das Radius-Konto dieses Pi wird angewendet. Versuch es gleich noch einmal.",
 		modelsUnlisted: "Die Radius-Modelle lassen sich gerade nicht auflisten.",
 		toolsSwitch: "Radius-Werkzeuge zu Pi hinzufügen",
 		toolsHint:
@@ -128,6 +134,10 @@ export const catalog = {
 		remoteOffline: "Offline, neuer Versuch läuft",
 		remoteOpen: "In Radius öffnen",
 		ownerOnlyRemote: "Nur ein Eigentümer dieses Pi kann den Fernzugriff ein- oder ausschalten.",
+		remoteName: "Name",
+		remoteNameHint: "So nennt Radius diesen Pi. Leer lassen, um den Namen dieses Geräts zu verwenden.",
+		remoteNameSave: "Speichern",
+		ownerOnlyName: "Nur ein Eigentümer dieses Pi kann seinen Namen bei Radius ändern.",
 		remoteFailed: "Radius hat dieses Pi abgelehnt. Die Details enthalten die Antwort.",
 		remoteNotEnabled:
 			"Radius hat den Fernzugriff für dieses Konto noch nicht freigeschaltet. Frage deine Radius-Administration. Dieses Pi versucht es weiter.",

@@ -17,7 +17,6 @@ import {
 	Recommended,
 	workspacePage,
 } from "@earendil-works/p4/v1/web";
-import { SessionParts } from "@earendil-works/p4/v1/web/transcript";
 import { codingRoute, SETTINGS } from "./app-route.ts";
 import { CodingAppView } from "./coding-app.tsx";
 import { codingCommands, NewSessionHold } from "./commands.tsx";
@@ -31,7 +30,6 @@ import {
 	SessionFrame,
 	StartComposer,
 } from "./contract.web.ts";
-import { loadoutPart } from "./loadout-pane.tsx";
 import { messages } from "./messages.ts";
 import { paneCommands } from "./pane-commands.tsx";
 import { codingPlugin } from "./plugin.ts";
@@ -71,7 +69,6 @@ export default defineFacet((host, self) => {
 		{ id: codingPlugin.id("places"), order: 50, section: PlacesSection },
 	]);
 	self.contribute(CodingRailRows, [{ kind: SessionWorkspace.name, mark: SessionRowMark, line: SessionTime }]);
-	self.contribute(SessionParts, [loadoutPart]);
 	self.contribute(Components, [
 		componentOf(RailView, RailViewImpl),
 		componentOf(RailRowView, RailRowViewImpl),

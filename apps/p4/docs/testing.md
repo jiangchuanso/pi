@@ -50,16 +50,20 @@ file except for slow cases and grouped stand-ins. What it does:
 - **Browser files** (a file that reads `BROWSER_SKIP`) run in a pool of their own after the others when browser tests
   are asked for; without, they run with the rest and their browser cases skip.
 - **Only what a change needs** (`--changed`, the landing gates; `scripts/test-changes.ts`): every non-browser file and
-  stand-in runs, but of the browser files only those the change needs. All of them when it changes the base (`src/`,
-  `/v1*` and its testing helpers), Chord, Durable, p4's shared test code (`test/` but its test files, `test/plugins/`)
-  or p4's dependencies (`package.json`, the lockfile); else each changed plugin's own browser files
-  (`plugins/<p>/test/`), every browser file that imports that plugin's code (through a relative path or
-  `@earendil-works/p4/v1/<p>`, followed through the helpers it imports: the import graph, not names), and a browser
-  file the change edits itself; never the hot-swap probe's (`test/hot-swap-*.test.ts`, "Hot swap"), which only the
-  whole suite runs. A browser file left out still runs its other cases. The change is `--range <a..b>`,
-  else the merge base with origin/main to the working tree; the run prints which browser files it picked and why. A
-  plugin's page also shows other plugins' code that no import names (the chrome, a kind's row in another app), so a
-  round ends with one run of every browser file (`npm test` without `--changed`).
+  stand-in runs, but of the browser files only those the change needs. All ordinary browser files run for a change
+  to the base (`src/` except the page stand-ins in `src/api/v1/testing/page/`), Chord, Durable, the browser harness
+  (`test/browser*.ts`), the runner (`scripts/test.ts`, `test-plan.ts`, `test-changes.ts`, `test-temp.ts`) or p4's
+  dependencies (`package.json`, the lockfile). Otherwise: each changed browser file, each changed plugin's own browser
+  files (`plugins/<p>/test/`) and those importing a changed plugin or test helper, directly or through other files
+  (relative imports and `/v1` package paths). For the shared test code (`test/` and the page stand-ins), the graph
+  also follows test plugins loaded by literal folder (`test/plugins/<name>`). A change to `test/coding-stand-ins.tsx`
+  alone picks no browser files: only stand-ins import it.
+  **Exception:** the three hot-swap lanes run together only for changes to plugin
+  loading, facet builds or applies in the base or Chord, the runner plugin, the probe, its test plugins or the lanes
+  themselves ("Hot swap"). The controls follow the ordinary rules. A browser file left out still runs its other cases.
+  The change is `--range <a..b>`, else the merge base with origin/main to the working tree; the run prints which
+  browser files it picked and why. A plugin's page also shows other plugins' code that no import names (the chrome,
+  a kind's row in another app), so a round ends with one run of every browser file (`npm test` without `--changed`).
 - **The page stand-ins grouped:** the `*.test.tsx` files are packed into a few groups, each one process with
   `--test-isolation=none`, so jsdom, React and the register's compiles load once per group instead of once per file
   (the stand-ins took 151 CPU-seconds instead of 569). `--ungrouped` runs each in its own process.
@@ -106,6 +110,10 @@ hooks, module state and globals are one. So a stand-in file:
   `process.env`, a prototype) changed and not restored, no listener on `process`, no timer or interval running, no
   page left open (every case closes its page, as "Closing" says);
 - never counts on loading a module first (the register loads React DOM with the first window, for every file).
+
+A grouped case that times out prints the waits it began as one run alone does (the waits' hooks install in a
+`--test-isolation=none` process too, `case-waits.ts` `isTestFile`), and its waits end with it: none polls on into the
+next file's cases ("Waits", `test/timed-out.test.ts` "a grouped run of page stand-ins").
 
 **Other suites in a gate.** Chord's suite (on Node 24, and its node, surfaces and store tests again on Node 26) runs
 only when the change touches `packages/chord`, a workspace package Chord depends on (its `package.json`'s
@@ -211,6 +219,15 @@ the store itself.
 | `paging(who, fn, { viewport, chrome, plugins })` | `test/test-app-page.ts` | a page on the test app's tree (`chrome: true`: the real chrome) |
 | `codingStandIns(options, ctx)`, `agentsStandIn(sessions, opens?)`, `agentRow(session)` | `test/coding-stand-ins.tsx`, `test/agent-stand-in.ts` | the coding app's world on page stand-ins (Pi > p3 > Deploy fix, the chrome's frame), for the coding plugin's tests and those of plugins drawn in its frame (the subagents'); a session's agent thing, its lists and choices written as the sessions plugin writes them ("The page, stand-ins") |
 | `sessionsServer`, `asAgents(host, session, fn, ctx)`, `agentThingOf` | `test/sessions-server.ts` | the sessions plugin on a kind server (the sessions plugin's own tests: `plugins/sessions/test/sessions.ts`, on its module); what a session's agents do to their agent thing, through its contract |
+
+**Switching plugins in a test**: a test turns a plugin off or on as the owner's surfaces do, through the server's one
+change queue: `(await t.host.registry(ServerRuntime, ctx)).value.plugins.change({ kind: "switch", request: { plugins:
+["acme.x"], on: false } }, ctx)` answers `refused`, `delivered` or `owed` (`test/plugin-changes.test.ts`, "switches on
+p4's server"); the owner's `ControlPlugins.switch` adds each plugin's state after (`plugins/control/test/switches.test.ts`).
+A plugin off from the start goes into the Pi's `pi.json` before the server starts (`{ "plugins": { "off": ["acme.x"] }
+}` in `t.dataDir`), or `leaveOut` drops a built-in's folder altogether. `test/optional-off.test.ts` keeps every optional
+built-in removable: each left out, and each switched off with `others: "leave"`, the owner's page still draws the shell,
+home and the Plugins page.
 
 A things module's test imports `@earendil-works/p4/v1` first.
 
@@ -525,7 +542,9 @@ function opened(viewport: Viewport, ticks: StandInPlace["ticks"] = undefined): P
   and `errors` empty at the end (the hosts', React's and every `console.error`, `reportError` among them, and every
   `reportWarning`: a member a component reads and never uses, page.md "Holds"; `close` throws on one written as the
   page unmounts). A test that warns on purpose says why: `pageStandIns({ …, allowWarnings: "<why>" })`, its warnings
-  then in `warnings` alone.
+  then in `warnings` alone. One that crashes a view on purpose (React reports an error: uncaught, or caught by an
+  error boundary, as chrome's view boundary does) says why too: `pageStandIns({ …, expectErrors: "<why>" })`, else
+  its waits fail at the crash ("Waits"); the error stays in `errors` for it to read.
 - **Closing:** `close` ends the recorded history first (nothing the close does moves it: a sheet released at the
   unmount, a traversal under way), unmounts the page and releases every reference it held (nothing lingers on a
   timer), closes both hosts and the window, and lets go of every media query listener; each step runs also when one
@@ -536,12 +555,20 @@ function opened(viewport: Viewport, ticks: StandInPlace["ticks"] = undefined): P
   forgotten, unlike `within`'s, which stay), named as `within` names its waits: each by its line in the test file and
   that line's source (a wrapped call's next lines too; a helper's wait with its callers' lines: `at x.test.tsx:14: const
   shows = … \n from x.test.tsx:231: await shows('[data-suggestion="X now"]');`), user-event's calls among them (they run
-  through the same wrapper), so a mutation's `fails` names the wait's expression (`test/timed-out.test.ts`; such a wait
-  runs on until the file ends, as `--test-force-exit` ends it). First among them what the case's page reported so far
+  through the same wrapper), so a mutation's `fails` names the wait's expression (`test/timed-out.test.ts`). First among
+  them what the case's page reported so far
   (`errors`, each in one line: once the case failed, its teardown's check of them is not reported), for the page the
   case started or rendered on (one opened in a `beforeEach` too). A case gives its page to its teardown as soon as it
   has it, before rendering or waiting, so a first render that throws still closes the page and its error shows in
-  `errors`. Inside `waitFor` as everywhere, assert on text, counts and `=== null`, never with an element as an operand
+  `errors`. A wait fails at once once React reported an error on a page of its case (uncaught, or caught by an error
+  boundary: a view that crashed draws nothing the wait could find, so it would only wait out the 120 s), at its start
+  or while it waits, naming the error and the wait (`pageStandIns: a view crashed (React reported an error), so the wait
+  fails at once: TypeError: …`), unless the page has `expectErrors`; a host's error or a `console.error` (a failed hold
+  the page says why about) fails no wait. And a wait ends with its case, however the case ended (a timeout, a failure
+  beside a wait it didn't await, a pass): Testing Library can't stop a wait, so the stand-ins fire its own deadline's
+  timer then (`src/api/v1/testing/page/waits.ts`); a wait the case's code begins after its timeout fails at once. Left
+  polling the document, a wait would answer the next case's page and run the ended case's code on there, failing that
+  case too. Inside `waitFor` as everywhere, assert on text, counts and `=== null`, never with an element as an operand
   ("Footguns", "An element in a comparing assertion"): `waitFor` polls, so a check that fails once before it passes runs
   that failure too.
 - **The identity rule's shape** (page.md, "Identity"): render the component, bump it with nothing changed, the
@@ -755,18 +782,22 @@ const report = await hotSwapProbe({ lane: "idle", plugins: [PLUGIN] }, context);
 assert.deepEqual([...report.retained, ...report.applyFailures], [], report.text);
 ```
 
-Run it as a browser test on your plugin; it collects garbage on the server, in the test's process, without a flag. The
-built-ins run under it in four browser files that only the whole suite runs (`npm test` with browser tests: in the
-background after a push to the base, `/v1*`, the things layer, the harness, Chord or Durable, and in a round's run of
-every browser file), never a change's selection (`--changed`, `scripts/test-changes.ts`), for their minutes:
-`test/hot-swap-together.test.ts` and `test/hot-swap-idle.test.ts` (every built-in, all kinds),
-`test/hot-swap-alone.test.ts` (one case per built-in, one job), and its controls in `test/hot-swap-controls.test.ts` (a
-leak that keeps every generation for good, which it must report on every host with
-its holder, a plugin in `src/`, a removal naming no folder or every marked plugin, a run applying fewer than twice, a
-failed first load, a kept-old failed staging on the server and on the page (and a rejected generation that leaked,
-reported with its path), a removal, a late contribution of a restarted object, a memoized child given another plugin's
-handler as a prop next to one reading it itself (both within the bar), a hand-over waited out within its bound and
-reported past it, nothing left behind). Their cost in a run, measured on a 32-CPU machine through `scripts/test.ts`
+Run it as a browser test on your plugin; it collects garbage on the server, in the test's process, without a flag.
+The whole suite (`npm test` with browser tests) runs `test/hot-swap-together.test.ts` and `test/hot-swap-idle.test.ts`
+(every built-in, all kinds), `test/hot-swap-alone.test.ts` (one case per built-in, one job), and the probe's controls.
+A landing's `--changed` run takes all three lanes only for a change to the base's plugin loader, facet builds or
+apply path, Chord's plugin loading and facet reloads, `plugins/runner/`, `src/api/v1/testing/hot-swap/`,
+`test/plugins/hot-swap-*/`, a lane's file or `test/hot-swap-built-ins.ts` (`HOT_SWAP` in `scripts/test-changes.ts`).
+A change to another plugin alone runs none of the three.
+
+`test/hot-swap-controls.test.ts` follows the ordinary browser rules. It checks a leak that keeps every generation
+for good, which the probe must report on every host with its holder, a plugin in `src/`, a removal naming no folder
+or every marked plugin, a run applying fewer than twice, a failed first load, a kept-old failed staging on the
+server and on the page (and a rejected generation that leaked, reported with its path), a removal, a late contribution
+of a restarted object, a memoized child given another plugin's handler as a prop next to one reading it itself (both
+within the bar), a hand-over waited out within its bound and reported past it, and that nothing is left behind.
+
+Their cost in a run, measured on a 32-CPU machine through `scripts/test.ts`
 (Chromium's own CPU not counted): the controls about 3 minutes wall and 4 minutes CPU, `together` and `idle` about 30 s
 wall and a minute CPU each, `alone` about 8 minutes wall and 14 minutes CPU in one job (13 s a built-in).
 What a plugin must do to pass is the plugin guide's rule on what outlives its owner (`plugins.md` §7).

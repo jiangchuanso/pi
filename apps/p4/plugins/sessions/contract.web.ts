@@ -11,6 +11,8 @@ import type { SessionStatus } from "./status.ts";
 
 /** Where a session's conversation works, on the page (`conversation-location.ts`). */
 export { useConversationLocation } from "./conversation-location.ts";
+/** A session's default folder, offered as a preset when choosing its current location. */
+export { useSessionPreset } from "./location-preset.ts";
 /** The nearest session defaults at or above a workspace on the page (`nearest-defaults.ts`). */
 export { type NearestDefaults, useNearestDefaults } from "./nearest-defaults.ts";
 /** What the reader may do to a place from the command menu (`place-acts.ts`). */

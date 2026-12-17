@@ -14,7 +14,20 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { access, chmod, cp, mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+	access,
+	chmod,
+	cp,
+	mkdir,
+	readdir,
+	readFile,
+	realpath,
+	rename,
+	rm,
+	stat,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { availableParallelism } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
@@ -768,7 +781,10 @@ export default defineFacet((host) => {
 			await mkdir(root, { recursive: true });
 			const refused = await p4("plugin", "new", join(root, "inside"), "--name", "ana.inside", "--description", "D.");
 			assert.equal(refused.code, 1, refused.out);
-			assert.match(refused.out, /is in the plugin root .*: new makes a plugin as a source in a folder of its own/);
+			assert.match(
+				refused.out,
+				/is in or holds the plugin root .*: new makes a plugin as a source in a folder of its own/,
+			);
 			assert.deepEqual(await readdir(root), []);
 		}
 		const started = await p4("--port", "0");
@@ -1220,6 +1236,32 @@ export default defineFacet((host) => {
 		assert.deepEqual(kept?.failure, { code: "plugins", problems: [{ text: line }] });
 		const status = await copied("status");
 		assert.ok(status.out.includes(line), status.out);
+	});
+
+	it("says a missing built-in plugins folder as a plugins refusal naming it, in start.json too", async (t) => {
+		const copy = await copyApp();
+		t.after(() => copy.remove());
+		const home = await temporaryHome("p4-home-");
+		t.after(() => rm(home, { recursive: true, force: true }));
+		const env = envWithHome(home);
+		const shipped = join(copy.app, "plugins");
+		await rename(shipped, join(copy.app, "plugins-away"));
+		const started = await run(process.execPath, [...copy.command, "start", "--port", "0"], {
+			env,
+			timeout: 60_000,
+		}).then(
+			() => undefined,
+			(error: { readonly code?: number; readonly stdout?: string; readonly stderr?: string }) => error,
+		);
+		assert.ok(started !== undefined && started.code === 1, "the start fails");
+		const kept = await lastStartFailure(piDirsIn(home).state);
+		assert.equal(kept?.failure.code, "plugins", JSON.stringify(kept));
+		assert.ok(
+			kept?.failure.problems.some(
+				({ text }) => text.includes(shipped) && text.includes("lists none of Pi's plugins"),
+			),
+			JSON.stringify(kept),
+		);
 	});
 
 	it("refuses to restart onto a checkout the server would not start on, and leaves the server running", async (t) => {

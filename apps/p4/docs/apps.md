@@ -249,20 +249,6 @@ Never send the reader to the address without `?app=` yourself: the path's Opens 
 
 ### Settings screens
 
-In a session, **Add a view → Settings** opens a pane beside Chat on desktop and a chip in the session strip on phone.
-Its Coding tools row summarizes the tools in effect. The detail names the source the session inherits from and lists
-the effective switches. Changing an inherited switch creates a session override. The heading keeps the inherited source,
-and a tool turned off by the session says "Disabled here" where it would be on in that source. **Use inherited settings**
-asks before clearing the session's override and restoring inheritance.
-
-The session's **MCP servers** detail groups servers by where they were added, from Global down to the session.
-Inherited servers stay in their source group when disabled here. Each inherited switch writes in the session.
-A server name opens its detail in the same Settings pane, with the kind's existing settings and status. An inherited
-server is read-only there, with an explicit link to edit at its source when allowed. **From a file** follows the
-workspace groups and opens the session's effective `mcp.json` settings in the pane. **‹ MCP servers** returns to the list.
-**New MCP server here** opens the kind's make form on its own screen in Session Settings. **‹ MCP servers** returns to
-the list, and a successful Make returns there with the server under **From here**.
-
 In the coding app the rail foot's gear (named Settings) opens Global settings, Pi's Settings face, whose You group
 leads on to the person's own modal route (Profile, Preferences); pressed again while Global settings is open,
 it closes them, back to the view where the reader entered Settings (even after changing levels; with no previous view
@@ -344,7 +330,8 @@ redesign changes views and CSS only, never the rules, the data or a plugin's con
 
   The model gives the view the sections in order, all the rows of a level (`level(held)`), its things (`things(...)`)
   and the rows' looks. `linkOf` gives the link to the row's target by id (`useLinks().href`). Dragging the link
-  carries the mention `mentionOf` returns. The composed `MentionTypes` decide which (target §18, "Mentions on a drag").
+  carries the mention `mentionOf` returns, and as its text the full address `addressOf` makes of the link (at the
+  Pi's public origin once the page knows it, `usePublicHref`; the page's own meanwhile). The composed `MentionTypes` decide which (target §18, "Mentions on a drag").
   `opensIn(row, facts)` names the app a place opens in. The model also supplies `settingsOf` and `model.menus`.
 
   For a menu, `levelsOf(row)` names the levels it holds while open. Those levels give the calls each tick grants.
@@ -385,11 +372,33 @@ matching text in bold. Older messages may be missing.
 
 A message result follows an ordinary link to the current session path by ID. The Coding app piece
 `~c/<conversation>/~entry/<entry>` names the exact message in that conversation, even if the session's main
-conversation changes or the session itself is Coding's app root. The transcript keeps the reader's place when that
-conversation stays on screen.
+conversation changes or the session itself is Coding's app root: a message of the main conversation is revealed in the
+transcript, which keeps the reader's place while it stays on screen; one of another conversation (a subagent's) opens
+that conversation's tab in place of the address.
 On a phone a new destination takes the drawer's history entry, so Back returns in one step.
 Choosing the same result again jumps back to that message in the current history step and closes the drawer if open.
 The transcript opens with ordinary Read admission and says when a message cannot be reached.
+
+### Opening the conversation from the Inbox
+
+A request with a committed card and transcript Read offers **Open conversation**. It follows the exact
+entry in the conversation that asked and highlights the card. For a subagent, this opens its tab. From a desktop
+Inbox sheet, Back returns to the screen under the sheet. From the phone's Inbox route, Back returns to the selected
+request, then to the list. On a Question card, an eligible recipient can type a reply or select a choice and
+press **Submit**. **Decline** closes the question for everyone without
+sending an answer. A recipient without transcript Read can still answer in the Inbox.
+
+The [request form](target-api.md#13-requests-and-the-inbox) registered by the type's plugin appears in both
+places. The card and sheet use the type's `waiting` text for the open status chip, falling back to the
+translated default when the text is missing or blank. A card can open the full sheet for a decision that
+needs more information. **Give role…** opens the workspace and role choices. **Make…** opens the chosen
+kind's Make form. Its request title uses the kind's display name or the interface owner's heading. If neither
+is available, the title is **Make a thing**. Opening either sheet leaves the request pending. Only Question
+currently writes cards from a worker.
+
+While a sheet rechecks access, it hides the form and keeps your edits. If you still have access, you can
+continue where you left off. Closing the sheet discards those edits. In particular, reopening **Give role…**
+starts with the requested workspace and role, even if you previously picked a broader grant.
 
 ### The rail's extension points
 

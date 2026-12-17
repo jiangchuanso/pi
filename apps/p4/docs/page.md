@@ -302,7 +302,9 @@ list of places is counted separately: nothing drawn waits for its answer.
 - Page-wide data (the person, Pi, the owner's plugins) is a `pageHold(self, Hold)`: a component that holds through
   `useHeld` and renders nothing, rendered by the frame from the page's start. It goes out in the first wave.
   The things plugin holds `PublicOrigin` this way: Copy link in a view or the coding rail reads the same live
-  reference through `usePublicHref()` without fetching it on each open.
+  reference through `usePublicHref()` without fetching it on each open. The hook answers `undefined` until that
+  answer is in, and Copy link is offered only then (the command menu, open meanwhile, offers it once it is); a drag
+  carrying a link (a rail row, a sent chip) uses the page's own address until then, never held back.
 - A hold whose params come from another answer is a wave later: hold side by side what needs no answer. A workspace's
   Settings face asks for its lists, the kinds that group them and the file policy that decides Hide in one wave.
 - **A thing's address names its view to open in one wave.** With `?view=<id>` (also on its arrival address) the page
@@ -794,7 +796,8 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   owns the row and names what stands at its end: a preference's component draws only its control, given the ids of
   the row's label and line (`PreferenceControlProps`: `aria-labelledby`, `aria-describedby`), and a choice among values
   is `PreferenceChoice` (Elanor's `Dropdown`, `/v1/web/preferences`); the profile's name is an Elanor `Input` there,
-  saved as it is left. An editor too big for a row is a section of its own (`preferenceSection`, the keys editor's):
+  saved as it is left; a row a plugin adds to the profile (`profileRow`, `/v1/web/preferences`: a linked account's)
+  draws itself with `ProfileValueRow`, the profile's own read-only row, or nothing. An editor too big for a row is a section of its own (`preferenceSection`, the keys editor's):
   target §16.
 - Panes: `PaneLayout` (splits and tabs on a desktop, chips on a phone), a host's grid in a stored page slot of its own
   (`parsePaneTree` reads it back). Hand the layout your whole tree and the panes you have (it hides the rest, never

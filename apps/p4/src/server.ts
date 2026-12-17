@@ -62,6 +62,7 @@ import {
 	type FolderPath,
 	type PluginName,
 	type PluginPath,
+	type PluginsPolicy,
 	reportError,
 	Server,
 	type ServerBase,
@@ -114,6 +115,7 @@ import {
 	sourceDirs,
 	takeStaged,
 } from "./files.ts";
+import { HOST_PACKAGES } from "./host-packages.ts";
 import { CHECKOUT, PLUGIN_API, ROOT, WEB_ENTRY } from "./install.ts";
 import { A_DAY, INSTALLABLE_CSP, INSTALLABLE_HEAD, installableFiles } from "./installable.ts";
 import { SignInLinks } from "./links.ts";
@@ -137,7 +139,8 @@ import { ownRootsOf, rootSetOf, type ShippedRoot } from "./root-set.ts";
 import { RouteRecovery } from "./route-recovery.ts";
 import { SelectionHook } from "./selection-hook.ts";
 import { PluginStateStore, readSelectionStore, servePluginStateStore } from "./selection-store.ts";
-import { startCheck } from "./start-check.ts";
+import { admittedSources } from "./source-admission.ts";
+import { type StartCheck, startCheck } from "./start-check.ts";
 import thingsServerFacet from "./things/server.ts";
 
 /** What the server's start takes. */
@@ -164,8 +167,9 @@ export type ServerOptions = {
 	/** A test server's own roots (`testServer({ plugins })`): required, the owner's. */
 	readonly tested?: readonly string[];
 	/**
-	 * A test server's left-out built-ins, by manifest name (`testServer({ leaveOut })`): not required, and skipped where
-	 * a required plugin requires them (`required-plugins.ts`).
+	 * The built-ins a test helper's server runs without, by manifest name (`testServer`'s `leaveOut` and the folders a
+	 * `builtIn` copy lacks; `starting` likewise): not required, and skipped where a required plugin requires them
+	 * (`required-plugins.ts`).
 	 */
 	readonly omitted?: ReadonlySet<PluginName>;
 	/**
@@ -270,22 +274,6 @@ export type RunningServer = {
 	close(context: Context): Promise<void>;
 };
 
-/**
- * The packages the hosts give a plugin (p4's entry points, React, Elanor, ...), by package name: a plugin source naming
- * one in its dependencies is refused (the host's copy is the one its code must use).
- */
-const HOST_PACKAGES: ReadonlySet<string> = new Set([
-	"@earendil-works/p4",
-	...Object.values(KINDS).flatMap(({ hostPackages }) =>
-		hostPackages.map((name) =>
-			name
-				.split("/")
-				.slice(0, name.startsWith("@") ? 2 : 1)
-				.join("/"),
-		),
-	),
-]);
-
 /** How long a worker idles before it stops itself, by default. */
 export const IDLE_MS = 5 * 60_000;
 
@@ -354,8 +342,10 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		// the Pi names them: discovery follows a link's target at each listing, and so does the root set (`resolve`).
 		const rootSet = rootSetOf({
 			policy,
+			// A shipped root that isn't there keeps its path: discovery reports it missing, and the required set refuses
+			// the start for it by name ("lists none of Pi's plugins").
 			shipped: await Promise.all(
-				options.shipped.map(async (root) => ({ ...root, path: await realpath(root.path) })),
+				options.shipped.map(async (root) => ({ ...root, path: await realpath(root.path).catch(() => root.path) })),
 			),
 			installed: options.installed === true,
 			tested: await Promise.all((options.tested ?? []).map((path) => realpath(path))),
@@ -365,7 +355,7 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		});
 		const { roots } = rootSet;
 		// The owner's plugin roots the device policy lets load: made when missing, checked before each apply.
-		const ownRoots = roots.flatMap(({ path, stack }) => (stack === "owner" ? [path] : []));
+		const ownRoots = ownRootsOf(policy, dirs.plugins);
 		for (const path of ownRoots) await madeRoot(path);
 		const storeFile = join(dataDir, "server", "store.sqlite");
 		// The plugin sources' links made to match the records before discovery (read below Chord: the store is closed).
@@ -418,6 +408,7 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			return { refused, required: judged.kind === "refused" ? judged.error.problems : [] };
 		};
 		await sources.prepare(stored, options.config.boot, check, context);
+		const realSources = await realpath(sourcesRoot);
 		startStep("opening the store");
 		const store = await openPrivateStore(storeFile, context);
 		closers.push((ctx) => store.close(ctx));
@@ -498,8 +489,8 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 		// The root set follows the owner's roots' targets as discovery does: resolved again before each judgement.
 		const judged = {
 			judge: async (discovery: PluginsDiscovery, ctx: Context) => {
-				await rootSet.resolve(ctx);
-				return selection.judge(discovery, ctx);
+				// The roots resolved once, for the root set and the selection alike.
+				return selection.judge(discovery, ctx, await rootSet.resolve(ctx));
 			},
 			adopt: (snapshot: SelectionSnapshot) => selection.adopt(snapshot),
 		};
@@ -511,6 +502,8 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 				switches: stored.switches,
 			},
 			{
+				// An owner's source the device policy doesn't admit, and a folder named like a source's link, never load.
+				sources: async (snapshot) => admittedSources(snapshot, rootSet, policy),
 				required: async (snapshot, scope) => {
 					const verdict = requiredVerdict(required, snapshot, policy, scope);
 					if (verdict.kind === "refused") throw verdict.error;
@@ -698,12 +691,13 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			supervised: options.supervised,
 			stop: () => options.onStop({ kind: "stopped" }),
 			restart: () => options.onStop({ kind: "restart" }),
-			// The device policy's file as it is now first: a start it would refuse is no restart, whatever the checkout.
-			startCheck: (ctx) => {
-				const { change } = policyView.value;
-				return change.kind === "invalid"
-					? Promise.resolve({ kind: "policy", problems: change.problems })
-					: startCheck(CHECKOUT, ctx);
+			// The device policy's file first: a start it would refuse is no restart, whatever the checkout; and again once the
+			// checkout's check answered (seconds), with every state of the file since judged.
+			startCheck: async (ctx) => {
+				const before = policyCheck(policyView.value);
+				if (before !== undefined) return before;
+				const checkout = await startCheck(CHECKOUT, ctx);
+				return policyCheck(await policyView.settled()) ?? checkout;
 			},
 			failedStarts: options.failedStarts,
 			log: serverLog(dirs.state),
@@ -757,6 +751,17 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 					return [...chosen, ...excluded.map(({ plugin }) => plugin), ...shadowed.map(({ plugin }) => plugin)];
 				},
 				candidates: () => plugins.snapshot.verdicts.map(({ candidate }) => candidate),
+				// The required set as the batch would leave it: the discovery's problems under a changed link no longer count.
+				required: (verdicts, links) => {
+					const { discovery } = plugins.snapshot;
+					const problems = discovery.problems.filter(
+						({ root, entry }) => root !== realSources || entry === undefined || !links.has(entry),
+					);
+					const verdict = requiredVerdict(required, { discovery: { ...discovery, problems }, verdicts }, policy, {
+						kind: "all",
+					});
+					return verdict.kind === "refused" ? verdict.error.problems : [];
+				},
 				marks: plugins.marks,
 				rows: () => plugins.rows(),
 			},
@@ -783,7 +788,7 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			return {
 				generation: state.generation,
 				file: fileSwitchesOf(state),
-				report: (listed, inputs) => reader.report(PiConfigFile.name, pluginStateReport(state, listed, inputs)),
+				report: (switches) => reader.report(PiConfigFile.name, pluginStateReport(state, switches)),
 			};
 		};
 		const queueFileTurn = () =>
@@ -1083,6 +1088,11 @@ export function serverCoreFacet(runtime: ServerRuntime): Facet<P4Principal> {
 			},
 		});
 	});
+}
+
+/** A restart's refusal for the device policy over plugins `policy`: its problems while the next start would refuse it. */
+function policyCheck(policy: PluginsPolicy): StartCheck | undefined {
+	return policy.change.kind === "invalid" ? { kind: "policy", problems: policy.change.problems } : undefined;
 }
 
 /** The real paths of those of `paths` that are there. */

@@ -81,8 +81,9 @@ root's (macOS: also the `admin` group's) and writable by nobody else, every link
 device policy `pi.json` that doesn't read or validate refuses the start, with the file, the place in it and why. Its
 `plugins` section says which plugins load (`ownFolder`, `sources`, `allowSources`, `required`, `deny`; target §28): it
 is read at each start, so an edit applies at the next restart (the Plugins page says what would change). An admin's
-folder source must be root's alone on its whole path; for now a source must be a folder of plugin repositories (npm,
-git and single-repository sources of the device policy come with ERNDL-1737).
+folder source must be root's alone on its whole path. The device policy's npm and git sources are installed at the
+start, before anything loads: the first start with a new one needs the network, and with none (and no earlier copy) it
+fails, saying which. NixOS writes the file with `environment.etc."pi/pi.json".text = builtins.toJSON { … };`.
 Admins replace files atomically (a rename, a link swap, as NixOS and home-manager do): an edit seen half-written is
 waited out for half a second, never longer. `pi.json`, `keybindings.json` and `models.json` take `//` comments and
 trailing commas.
@@ -177,6 +178,10 @@ first apply; a release records none, its code changes by an upgrade).
   `terminals` (a session's terminals, kept by the machine's pi-env daemon so programs outlive the page, an apply and a
   restart: `Terminals` and the attach socket on the server, the agents' `terminal__*` tools, the Terminals pane below
   the chat, the running terminals in a machine's Settings);
+  `vcs` (version control as a review: a session's repository stack from its base branch to the working copy, a range's
+  files and diffs in the Changes pane, colored with the page's Shiki, word changes marked, unified or split; the
+  session's review comments, a person's drafts sent to the agent as one message, the agents' `review__*` tools; the
+  backends' registry, `VcsBackends`); `git` (the git backend: hardened `git` runs on the session's machine);
   `prompt` (instructions: a text people write that reaches the agents' prompt; AGENTS.md files: `AGENTS.md` files from
   the server's and the session's machine in the agents' prompt, by three switches, one seeded in Pi; skills: the
   skills on the session's machine listed in the agents' prompt and offered by `@`, by two switches, one seeded in Pi;
@@ -214,6 +219,8 @@ first apply; a release records none, its code changes by an upgrade).
   fresh Pi's home, the Pi Roam intro, the app tiles and the first-start cards); `host-bridge` (the page's side of the channel to the desktop
   apps and the Radius shell, the script a page with no sign-in runs to tell its host, `signed-out.ts`, and the fixture
   every host's tests load, `spec/fixture/`); `coding` (the coding app and its workspace kinds);
+  `debug` (Session Info, off by default: a session's pane with its worker's overview, a trace of its runs, the prompt
+  and context in effect, its live tasks and every document and entry it stores);
   `translations-de` (German catalogs for the built-in plugins).
 - `test/`: tests of the base and of the whole (the topology of hosts in one process, end to end against real
   processes, the command, the release, an apply after an edit of a copy's base), their harness (`topology.ts`,

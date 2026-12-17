@@ -158,6 +158,14 @@ export const PluginSwitch = union([
 export type PluginSwitch = Static<typeof PluginSwitch>;
 
 /**
+ * Whether `current` turns its plugin off: free or locked, and not on. A required plugin has none to turn, a row with
+ * nothing to switch (`null`: a refused or shadowed folder) none at all.
+ */
+export function switchedOff(current: PluginSwitch | null): boolean {
+	return current !== null && current.kind !== "required" && !current.on;
+}
+
+/**
  * What a shadowed folder is shadowed by: the Pi's own copy of its name as a row (its Chord name and root), or the more
  * specific copy's discovery problem (its path: a broken repository, nothing to link).
  */
@@ -168,6 +176,15 @@ export const ShadowedBy = union([
 
 /** What a shadowed folder is shadowed by (see `ShadowedBy`). */
 export type ShadowedBy = Static<typeof ShadowedBy>;
+
+/**
+ * Whether folder `plugin` (a Chord name), shadowed `by`, is shadowed by Chord's stack (the same Chord name in the more
+ * specific root: a row of that name, or a broken folder that is no row), not by a copy of its manifest's name in a
+ * folder of another name (the manifest's rule): the one reading of a `ShadowedBy`'s cause.
+ */
+export function shadowedInStack(plugin: PluginPath, by: ShadowedBy): boolean {
+	return by.kind === "problem" || by.plugin === plugin;
+}
 
 /**
  * The selection's verdict on a folder's files: chosen; shadowed by the Pi's own copy of its name (a copy in the shared

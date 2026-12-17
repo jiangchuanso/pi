@@ -89,7 +89,11 @@ plugin's; a second is reported), and every address p4 hands to someone else is m
   the page completes with `location.origin`.
 - The page's Copy link of a workspace or thing (the command and the coding rail's) uses the Pi's public origin,
   read through `PublicOrigin` (`/v1`, one object for everyone) by `usePublicHref` (`/v1/web`); under a framing
-  host's link base the host's address is kept.
+  host's link base the host's address is kept. `usePublicHref` answers `undefined` until `PublicOrigin` answered, and
+  Copy link is offered only then: a link made before could name the page's loopback address on a Pi that has a
+  Radius one. Only an answer of `null` (no public origin) makes it the page's own.
+- A dragged link (a coding rail row's, a sent mention chip's) takes the same public origin once `usePublicHref`
+  answers a function; before, the drag carries the page's own address rather than wait.
 
 When the server answers a relative link and the page is on a loopback address, the invite sheet says the link works
 only on this device and draws `PublicAddressSetup` (`/v1/web/things`, a component token), which the radius plugin
@@ -189,7 +193,10 @@ their account and, the first time they enter `users`, emails them (Radius does; 
 All people and a person's sheet show how each person comes in: Radius account, link without an account, or local.
 
 **A person with a Radius identity.** "Shared with you" in their Radius account lists the Pi by its name and its
-owner, online or offline, from any organization they are in. An address of a session or thing opens directly.
+owner, online or offline, from any organization they are in. An address of a session or thing opens directly. Their own
+profile in the Pi (the person's own modal route) has a Radius row while one of their identities is a Radius account at
+the Pi's gateway (theirs, or the owner's through Radius), its end a link to that account's settings at Radius
+(`<shell>/account`; `MyRadiusLink`, `my-link.ts`).
 
 **A person following a link.** Radius's page names the choice once: their Radius account, or none. Without one:
 give a name, land where the link points, come back by bookmark or history. With one: land where the link points, and

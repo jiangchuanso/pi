@@ -27,6 +27,7 @@ import {
 	type JsonValue,
 	KindName,
 	lit,
+	MessageSchema,
 	map,
 	method,
 	type NativeWatchable,
@@ -429,31 +430,50 @@ const RUNS_MEMBERS = {
  * binding and settling (`policy-locks.ts`), each fenced by its request's serial. Things-layer code only.
  */
 const PUSH_MEMBERS = {
-	/** Each locked kind's request now: its serial (a bind's and a settle's fence) and when it was made. */
-	lockRequests: map(obj({ serial: int(), at: EpochMs })),
+	/** Each locked kind's request now: its serial (a bind's and a settle's fence). */
+	lockRequests: map(obj({ serial: int() })),
 	/** Each seeded kind's seeded thing, once made (what a pusher and a conversion wait on). */
 	seeds: map(ThingId),
-	/** Kind `kind`'s records, by field: the file value last pushed to each (a removed field's older record absent). */
-	pushed: method(obj({ kind: KindName }), map(unknown())),
+	/**
+	 * A step of kind `kind`'s pusher at `generation` begins: the answers kept from earlier steps written first, then the
+	 * kind's records by field (the file value last pushed to each, a removed field's older record absent) and the step's
+	 * number (`endPushStep`); `null` when `generation` isn't the installed one (a newer step follows).
+	 */
+	pushStep: method(
+		obj({ kind: KindName, generation: int() }),
+		union([nul(), obj({ step: int(), records: map(unknown()) })]),
+	),
+	/** Step `step` of kind `kind`'s pusher ended. */
+	endPushStep: method(obj({ kind: KindName, step: int() })),
 	/** Clears kind `kind`'s records of `fields` (before their push). */
 	clearPushed: method(obj({ kind: KindName, fields: arr(str()) })),
-	/** Records `value` pushed to kind `kind`'s `field` by a step of `generation`; refused past the field's removal. */
-	setPushed: method(obj({ kind: KindName, field: str(), value: unknown(), generation: int() })),
-	/** Binds kind `kind`'s gated lock request `serial` to its seed and the converted values of its locked fields. */
+	/**
+	 * Records `values` (by field) pushed to kind `kind` by a step of `generation`: all kept at once, then each written (a
+	 * failed write is written at the next step); a field removed after the step dropped, its siblings kept.
+	 */
+	setPushed: method(obj({ kind: KindName, values: map(unknown()), generation: int() })),
+	/**
+	 * Binds kind `kind`'s lock request `serial` to its seed and the converted values of its locked fields, gating it again
+	 * first when it was released or held closed.
+	 */
 	bindLock: method(obj({ kind: KindName, serial: int(), seed: ThingId, values: map(unknown()) })),
-	/** Settles kind `kind`'s gated lock request `serial`: verified (each locked field as read), or failed and why. */
+	/**
+	 * Settles kind `kind`'s lock request `serial` by what the pusher read of each locked field, or failed and why;
+	 * answers whether it was taken (a read made while the request wasn't being applied is not).
+	 */
 	settleLock: method(
 		obj({
 			kind: KindName,
 			serial: int(),
 			outcome: union([
-				obj({ kind: lit("verified"), read: map(unknown()) }),
-				obj({ kind: lit("failed"), why: str() }),
+				obj({ kind: lit("read"), read: map(unknown()) }),
+				obj({ kind: lit("failed"), why: MessageSchema }),
 			]),
 		}),
+		bool(),
 	),
-	/** Gates kind `kind`'s released or held closed lock request `serial` again, before a retry. */
-	regateLock: method(obj({ kind: KindName, serial: int() })),
+	/** Fails kind `kind`'s lock request `serial` for `why` at its deadline, while its attempt begun `since` is applying. */
+	expireLock: method(obj({ kind: KindName, serial: int(), since: int(), why: MessageSchema })),
 	/**
 	 * Kind `kind`'s pusher's last step at `generation`: each field's state and its store's value now, why its lock isn't
 	 * in force yet (the report of `pi.json`'s values, `PolicyValuesView`); an older generation's is dropped.
@@ -463,7 +483,7 @@ const PUSH_MEMBERS = {
 			kind: KindName,
 			generation: int(),
 			fields: map(obj({ state: FieldStateSchema, effective: opt(JsonValueSchema) })),
-			why: str(),
+			why: MessageSchema,
 		}),
 	),
 	/** The values and locks of the config files' `kinds` entries, as owners read them; `null` before the first install. */
@@ -486,8 +506,12 @@ export const ThingsStore = thingsPlugin.local("store", {
 	// `restoring`, a thing row's `kept`. 20: `markRuns`, `settleRuns`, `judgedRow`, `policyReport`.
 	// 21: revoke a synced person's direct grants. 22: the Inbox's page, count and change queries. 23: the seeded
 	// kinds' pushes and locks (`PUSH_MEMBERS`). 24: `reportPush`, `policyValues`. 25: raising and responding to requests.
-	// 26: the actionable Inbox page. 27: the worker's request reads and writes.
-	version: 27,
+	// 26: the actionable Inbox page. 27: the worker's request reads and writes. 28: the internal role raise.
+	// 29: the internal Make request raise and the Make target in request heads. 30: a push step's begin and end, a
+	// settle by what was read, a lock's expiry. 31: one typed worker raise replaces the Question-only worker raise
+	// and the two internal Role and Make raises (no stored changes).
+	// 32: `setPushed` takes every field a step answered at once.
+	version: 32,
 	params: {},
 	members: {
 		...RUNS_MEMBERS,
@@ -1164,8 +1188,8 @@ export function abortWhenLost<R extends { readonly state: NativeWatchable<RefSta
  */
 export type AccessHandle = {
 	readonly open: boolean;
-	/** Whether an eligible person's current rung still permits a response. Changes follow `requestAccessRevision`. */
-	mayRespondToRequest(workspace: WorkspaceId, atLeast: Static<typeof Rung>, person: PersonId): boolean;
+	/** Whether a frozen recipient still has authority to respond. Changes follow `requestAccessRevision`. */
+	mayRespondToRequest(head: RequestHead, person: PersonId): boolean;
 	attach(
 		workspace: WorkspaceId,
 		asker: Asker,
@@ -1311,7 +1335,7 @@ export type AccessHandle = {
  * reloaded store's index replaces the old one and nothing is module state. Composed: the one contribution, the things
  * store's (server code is trusted: no other plugin contributes a handle).
  */
-export const AccessHandles = thingsPlugin.registry<AccessHandle, AccessHandle | undefined>("access", { version: 2 });
+export const AccessHandles = thingsPlugin.registry<AccessHandle, AccessHandle | undefined>("access", { version: 3 });
 
 /**
  * The installed policy snapshot (target §4, "Policy"): the things store's, a changing native value, read-only (no write

@@ -25,18 +25,38 @@ import {
 } from "@earendil-works/p4/v1";
 import type { ApplyAnswer, ConfigCheck, SwitchAnswer } from "@earendil-works/p4/v1/server";
 import type { FailedStart } from "./agent-contract.ts";
-import type { InstallAnswer, PluginEntryStateKind, SourceRow, SourcesChanged, SwitchedAnswer } from "./contract.ts";
+import {
+	type InstallAnswer,
+	outcomeUnsettled,
+	type PluginEntryStateKind,
+	recordFailed,
+	type SourceRow,
+	type SourcesChanged,
+	type SwitchedAnswer,
+} from "./contract.ts";
 
 /** What a restart needs first: it refuses a checkout the server would not start on (`ServerRuntime.startCheck`). */
 const RESTART_READY = "once the checkout is installed and built";
 
-/** `record` with its lines, a restart needed naming `restartBy` as what applies it (`p4 restart`, a tool's name). */
-export function applyAnswer(record: ApplyRecord, restartBy: string): ApplyAnswer {
+/**
+ * How a report names a plugin the record names by its Chord name: `name (path)` where the server knows its manifest's
+ * name (`namedBy`, server side), else the Chord name alone (`AS_RECORDED`: what a record says, as stored).
+ */
+export type Named = (plugin: string) => string;
+
+/** Each plugin by its Chord name, as the record has it. */
+export const AS_RECORDED: Named = (plugin) => plugin;
+
+/**
+ * `record` with its lines, a restart needed naming `restartBy` as what applies it (`p4 restart`, a tool's name), each
+ * plugin as `named` names it.
+ */
+export function applyAnswer(record: ApplyRecord, restartBy: string, named: Named = AS_RECORDED): ApplyAnswer {
 	const { comparison, restartNeeded, stopped } = record;
 	return {
 		...record,
 		lines: [
-			...record.steps.flatMap(({ name, hosts }) => hosts.flatMap((host) => linesOf(name, host))),
+			...record.steps.flatMap(({ name, hosts }) => hosts.flatMap((host) => linesOf(name, host, named))),
 			...(stopped === null ? [] : [`stopped at its ${stopped.step} step`, ...indented(stopped.lines)]),
 			...(restartNeeded.length === 0
 				? []
@@ -56,6 +76,8 @@ export type SwitchHints = {
 	also(named: readonly string[], more: readonly string[]): string;
 	readonly alone: string;
 	readonly restartBy: string;
+	/** How the rollout's lines name each plugin (`AS_RECORDED` where the caller can't say more). */
+	readonly named: Named;
 };
 
 /**
@@ -75,7 +97,7 @@ export function switchAnswer(request: SwitchRequest, answer: SwitchedAnswer, hin
 			const said = state === undefined || state === "off" || state === "loaded" ? "" : `  ${STATE_WORDS[state]}`;
 			return `${plugin}  ${on ? "on" : "off"}${said}`;
 		}),
-		...(answer.record === null ? [] : applyAnswer(answer.record, hints.restartBy).lines),
+		...(answer.record === null ? [] : applyAnswer(answer.record, hints.restartBy, hints.named).lines),
 	];
 	if (answer.kind === "delivered") return { ok: true, lines };
 	return {
@@ -84,8 +106,8 @@ export function switchAnswer(request: SwitchRequest, answer: SwitchedAnswer, hin
 	};
 }
 
-/** A plugin's state after a switch, in a few words. */
-const STATE_WORDS: Readonly<Record<PluginEntryStateKind, string>> = {
+/** A plugin's state in a few words: after a switch, and in `p4 plugin list`'s notes. */
+export const STATE_WORDS: Readonly<Record<PluginEntryStateKind, string>> = {
 	refused: "refused",
 	refused_running: "refused, still running",
 	shadowed: "shadowed",
@@ -163,14 +185,14 @@ function blockerText(reason: Blocker): string {
 	}
 }
 
-/** One host's lines: `<step>  <host>  <outcome>`, then what failed there, indented. */
-function linesOf(step: string, host: AppliedHost): string[] {
+/** One host's lines: `<step>  <host>  <outcome>` (each failed plugin as `named` names it), then why, indented. */
+function linesOf(step: string, host: AppliedHost, named: Named): string[] {
 	const first = `${step}  ${host.host}`;
 	switch (host.kind) {
 		case "reloaded":
 			if (host.failed.length === 0) return [`${first}  reloaded`];
 			return [
-				`${first}  failed: ${host.failed.map(({ plugin }) => plugin).join(", ")}`,
+				`${first}  failed: ${host.failed.map(({ plugin }) => named(plugin)).join(", ")}`,
 				...host.failed.flatMap(({ lines }) => indented(lines)),
 			];
 		case "stopped":
@@ -236,7 +258,7 @@ export function sourceAnswer(
 			const switched = switchedLines(answer.switched);
 			return {
 				lines: [outcomeLine(answer.label, answer.outcome), ...rollout.lines, ...switched.lines, ...restart],
-				failed: rollout.failed || unsettled(answer.outcome) || switched.failed,
+				failed: rollout.failed || outcomeUnsettled(answer.outcome) || switched.failed,
 			};
 		}
 		case "changed": {
@@ -252,7 +274,7 @@ export function sourceAnswer(
 					...rollout.lines,
 					...restart,
 				],
-				failed: rollout.failed || answer.sources.some(({ outcome }) => unsettled(outcome)),
+				failed: rollout.failed || answer.sources.some(({ outcome }) => outcomeUnsettled(outcome)),
 			};
 		}
 	}
@@ -284,11 +306,6 @@ function switchedLines(switched: ChangeAnswer | null): { readonly lines: string[
 				failed: true,
 			};
 	}
-}
-
-/** Whether `outcome` leaves its source other than asked: refused, failed, or committed but not on disk yet. */
-function unsettled(outcome: SourceOutcome): boolean {
-	return outcome.kind === "refused" || outcome.kind === "failed" || outcome.kind === "pending";
 }
 
 /** One source's outcome as a line, its label first. */
@@ -328,16 +345,6 @@ function rolloutLines(rollout: Rollout, restartBy: string): { readonly lines: st
 				failed: true,
 			};
 	}
-}
-
-/** Whether `record` failed somewhere: the apply stopped, a host failed, or a plugin failed on one. */
-export function recordFailed(record: ApplyRecord): boolean {
-	return (
-		record.stopped !== null ||
-		record.steps.some(({ hosts }) =>
-			hosts.some((host) => host.kind === "failed" || (host.kind === "reloaded" && host.failed.length > 0)),
-		)
-	);
 }
 
 /** Every source's line: its label, its version running, and its state, its last check or that it's pinned. */

@@ -22,7 +22,7 @@ import {
 import type { JsonValue } from "@earendil-works/chord/json";
 import { Server } from "../api/v1/index.ts";
 import { described } from "../api/v1/shared/described.ts";
-import { EpochMs, PersonId, SessionId, SourceKey, WorkspaceId } from "../api/v1/shared/ids.ts";
+import { EpochMs, KindName, PersonId, SessionId, SourceKey, WorkspaceId } from "../api/v1/shared/ids.ts";
 import { Source } from "./contract.ts";
 import { thingsPlugin } from "./plugin.ts";
 import { RequestRuleData } from "./request-rules.ts";
@@ -169,8 +169,18 @@ export const Request = thingsPlugin.remote("request", {
 	ticks: { view: { gives: ["read"] }, respond: { gives: ["answer", "decline"] }, ask: { gives: ["withdraw"] } },
 });
 
+/** The stored target of an internal Make request; registry changes cannot switch its category. */
+export const ThingRequestTarget = obj({ kind: KindName, category: oneOf("kind", "interface") });
+export type ThingRequestTarget = Static<typeof ThingRequestTarget>;
+
 /** The immutable fields needed to decide the members of a Request hold. */
-export const RequestHead = obj({ workspace: WorkspaceId, byKey: SourceKey, atLeast: Rung });
+export const RequestHead = obj({
+	workspace: WorkspaceId,
+	byKey: SourceKey,
+	atLeast: Rung,
+	make: opt(ThingRequestTarget),
+});
+export type RequestHead = Static<typeof RequestHead>;
 
 /** The store's view before checking transcript access. */
 export const StoredRequestView = obj({ ...RequestViewFields, askingSession: opt(SessionId) });
@@ -237,25 +247,41 @@ export const SessionRequests = thingsPlugin.remote("session-requests", {
 
 const OriginToolCall = str({ min: 1, max: 400 });
 const OrdinaryOriginFields = { conversation: DurableIdText, toolCall: OriginToolCall };
-export const SessionRequestRaise = obj({
-	input: QuestionInput,
-	why: RequestWhy,
-	to: opt(arr(PersonId)),
-	origin: obj(OrdinaryOriginFields),
-	invocation: DurableIdText,
-});
 
-/** The session's worker can ask at its own session and withdraw its own requests. */
-export const SessionRequestWrites = thingsPlugin.remote("session-request-writes", {
+// Older workers can ask a Question at their own session and withdraw it.
+const SessionRequestWritesV1 = thingsPlugin.remote("session-request-writes", {
 	version: 1,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	methods: {
-		raise: method(SessionRequestRaise, SessionRequestReceipt),
+		raise: method(
+			obj({
+				input: QuestionInput,
+				why: RequestWhy,
+				to: opt(arr(PersonId)),
+				origin: obj(OrdinaryOriginFields),
+				invocation: DurableIdText,
+			}),
+			SessionRequestReceipt,
+		),
 		withdraw: method(obj({ request: RequestId }), SessionRequestReceipt),
 	},
 });
+
+/** A typed raise from the trusted worker runtime, with the invocation identity supplied by its harness. */
+export const SessionRequestRaise = obj({
+	type: RequestFields.type,
+	input: RequestValue,
+	why: RequestWhy,
+	workspace: opt(WorkspaceId),
+	to: RequestFields.to,
+	origin: obj(OrdinaryOriginFields),
+	invocation: DurableIdText,
+});
+
+/** The session's worker can raise registered worker-enabled types and withdraw its own requests. */
+export const SessionRequestWrites = evolve(SessionRequestWritesV1, (e) => e.args("raise", SessionRequestRaise));
 
 const SessionDeliveryFields = { request: RequestId, ...OrdinaryOriginFields };
 

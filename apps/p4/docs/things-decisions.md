@@ -3578,6 +3578,14 @@ builds it.
      - **Stored:** `pi.things.things` version 2 adds `keptBy` (`""`: nobody), `keptLayer`, `keptFile` and index
        `by_keeper` (keeper, file, thing), no data step; `ThingsStore` 19, `Things` 8, the lists 3, `Locate` and its
        source 5.
+     - **The keeper's loop** (`keepThingsFrom`): every verdict of a pass (keep, hold, refuse, wait, off, remove) is
+       decided from one read of the file's state and the keeper's rows before anything is written, so a pass never
+       acts on half a file; a key no layer names is removed only when every layer was read whole or is absent. Its
+       declarations (what policy judges) are withdrawn per id the moment a state no longer lets that entry win as
+       prepared, never per file, so an unrelated edit withdraws nothing; only a pass's new preparation brings one back.
+       The make commits the value the keeper prepared (placed once). A pass wakes on the file's generation, its kinds'
+       registrations (a hot reload's too), a restore's end, device policy's part for its kinds, and the keeper's own
+       dependencies.
 
 ## Device policy's restrictions in the things layer (ERNDL-1845, 2026-12-16)
 
@@ -3595,12 +3603,16 @@ builds it.
        implementing it (a third party's kind can't escape it by declaring no `restrict`) when the interface's owner
        lets policy restrict it (`thingInterface`'s `restrict`: model providers and machines, not key vaults); a seeded
        kind is never restricted (This device implements the machines' interface and exists whatever the policy).
+       Whether an interface may be restricted is read from its owner's registration, as the set of interfaces policy
+       may not restrict, not from each implementing kind's facts: an interface whose owner isn't registered (its plugin
+       reloading or off) binds meanwhile (fail closed, as a kind no plugin registers is held back), and an entry on an
+       unrestrictable interface is reported not applied whatever implements it.
      - **What a thing runs is a fact of its row, with a durable mark** (`runsState`, `runs`, `runsMark`): the owner marks
        before it writes and settles from its committed value after; the thing is closed for everyone from the mark's
        commit to the settle's. A second mark replaces a leftover one, so the row never reopens; a settle of an older
        token is dropped. Older rows start unjudged and a pass through the kind's `recover` hook settles them.
      - **Fail closed:** a restricting layer that can't be read with nothing held blocks every kind a restriction could
-       govern (restrictable, or of an interface policy may restrict: a key vault stays open); an entry that can't be
+       govern (restrictable, or of any interface but an unrestrictable one: a key vault stays open); an entry that can't be
        applied blocks its kind; no installed policy refuses `unavailable`.
      - **Stored:** `pi.things.things` version 3 adds `runsState` (unjudged by default), `runs`, `runsMark` and indexes
        `pending_runs` (state, kind, archived, thing) and `by_kind`, no data step; `ThingsStore` 20, `Things` 9, the

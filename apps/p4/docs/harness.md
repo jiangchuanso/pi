@@ -19,9 +19,8 @@ In `plugins/harness/`: `contract.ts` (`ConversationKey`, `Location`, `ModelChoic
 `SessionHarness`; `SessionSettings.main`, the main conversation A names, target §9 "Who is main"; and what a kind gives
 the agent, from `harness-part.ts` (what a part and a tool are made of): `thingHarness` and its parts' registries (`thing-harness.ts`), `thingTools` and
 `KindTools` (`thing-tools.ts`), `SessionObjects`, `defineTool`, `getThing`, `makeAsAgents`), the agents' things tools
-(`agent-tools.ts`, `open-tool.ts`, `rename-tool.ts`, `remove-tool.ts`, `archive-tool.ts` (`parent-move.ts`: a
-workspace's parent with Move): the extension `pi.harness.things`, its cards in
-`web.tsx`), `shown-things.ts` (what the agents show the people viewing the session: the worker's `Shows`, which `open`
+(`agent-tools.ts`, `open-tool.ts`, `rename-tool.ts`, `remove-tool.ts`, `archive-tool.ts`, `move-tool.ts`
+(`parent-move.ts`: a workspace's parent with Move): the extension `pi.harness.things`, its cards in `web.tsx`), `shown-things.ts` (what the agents show the people viewing the session: the worker's `Shows`, which `open`
 emits on and any part may, re-exposed as `ShownThings { session }`'s event, which the coding app's session frame
 holds and opens in its area), `tool-allowlist.ts`
 (a subagent's tools allowlist as its Durable tools filter), `runtime.ts` (open, ready, resume, submit, end), `agent-parts.ts` and `installs.ts` (calling parts,
@@ -155,10 +154,12 @@ function edit() {
   interface (`toolsIn`): any such tool the kind's extension or its interface's installs makes it one, `thingTools`'
   verbs and a part's own `tools` alike (the model providers' `models` comes from the interface-wide part, so every
   provider row has `toolsIn: "pi__providers__model_provider"`).
-- **No rename, remove or archive tool per kind:** the harness's things tools' `pi__things__workspace__rename({ name,
-  workspace?, thing? })` and `__remove({ thing?, workspace? })` rename and delete the session (rename only), a place, or
-  a thing living at a place, for every kind, and `__archive({ workspace })` and `__restore({ workspace })` archive a
-  place and bring it back by its id alone (target §6); a kind's tools leave them to it.
+- **No rename, remove, archive or move tool per kind:** the harness's things tools' `pi__things__workspace__rename({
+  name, workspace?, thing? })` and `__remove({ thing?, workspace? })` rename and delete the session (rename only), a
+  place, or a thing living at a place, for every kind, `__archive({ workspace })` and `__restore({ workspace })` archive
+  a place and bring it back by its id alone, and `__move({ to, workspace?, thing? })` moves a place (the session or one
+  above it too) or a thing living at a place into `to`, its report read first with `__preview_move({ workspace, to })`
+  (target §6); a kind's tools leave them to it.
 - **Every id parameter says where it comes from**, once in each description (one constant per file keeps the wording):
 
   | Parameter | Source |
@@ -342,6 +343,12 @@ await host.root(async (root) =>
   ids, types, statuses and dates. `__withdraw({ request })` closes an open question this session raised and returns a
   receipt. A person's answer goes to the original conversation, where anyone with transcript Read can see the
   answer text. An active run can receive the answer as steering.
+- **Raising a registered request from a tool.** `raiseAsAgents` from `/v1/worker` takes the request type,
+  its input and reason, and optionally a workspace and eligible recipients. Pass `execute`'s context: the harness
+  binds the active Durable invocation there, so a tool does not take a session or reply destination from the agent.
+  The server authenticates the session but trusts the worker facet's invocation metadata. Use `raiseAsAgents` from
+  tools rather than supplying that metadata yourself. The type must opt in on the server. Only Question has
+  conversation delivery today; Role and Make can be raised through the worker API but are not installed as tools.
 - **`direct: true`** offers the tool to the model too. The harness owns Durable's `deferred` and `callers`.
 
 ### Prompt sections
@@ -405,7 +412,7 @@ together, queued follow-ups one next run: two subagents' reports are read in one
 
 ### Handing off to fresh context
 
-`history_handoff({ text })` is a model-only tool. Its note must be a non-blank string of up to 100,000 characters;
+`handoff({ text })` is a model-only tool, called only when the person asks for a handoff (its description says so). Its note must be a non-blank string of up to 100,000 characters;
 invalid notes are refused without coercion. Include the goal, current state, decisions, open items and relevant files.
 It answers “Handing off: a new context starts with your text.” At the end of the tool round, Durable writes a
 `pi.reset` entry and continues the same run in the same conversation, with the note as its first message and the earlier
@@ -438,7 +445,7 @@ and every plugin's: its `README.md` by its name (`pi.markdown-documents`), its `
 chose, on or off. `tools.docs__list({ prefix? })` lists each doc's id, title, summary and size, and each plugin's
 title, description and Plugins page state (`prefix`: only plugins whose name starts with it). `tools.docs__read({ doc })` answers the
 text whole within the script; `section` (an outline key `h<n>` or a heading's exact text) only that section, to the next
-heading of its level; `part` the n-th of `parts` pieces of at most 30,000 characters, which joined are the text exactly
+heading of its level; `part` the n-th of `parts` pieces of at most 30,000 characters, which joined are the decoded text exactly (a byte order mark is no text)
 (a script's answer is cut past 40,000 characters, so return a part or what you searched out, not a whole doc);
 `outline: true` the headings with their keys and sizes, by `page`. `pi:target-api`, `pi:things` and `pi:sessions` are
 read by section only, their title's key answering only their introduction. Paths of the files come only to a session

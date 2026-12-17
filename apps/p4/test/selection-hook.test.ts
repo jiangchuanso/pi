@@ -83,7 +83,7 @@ describe("which discovered plugins load", () => {
 		];
 		await assert.rejects(
 			new SelectionHook(judging(rows), NO_INPUTS).select(FOUND, context),
-			/the plugin copy of a required root is refused: plugin\.json: refused/,
+			/acme\.copy in the required plugins folder \/plugins is refused: plugin\.json: refused/,
 		);
 	});
 
@@ -137,11 +137,18 @@ describe("which discovered plugins load", () => {
 			name: ids.plugin("acme.gone"),
 		};
 		const moved = withCaptured(
-			[{ target: { kind: "name", name: ids.plugin("acme.gone") }, winner, claimants: [] }],
+			{
+				applied: { kinds: {} },
+				targets: [{ target: { kind: "name", name: ids.plugin("acme.gone") }, winner, claimants: [] }],
+			},
 			context,
 		);
 		await assert.rejects(hook.select(FOUND, moved), (error) => error instanceof CaptureMoved);
-		assert.deepEqual(await hook.select(FOUND, withCaptured([], context)), new Map(), "nothing captured: it stands");
+		assert.deepEqual(
+			await hook.select(FOUND, withCaptured({ applied: { kinds: {} }, targets: [] }, context)),
+			new Map(),
+			"nothing captured: it stands",
+		);
 	});
 
 	it("runs the steps' places in order: the sources' verdict, then the required set, then the switches", async () => {

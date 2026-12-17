@@ -237,6 +237,10 @@ export async function codingStandIns(
 		readonly pluginsStatus?: StandInValue<PluginsStatus>;
 		/** The Inbox's own server object, empty unless the case supplies it. */
 		readonly requestInbox?: StandIn;
+		/** The Pi's public origin (`PublicOrigin`; by default none: links at the page's own). */
+		readonly publicOrigin?: string;
+		/** The contracts whose holds fail from the page's first render (`behavior.failHolds`), with the test's words. */
+		readonly failHolds?: readonly { readonly name: string }[];
 	},
 	context: Context,
 ): Promise<PageStandIns> {
@@ -276,9 +280,11 @@ export async function codingStandIns(
 			...(options.storage === undefined ? {} : { storage: options.storage }),
 			...(options.viewport === undefined ? {} : { viewport: options.viewport }),
 			...(options.allowWarnings === undefined ? {} : { allowWarnings: options.allowWarnings }),
+			...(options.publicOrigin === undefined ? {} : { publicOrigin: options.publicOrigin }),
 		},
 		context,
 	);
+	for (const Type of options.failHolds ?? []) page.behavior.failHolds(Type, "test: this hold fails");
 	page.render(<Root />);
 	return page;
 }
