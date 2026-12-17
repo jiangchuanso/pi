@@ -59,7 +59,7 @@ ticks are the per-session rights over the agents, each at the lowest rung that h
 | --- | --- | --- | --- |
 | `read` | all | Viewer | see the transcripts (no member) |
 | `send` | people | Participant | every message: a turn, a steer, a queued follow-up, and taking back one's own queued one; includes Read |
-| `stop` | people | Participant | stop a run; includes Read |
+| `stop` | people | Participant | stop a run, cancel a running compaction (`AgentConversation.cancelCompaction`); includes Read |
 | `configure` | all | Editor | `setModel`, `moveLocation`, `setCompaction`, `setMain`; on the worker, `AgentConversation.compact`; includes Read |
 | `archive` | all | Participant | `archiveAgent` (archive or restore a subagent); includes Read |
 | `spawn` | agents | Editor | `addAgent`, `setTools` (register a subagent, choose its tools); includes Read |
@@ -185,10 +185,14 @@ The worker reports through `OwnAgent { session }`, admitted for that worker only
 World; a denial (archived, removed) ends the worker, and a restored session's next worker resumes the work. A report is
 fenced by the worker's `ctx.incarnation` (Chord's, never from the report) and a `seq` the server keeps
 (`store.ts` `fence`); then `FactsPublisher` writes the session's World row facts if they changed. The worker stays up
-while a run or a Durable sleep is armed. Whenever the runner changes, the start pass sweeps data of sessions with no A
-row and starts each session whose row reports work or a wake (`SessionStart`). Other plugins' server code lists sessions
-through a Selection of `SessionWorkspace` held as the server (the backup's `LiveSessions`, target §9); nothing there
-starts a worker.
+while Durable has a task that can run or a sleep is armed. A's row is `pending` (its index column) while it reports a
+conversation at work (`busy`), a task Durable can run (`active`, the harness's `wake().active`: also work outside a run,
+such as a compaction asked by hand on an idle conversation or a background one that outlived its run) or a wake
+(`wakeAt`). Whenever the runner changes, the start pass sweeps data of sessions with no A row and starts each pending
+session (`SessionStart`), so such a compaction resumes after a restart without anyone opening the session (resumed, it
+asks for its summary again). A session whose machine is gone is retried at every pass, as a busy one is. Other
+plugins' server code lists sessions through a Selection of `SessionWorkspace` held as the server (the backup's
+`LiveSessions`, target §9); nothing there starts a worker.
 
 ### Searching transcripts
 
@@ -249,8 +253,13 @@ Durable's manual compaction, started once the harness is ready and answered once
 "Nothing to compact yet" when there was nothing to cut, and with the error when its summary failed (else the
 transcript's marker would just go); one asked by hand at a time per conversation (a second meanwhile refused "A
 compaction is already running"); the summary placed at once when idle, else at the run's next step;
-`hand-compaction.ts`). One local object per
-conversation follows Durable's view and its `ReturnsDoc` once, however many people read them. Its contract is at version 9: a page's holder
+`hand-compaction.ts`) and `cancelCompaction({ task })` (Stop: a running compaction by its task in `pi.live`'s
+`compactions`, `compaction-cancel.ts`: a background or hand-asked one aborted alone (`abortTask`; the run goes on, a
+waiting `compact` answers as for any aborted one), a blocking one, which its run waits for and which aborted alone would
+fail the run, by stopping the conversation as Stop does (the run "Stopped", a hand-asked compaction with it); one no
+longer listed is left as it ended; an automatic one cancelled may start again at the run's next step, as in pi). One
+local object per conversation follows Durable's view and its `ReturnsDoc` once, however many people read them. Its
+contract is at version 10: a page's holder
 built against an older version gets `contract_mismatch` and reloads.
 
 **Only its sender takes a queued input back** (`withdraw` checks the queued item's author against the caller, by
@@ -335,7 +344,11 @@ no run holds the step, it says the run isn't there. Live thinking stays on the r
 A run's line and a compaction's marker are each one element from their live start to their committed end (Elanor: else
 the line doesn't roll and the end isn't announced): both are keyed by the row before them (`afterKey`), so the live
 tail's `working` row ("Working…" before the first step, a thought streaming) and `compacting` row ("Compacting
-context…") carry the key their committed row takes. While the agent works, the last committed activity is its run's
+context…", with its task) carry the key their committed row takes. A running compaction's marker has one control for a
+reader with Stop, "· Cancel" (Elanor's `Marker.Action`, named "Cancel compaction"; Max's Marker spec), which calls
+`cancelCompaction` with its row's task: the marker goes with nothing in its place (a blocking one's run shows
+"Stopped"); one that ended meanwhile shows "Context compacted" only when it placed a summary, one that failed or had
+nothing to cut just goes; a failure of the cancel is said above the composer's field, as a Stop's. While the agent works, the last committed activity is its run's
 line (`goingRow`,
 `RunState`): `going`, showing the streaming answer's steps before its text itself, until that answer has words, which
 end the run (`answered`: quiet, its summary); a run ended by an answer of only thinking stays settled. The line rolls
@@ -477,12 +490,14 @@ carried page by page to the conversation's start.
   app's frame wrap their conversation in it, the start screen its block (`attach-drop.tsx`).
 
 **The folder picker** (`LocationPicker`, target §18; its words `LocationWords`): one component wherever a machine and
-folder are chosen, the start screen (`look="phrase"`: "webshop on 🖥 build-box", the folder by its name, "Home" for a
-home, its full path in a tooltip and the words' description; picked for one session's make only: a pick never changes
+folder are chosen, the start screen (`look="phrase"`: the folder's path below the home, "at <machine>" after it off This device,
+"~/code/webshop" or "~/code/webshop at build-box", its full path in a tooltip and the words' description; picked for one session's make only: a pick never changes
 the Defaults it starts from), a project's make step, the session defaults' rows
 and where backups go (settings rows). The start screen and the session defaults pick a `LocationChoice`
-(`takes: "choice"`): the location page offers "New scratch folder" first on the machine shown, and the words say
-"Scratch folder" ("a scratch folder" in a phrase; `null` one on This device); a project's folder, where backups go and
+(`takes: "choice"`): the location page offers "Scratch folder" first on the machine shown, and the words say
+"Scratch folder" ("a scratch folder" in a phrase, "on build-box" after it off This device; `null` one on This device);
+the place's own location (`preset`: the start screen's project folder; for a session's moves the nearest defaults'
+folder, `location-preset.ts`) comes first in a group of its own, the way back to it; a project's folder, where backups go and
 a session's move pick folders only. A move's dialog offers no folder where the destination's default is a scratch
 folder (`follow-folder.ts`). A press opens the command menu (the commands plugin's `useOpenCommandMenu`) on
 the location page, the one Change location… and Change default location… answer: the machine a chip in the menu's

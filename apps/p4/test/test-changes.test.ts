@@ -1,10 +1,10 @@
 // What a change needs tested (`scripts/test-changes.ts`): every browser file for a change of the base, Chord, Durable,
 // shared test code or p4's dependencies; else a changed plugin's own browser files and their importers, found through
-// the import graph; and whether Chord's suite runs.
+// the import graph; never the hot-swap probe's (the whole suite runs them); and whether Chord's suite runs.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { browserSelection, chordSuite, importsOf } from "../scripts/test-changes.ts";
+import { browserSelection, chordSuite, importsOf, perChange } from "../scripts/test-changes.ts";
 
 /** A small p4: the files' sources by path. */
 const SOURCES: Readonly<Record<string, string>> = {
@@ -17,6 +17,7 @@ const SOURCES: Readonly<Record<string, string>> = {
 	"test/page-tools.ts":
 		'import { thing } from "../plugins/things/contract.ts";\nimport { x } from "../src/api/v1/index.ts";',
 	"test/until.ts": "export const until = 1;",
+	"test/hot-swap-idle.test.ts": 'import { BROWSER_SKIP } from "@earendil-works/p4/v1/testing";',
 };
 const BROWSER = Object.keys(SOURCES).filter((file) => file.endsWith(".test.ts"));
 const source = (path: string): string | undefined => SOURCES[path];
@@ -55,6 +56,17 @@ describe("the browser files a change runs", () => {
 			"plugins/chrome/test/menu.test.ts": "imports plugins/layout/contract.web.ts (plugin layout changed)",
 			"plugins/files/test/drop.test.ts": "changed",
 		});
+	});
+
+	it("never take the hot-swap probe's: a plugin's change or their own edit leaves them to the whole suite", () => {
+		const selection = browserSelection(
+			["apps/p4/plugins/markdown-documents/server.ts", "apps/p4/test/hot-swap-idle.test.ts"],
+			BROWSER,
+			source,
+		);
+		assert.ok(selection.kind === "some");
+		assert.equal(selection.files.has("test/hot-swap-idle.test.ts"), false);
+		assert.equal(perChange("test/hot-swap-idle.test.ts"), false, "nor every browser file's run");
 	});
 
 	it("are none for a change outside p4's code", () => {

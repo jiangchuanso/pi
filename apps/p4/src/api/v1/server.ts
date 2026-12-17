@@ -26,6 +26,7 @@ import type { PluginSources } from "../../plugin-sources/plugin-sources.ts";
 import type { StartCheck } from "../../start-check.ts";
 import type { Session } from "./index.ts";
 import type { FolderPath, PluginName, SessionId, SignInId } from "./shared/ids.ts";
+import type { MadePlugin, NewPluginArgs } from "./shared/new-plugin.ts";
 import type { PluginOrigin } from "./shared/plugin-manifest.ts";
 import type {
 	ApplyRecord,
@@ -92,6 +93,9 @@ export { getBuiltinModelDataGeneratedAt } from "@earendil-works/pi-ai/providers/
 // OpenRouter's per-key model list over a catalog, without loading the provider or its model data: a login's own catalog
 // (the providers plugin's account catalogs).
 export { personalizeOpenRouterCatalog } from "@earendil-works/pi-ai/providers/openrouter-user-models";
+// The page a browser lands on after an OAuth redirect, as pi-ai's own sign-ins show it: Auth's callback and every other
+// return a plugin serves look the same.
+export { OAUTH_PAGE_STYLE, type OAuthPageOptions, oauthPageHtml } from "@earendil-works/pi-ai/utils/oauth-page";
 export * from "@earendil-works/pi-durable";
 // Durable's environments, for server code that works with a machine's files (a machine's host, the backup's folder
 // target and its data directory).
@@ -309,8 +313,8 @@ export {
 	writeBlock,
 } from "../../things/policy.ts";
 export { sameRuns, type ThingRuns } from "../../things/policy-compile.ts";
-export { policySnapshot } from "../../things/policy-serve.ts";
-export { serveRequestTypes } from "../../things/request-server.ts";
+export { effectsOpen, policySnapshot } from "../../things/policy-serve.ts";
+export { raiseAsServer, serveRequestTypes } from "../../things/request-server.ts";
 export type { Requirement } from "../../things/requires.ts";
 export { serveSelections } from "../../things/selection-list.ts";
 export {
@@ -334,7 +338,14 @@ export {
 	thingServer,
 	workspaceServer,
 } from "../../things/thing-server.ts";
-export { keyedThingId, makeThing, makeWorkspace, setRowFacts, thingIdFor } from "../../things/things-object.ts";
+export {
+	keyedThingId,
+	makeThing,
+	makeWorkspace,
+	setRowFacts,
+	thingIdFor,
+	thingNamed,
+} from "../../things/things-object.ts";
 // `/v1`'s, here too: a server facet checks its own trust boundaries with it, as every host does.
 export { checkValue } from "./shared/check-value.ts";
 export * from "./shared/control.ts";
@@ -476,6 +487,13 @@ export type ServerRuntime = {
 	/** The background server's log file: its output and its supervisor's lines (`p4 paths`' `log`). */
 	readonly log: string;
 	/**
+	 * Writes a plugin repository on the server's machine against this p4 (`p4 plugin new`'s scaffold, the control
+	 * plugin's `plugin-new` and the agents' `new`): its folder new, outside every plugin root of every Pi of this machine
+	 * (`~/…` read in `home`), its name no plugin's of this Pi. Refused (`invalid`) as the scaffold refuses, all or
+	 * nothing; answers the folder's real path and the files written.
+	 */
+	newPlugin(request: NewPluginArgs, context: Context): Promise<MadePlugin>;
+	/**
 	 * Closes every open link of sign-in `signIn` (the base records each signed-in person's link under its
 	 * sign-in before any hook sees it): the sign-in plugin calls it after deleting the sign-in's row.
 	 */
@@ -605,8 +623,8 @@ export type WorkerPluginsReport =
 // Version 6: `config`; version 7: `plugins.change` and `plugins.owed`; version 8: `plugins.rows`, `plugins.applied` and the
 // judged `plugins.discovery`; version 9: `plugins.sources`; version 10: `configDir` removed (a plugin reads its own
 // config file through `configFile`); version 11: `plugins.policy`; version 12: `excluded`; version 13:
-// `plugins.projection`; version 14: `plugins.recheck`.
-export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 14 });
+// `plugins.projection`; version 14: `plugins.recheck`; version 15: `newPlugin`.
+export const ServerRuntime = defineRegistry<never, ServerRuntime>("pi.server-runtime", { version: 15 });
 
 /**
  * A started session worker as the route gets it: the link to its host, and what to do when the route does not take that

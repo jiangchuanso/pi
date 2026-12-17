@@ -42,7 +42,8 @@ function missing(module: object, surface: object): string[] {
 describe("the entry points", () => {
 	it("`/v1`: Chord's plugin surface less its definers of names, pi-schema's root, and p4's own names", () => {
 		// A plugin names what it declares through `plugin()` (target §2, "Names"); the base declares its `pi.` names with
-		// Chord's definers directly. A hold's followed members are the base's to work out (`read`, `held.ts`).
+		// Chord's definers directly. A hold's followed members are the base's to work out (`read`, `held.ts`). A page's
+		// reload state is the base's (hot swap): Chord's reader hooks and the base's held store settle by themselves.
 		assert.deepEqual(missing(v1, chord), [
 			"defineColumns",
 			"defineDocument",
@@ -53,6 +54,7 @@ describe("the entry points", () => {
 			"followedNames",
 			"hostKind",
 			"local",
+			"reloadState",
 			"remote",
 		]);
 		assert.deepEqual(missing(v1, schema), []);
@@ -182,8 +184,10 @@ describe("the entry points", () => {
 			"ProviderCompatSchema",
 			"PublicOrigin",
 			"QUERY_MAX",
+			"Question",
 			"RUNGS",
 			"RecheckAnswer",
+			"Request",
 			"RequestInbox",
 			"RequestInboxPage",
 			"RequiredWhy",
@@ -266,14 +270,18 @@ describe("the entry points", () => {
 			"configSourceText",
 			"contribute",
 			"covers",
+			"custom",
+			"dashedNameWarning",
 			"defineSummary",
 			"described",
 			"editor",
 			"epochNow",
 			"epochOf",
 			"epochPlus",
+			"everyone",
 			"evolveInterface",
 			"fileUrlPath",
+			"first",
 			"foldName",
 			"forgetSignIn",
 			"formatBytes",
@@ -288,6 +296,7 @@ describe("the entry points", () => {
 			"kindOfAgent",
 			"lastName",
 			"lastSeparator",
+			"majority",
 			"manifestFields",
 			"marked",
 			"matches",
@@ -306,6 +315,7 @@ describe("the entry points", () => {
 			"pathSegments",
 			"plugin",
 			"pluginPathOf",
+			"quorum",
 			"reaches",
 			"reportError",
 			"reportWarning",
@@ -376,6 +386,7 @@ describe("the entry points", () => {
 			"McpTimeoutError",
 			"NEW_AGENTS",
 			"NodeExecutionEnv",
+			"OAUTH_PAGE_STYLE",
 			"OAuthError",
 			"OneThing",
 			"OwnerAccess",
@@ -432,6 +443,7 @@ describe("the entry points", () => {
 			"crossedReport",
 			"defineConfigFile",
 			"documentSource",
+			"effectsOpen",
 			"envPathsOn",
 			"forgetHostKey",
 			"getBuiltinModelDataGeneratedAt",
@@ -450,6 +462,7 @@ describe("the entry points", () => {
 			"matchesHash",
 			"mcpNamespace",
 			"newToken",
+			"oauthPageHtml",
 			"openNodeSqliteDatabase",
 			"openProcess",
 			"openTerminal",
@@ -465,6 +478,7 @@ describe("the entry points", () => {
 			"processLock",
 			"pullSession",
 			"radiusGateway",
+			"raiseAsServer",
 			"readPluginFile",
 			"readShippedDoc",
 			"remoteUploadsDir",
@@ -492,6 +506,7 @@ describe("the entry points", () => {
 			"thingAs",
 			"thingIdFor",
 			"thingInterface",
+			"thingNamed",
 			"thingServer",
 			"uncrossed",
 			"uncrossedReport",
@@ -570,13 +585,16 @@ describe("the entry points", () => {
 
 	it("`/v1/web`: Chord's React bindings, the icons, and p4's own names", () => {
 		// Chord's hooks over a raw reference stay out: page code holds through `useHeld` and reads its `Held`. Its host
-		// provider is Chord React's, which the base's page host renders under; its store watcher the base's own.
+		// provider is Chord React's, which the base's page host renders under; its store watcher the base's own. Its settle
+		// after a reload (hot swap) too: Chord's reader hooks and the base's held store settle by themselves, and the page
+		// mounts its UI anew at each apply's end (target section 21, "Plugins").
 		assert.deepEqual(missing(web, react), [
 			"HostProvider",
 			"useHold",
 			"useLive",
 			"usePageState",
 			"useRefState",
+			"useSettled",
 			"watchStore",
 		]);
 		// Chord's names target §2 promises by name: a reference's events while a component is mounted.
@@ -626,6 +644,8 @@ describe("the entry points", () => {
 			"HowToVoteIcon",
 			"InfoIcon",
 			"InkEraserIcon",
+			"KeepIcon",
+			"KeepOffIcon",
 			"KeyIcon",
 			"KeyboardArrowDownIcon",
 			"KeyboardIcon",
@@ -878,7 +898,7 @@ describe("the entry points", () => {
 		]);
 	});
 
-	it("`/v1/testing`: plugin tier, test server, worker scripts, harness, browser driver, people, ids, places, waits, kind server, things store, page world, other plugins' facets, a target's full address", () => {
+	it("`/v1/testing`: plugin tier, test server, worker scripts, harness, browser driver, people, ids, places, waits, kind server, things store, page world, other plugins' facets, a target's full address, the hot-swap probe", () => {
 		assert.deepEqual(own(testing), [
 			"BROWSER_SKIP",
 			"Browser",
@@ -892,6 +912,7 @@ describe("the entry points", () => {
 			"builtInPlugin",
 			"callAnswer",
 			"callsAnswer",
+			"hotSwapProbe",
 			"ids",
 			"kindServer",
 			"machineConnectorCases",

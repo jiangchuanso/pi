@@ -316,10 +316,10 @@ Settings](https://linear.app/earendil/issue/ERNDL-1666), planned.
 in one order: the manifest's rules (`PluginSelection.judge`), the plugin sources' verdict (ERNDL-1737's place), the
 required set (`requiredVerdict`, `src/required-plugins.ts`, target §21 "Required plugins": its refusal fails the
 discovery; a targeted apply's scope reaches it in its discovery's context, `TARGETED_APPLY`), the
-identity a change's targeted apply was made for (`src/captured-identity.ts`: each owed plugin's folder and the other
-folders claiming its name, captured after the change's write and carried in that apply's context alone; a name held or
-claimed otherwise now refuses the discovery, nothing built; a scope refused at the capture rolls nothing out; Check
-again's, `src/recheck.ts`, the folders it took, carried as `CAPTURED`, refused the same way), then the
+identity a targeted apply was made for (`src/captured-identity.ts`: for each target, a switch's owed plugin by its
+name or Check again's folder, the folder holding it and the other folders claiming its name, captured when the apply
+is asked for and carried in that apply's context alone; a target held or claimed otherwise now refuses the discovery,
+nothing built; a target refused at the capture rolls nothing out), then the
 switches (`selectionOf`, `src/plugin-switches.ts`:
 the stored switches, the Pi's `pi.json` `plugins.off` and `plugins.on` live, the device policy's deny as the start read
 it). Each `pi.json` state the reader publishes queues a turn of the change queue, which takes the newest generation then
@@ -428,9 +428,14 @@ change still stands (the record's layer and request the effective ones). On Wind
 removal, a drop, a relink) waits for the next start, recorded as the pending change with the layer it is for. A link
 already pointing where it should is no change. Only repositories whose link changed are owed; the queue's rollout
 delivers them. The owner's way to them is the control plugin's `pi.control.sources` (target-api §21, "Plugin
-sources"), with `p4 plugin install|remove|update|retry|check-updates|sources` and the agents' tools on top. The rest
-(the required plugins' part of the candidate check, the selection's part, the start's device-policy installs):
-[ERNDL-1737 Install plugins from npm, git or a local folder](https://linear.app/earendil/issue/ERNDL-1737), planned. The
+sources"), with `p4 plugin install|remove|update|retry|check-updates|sources` and the agents' tools on top; `p4 plugin
+new` and the agents' `new` add a scaffolded repository through the same add (`ServerRuntime.newPlugin`, then `add`:
+`plugins/control/new-plugin.ts`). The rest (the required plugins' part of a change's candidate check, the selection's
+part): [ERNDL-1737 Install plugins from npm, git or a local folder](https://linear.app/earendil/issue/ERNDL-1737),
+planned. The start installs and links the device policy's own sources before discovery (`SourcesBase.prepare`),
+refusing the start (`SourcesRefused`) for one it can't install with no earlier copy of the device policy's serving; a
+provisional one that would break the set goes back to its earlier copy before anything loads, and one whose plugins
+fail to load is marked so the next start serves the earlier copy. The
 Plugins page's source parts are the chrome's (target-api §21, "Plugin sources").
 
 ## The API surface

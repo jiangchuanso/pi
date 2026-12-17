@@ -291,12 +291,12 @@ echo "smoke: a session's worker ran the copy's worker bundle on its Node, fitted
 # - "under a nested install too" installs the release again from its tarballs with npm: a test of npm's layouts, not
 #   of this install. Neither is here: the tarballs are removed after the build (install-pieces.ts), and the bare PATH
 #   has no npm.
-# - "ships the base's docs agents read", for now: docs/target-api.md is past the reader's 1 MiB (PLUGIN_TEXT_MAX), so
-#   the app ships until it is back under it (owner, 2026-12-16).
+# - "`p4 plugin new --p4`" makes a plugin against a local release's tarballs and installs it with npm: none here
+#   either (`--p4` reads `install/package.json` of a `release:p4:local` folder).
 (cd "$p4_dir" && bounded 1800 env -i HOME="$work/home" PATH="$(dirname "$node"):/usr/bin:/bin:/usr/sbin:/sbin" \
 	TMPDIR="$work/tmp" P4_RELEASE="$copy/p4" "$node" --conditions=source --disable-warning=ExperimentalWarning --test \
 	--test-concurrency=1 --test-timeout=900000 --test-force-exit \
 	--test-skip-pattern="forks a session's worker" --test-skip-pattern="under a nested install too" \
-	--test-skip-pattern="ships the base's docs agents read" \
+	--test-skip-pattern="own \`p4 plugin new --p4\`" \
 	"test/release/release.test.ts")
 echo "smoke: the release test passed against the copy"

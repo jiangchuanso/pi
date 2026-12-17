@@ -163,8 +163,8 @@ const APPLIES_ONLY_BELOW: readonly Mutation[] = [
 	{
 		rule: "appliesOnlyBelow: a thing's Settings face offers Override here only where makes offers the kind",
 		file: "plugins/things/thing-settings.tsx",
-		find: "&& !row.hidden && makes !== undefined && mayMake(makes, { name: row.kind });",
-		replace: "&& !row.hidden;",
+		find: "const offered = !row.hidden && makes !== undefined && mayMake(makes, { name: row.kind });",
+		replace: "const offered = !row.hidden;",
 		tests: ["plugins/things/test/thing-row-sheet.test.ts"],
 		fails: "no Override here on its Settings face",
 	},
@@ -918,16 +918,16 @@ const MOVED_IN: readonly Mutation[] = [
 	{
 		rule: "a contract declared linger: false is given back at the turn's end (page audit M3)",
 		file: "src/api/v1/web/held-store.ts",
-		find: "\t\tif (!lingers(entry.Type)) {\n",
-		replace: "\t\tif (false) {\n",
+		find: "\t\tif (!lingers(entry.Type) || !this.#takenSinceApply(entry)) {\n",
+		replace: "\t\tif (!this.#takenSinceApply(entry)) {\n",
 		tests: ["test/held-hooks.test.tsx"],
 		fails: "the counted reference given back",
 	},
 	{
 		rule: "a linger: false reference taken again in the turn is kept (page audit M3)",
 		file: "src/api/v1/web/held-store.ts",
-		find: "\t\t\t\tif (entry.users === 0 && this.#current(entry) === entry) this.#release(entry);\n",
-		replace: "\t\t\t\tif (this.#current(entry) === entry) this.#release(entry);\n",
+		find: "\t\t\t\tif (entry.users === 0 && !this.#lingering.has(entry) && this.#current(entry) === entry)\n",
+		replace: "\t\t\t\tif (!this.#lingering.has(entry) && this.#current(entry) === entry)\n",
 		tests: ["test/held-hooks.test.tsx"],
 		fails: "the replayed mount kept the counted reference",
 	},
@@ -966,8 +966,8 @@ const MOVED_IN: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1271 moved-in: useMessageText answers one function per language (in a browser)",
 		file: "src/things/texts.ts",
-		find: "return useCallback((message: MessageData) => messageText(message, language), [language]);",
-		replace: "return (message: MessageData) => messageText(message, language);",
+		find: "return useMemo(() => (message: MessageData) => messageText(message, state.read()), [state, language]);",
+		replace: "return (message: MessageData) => messageText(message, state.read());",
 		tests: [HOOKS.texts],
 		fails: "a render keeps both functions",
 	},
@@ -7283,8 +7283,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a write's check reads an uninstalled kind's recorded ticks through its step",
 		file: "src/things/checks.ts",
-		find: "const kinds = now.kinds((kind) => reads.forms.get({ kind })?.ticks);",
-		replace: "const kinds = now.kinds(() => undefined);",
+		find: "(this.#s.interfaces())(policy)((kind) => reads.forms.get({ kind })?.ticks);",
+		replace: "(this.#s.interfaces())(policy)(() => undefined);",
 		tests: ["test/things/admission.test.ts"],
 		fails: "no mark test",
 	},
@@ -7636,8 +7636,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a thing from above's Edit where it lives keeps its element while the face's lines settle",
 		file: "plugins/things/thing-settings.tsx",
-		find: "<EditWhereItLives from={row.from} thing={row.thing} />",
-		replace: "<EditWhereItLives from={row.from} key={String(hide === undefined)} thing={row.thing} />",
+		find: "\t\t\t<EditWhereItLives\n\t\t\t\tfrom={row.from}\n",
+		replace: "\t\t\t<EditWhereItLives\n\t\t\t\tkey={String(hide === undefined)}\n\t\t\t\tfrom={row.from}\n",
 		tests: ["plugins/coding/test/back-stack.stand-ins.test.tsx"],
 		fails: "the link's click landed",
 	},
@@ -8434,12 +8434,98 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "only the role places asking for the refused kind",
 	},
 	{
-		rule: "Inbox counts only eligible people who have not replied",
+		rule: "Requests refuse the second of two racing answers",
 		file: "src/things/request-store.ts",
-		find: "if (!member.eligible || member.reply !== null) continue;",
-		replace: "if (!member.eligible) continue;",
+		find: '\t\tif (row.outcome !== null)\n\t\t\tthrow invalid("args", "This request is already settled.", { message: messages.message("requestSettled") });\n',
+		replace: "",
+		tests: ["test/things/request-answer.test.ts"],
+		fails: 'assert.ok(lost.status === "rejected")',
+	},
+	{
+		rule: "Requests close on ancestor archive",
+		file: "src/things/store.ts",
+		find: "if (workspaces.length > 0) await requests.departing(tx, new Set(workspaces), []);",
+		replace: "if (workspaces.length > 0) await requests.departing(tx, new Set([args.workspace]), []);",
+		tests: ["test/things/request-lifecycle.test.ts"],
+		fails: "description: 'Ship now?'",
+	},
+	{
+		rule: "Requests look up departing places in one batch",
+		file: "src/things/request-store.ts",
+		find: `const at = query(Requests)
+				.where((r) => and(inArray(r.workspace, places), eq(r.closedAt, NO_TIME)))
+				.orderBy((r) => r.workspace, "asc");
+			for await (const { request } of tx.rows(this.#rows, at)) closings.set(request, "place-gone");`,
+		replace: `for (const workspace of places) {
+				const at = query(Requests).where((r) => and(eq(r.workspace, workspace), eq(r.closedAt, NO_TIME)));
+				for await (const { request } of tx.rows(this.#rows, at)) closings.set(request, "place-gone");
+			}`,
+		tests: ["test/things/plans.test.ts"],
+		fails: "archive: two Requests departure probes for the whole subtree",
+	},
+	{
+		rule: "Requests give custom rules a final decision at expiry",
+		file: "src/things/request-store.ts",
+		find: 'if (row.rule.kind === "custom") {',
+		replace: 'if (row.rule.kind !== "custom") {',
+		tests: ["test/things/request-lifecycle.test.ts"],
+		fails: "votes: 1",
+	},
+	{
+		rule: "Requests keep the original majority threshold after person removal",
+		file: "src/things/request-rules.ts",
+		find: "const needed = Math.floor((addressees.length + removed) / 2) + 1;",
+		replace: "const needed = Math.floor(addressees.length / 2) + 1;",
+		tests: ["test/things/request-lifecycle.test.ts"],
+		fails: "outcome: null",
+	},
+	{
+		rule: "Requests refuse removed people as askers",
+		file: "src/things/request-store.ts",
+		find: `		if (by.kind === "person" && reads.c.persons.get({ person: by.person }) === undefined)
+			throw invalid("args", \`things: the asker \${by.person} is no longer a person here\`, {
+				message: messages.message("requestAskerUnavailable"),
+			});
+`,
+		replace: "",
+		tests: ["test/things/request-raise.test.ts"],
+		fails: "Missing expected rejection",
+	},
+	{
+		rule: "The actionable Inbox only includes eligible people who have not replied",
+		file: "src/things/request-store.ts",
+		find: "if (!member.eligible || member.reply !== null) return undefined;",
+		replace: "if (!member.eligible) return undefined;",
 		tests: ["test/things/request-inbox.test.ts"],
 		fails: "only the unanswered eligible row is actionable",
+	},
+	{
+		rule: "The actionable Inbox cursor requires another eligible row",
+		file: "src/things/request-store.ts",
+		find: `			const item = await this.#actionable(tx, member, now);
+			if (item === undefined) continue;
+			if (rows.length === limit) return { rows, next: rows.at(-1)!.request };`,
+		replace: `			if (rows.length === limit) return { rows, next: rows.at(-1)!.request };
+			const item = await this.#actionable(tx, member, now);
+			if (item === undefined) continue;`,
+		tests: ["test/things/request-inbox.test.ts"],
+		fails: "the cursor needs another actionable row",
+	},
+	{
+		rule: "An open custom request needs its registered resolver to be actionable",
+		file: "src/things/request-type.ts",
+		find: '\t\t\tif (rule.kind === "custom") customRuleOf(value);\n',
+		replace: "",
+		tests: ["test/things/request-inbox.test.ts"],
+		fails: "the removed resolver excludes the old request from count",
+	},
+	{
+		rule: "Inbox count reads saved replies only when the form version needs migration",
+		file: "src/things/request-store.ts",
+		find: "\tif (row.version === type.version) return form;\n",
+		replace: "",
+		tests: ["test/things/request-inbox.test.ts"],
+		fails: "a current reply does not add recipient reads to count",
 	},
 	{
 		rule: "Inbox applies tally visibility to individual replies",

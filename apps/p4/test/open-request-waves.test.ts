@@ -17,17 +17,18 @@
 // as the view goes: its last word, a call the page doesn't wait on to draw), "+ New here" 1 (the place's things
 // list an override kind's offer reads); Pi opens with nothing there, so its places draw their own views. Every built-in
 // plugin is in, the coding plugin too: the chrome reads only page-wide holds (the `Apps` registry, Pi, `DefaultApp`),
-// so it adds no wave to a reload or a typed link. Counted separately on Anna's loads: the defaults commands' one
-// `RolePlaces` hold, which can add a background wave (3 total on reload, 4 on a typed link; see `annasLoad`).
+// so it adds no wave to a reload or a typed link. Copy link's `PublicOrigin` is held once in the page's first wave,
+// never again on opening either document. Counted separately: the defaults commands' one `RolePlaces` hold on Anna's
+// loads (`annasLoad`), which draws nothing and may share a wave with the view or send one of its own.
 // A place's Settings face in the coding app (its piece `~settings`, moved to in the document): a project needs its
-// settings lists and the kinds together in one wave, Back and opening it again none.
+// lists, kinds and file policy together in one wave, Back and opening it again none.
 // Pi's owner, present in Pi with its seeded session defaults: the page-wide defaults commands list them through
 // `PI_WORKSPACE` in the first wave, the defaults thing its row names a wave later (a thing's id comes from its list).
 // Skipped without `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/p4/v1";
+import { BACKGROUND_CONTEXT as context, PublicOrigin } from "@earendil-works/p4/v1";
 import { Project } from "@earendil-works/p4/v1/coding";
 import {
 	BROWSER_SKIP,
@@ -217,7 +218,7 @@ async function waves(page: OpenedPage, action: string, shown: string): Promise<n
 	const mark = await b.evaluate<number>(`(() => { const at = window.__frames.length; ${action}; return at; })()`);
 	await b.wait(shown);
 	await b.wait(QUIET);
-	return counted(await b.evaluate<Frame[]>(`window.__frames.slice(${mark})`));
+	return heldPerWave(await b.evaluate<Frame[]>(`window.__frames.slice(${mark})`)).length;
 }
 
 /** A frame logged by `INSTRUMENT`: only a hold carries its text. */
@@ -253,27 +254,13 @@ async function annasLoad(page: OpenedPage, shown: string, path?: string): Promis
 	assert.equal(frames.filter(defaultsPlaces).length, 1, "one list of places for the defaults commands");
 	const firstAnswer = frames.findIndex((frame) => frame.dir === "in" && ANSWERS.has(frame.kind));
 	assert.ok(firstAnswer >= 0 && frames.findIndex(defaultsPlaces) > firstAnswer, "after the first wave");
-	return counted(frames.filter((frame) => !defaultsPlaces(frame)));
+	return heldPerWave(frames.filter((frame) => !defaultsPlaces(frame))).length;
 }
 
 /** What answers a request: what a request sent after it waited for (an `ack` or an event answers none). */
 const ANSWERS: ReadonlySet<string> = new Set(["bound", "state", "result", "failed", "error", "loading", "gone"]);
 
-/** The request waves of `frames` (see the file's head). */
-function counted(frames: readonly Frame[]): number {
-	let count = 0;
-	let arrived = false;
-	for (const frame of frames) {
-		if (frame.dir === "in") arrived ||= ANSWERS.has(frame.kind);
-		else if (frame.kind === "hold" || frame.kind === "follow" || frame.kind === "call") {
-			if (count === 0 || arrived) count += 1;
-			arrived = false;
-		}
-	}
-	return count;
-}
-
-/** The contracts `frames` held, wave by wave (see `counted`), as `pi.<plugin>.<name>` names. */
+/** The contracts `frames` held, wave by wave (see the file's head), as `pi.<plugin>.<name>` names. */
 function heldPerWave(frames: readonly Frame[]): string[][] {
 	const result: string[][] = [];
 	let arrived = false;
@@ -337,9 +324,13 @@ describe("request waves per open", { skip: BROWSER_SKIP }, () => {
 			seen.face = await waves(page, moveTo(`location.pathname + "/settings"`), face);
 			seen.backToDocument = await waves(page, "history.back()", drawn);
 			seen.backToTeam = await waves(page, "history.back()", workspace(tree.team));
+			// Open a second document in the same page. Copy link shares the page's first hold across both opens.
+			const second = pathTo([tree.pi, tree.team], `/t/${tree.documents[1]}?view=pi.markdown-documents.document`);
+			seen.second = await waves(page, moveTo(JSON.stringify(second)), drawn);
+			const held = heldPerWave(await page.browser.evaluate<Frame[]>("window.__frames"));
+			assert.ok(held[0]?.includes(PublicOrigin.name), "Copy link holds the public origin in the first wave");
+			assert.equal(held.flat().filter((name) => name === PublicOrigin.name).length, 1, "one hold across both opens");
 			// The document's address names its view: a reload holds it with the page's first holds.
-			await page.open(pathTo([tree.pi, tree.team], `/t/${tree.documents[1]}?view=pi.markdown-documents.document`));
-			await page.browser.wait(drawn);
 			seen.reload = await annasLoad(page, drawn);
 			// An address naming no view (a typed link): `Locate` decides the view, whose hold opens the text: 3.
 			seen.typed = await annasLoad(page, drawn, pathTo([tree.pi, tree.team], `/t/${tree.documents[2]}`));
@@ -356,6 +347,7 @@ describe("request waves per open", { skip: BROWSER_SKIP }, () => {
 				backToDocument: 1,
 				// The document's text session leaves as the view goes (its last word).
 				backToTeam: 1,
+				second: 2,
 				reload: 2,
 				typed: 3,
 				// What makes offers here and the things list an override kind's offer reads, held once it opens.
@@ -408,7 +400,7 @@ describe("request waves of a place's Settings face in the coding app", { skip: B
 		["desktop", DESKTOP],
 		["phone", PHONE],
 	] as const) {
-		it(`the project's settings load just the lists together, reopening sends nothing (${form})`, async () => {
+		it(`the project's settings load the lists, kinds and file policy together, reopening sends nothing (${form})`, async () => {
 			const { page, tree } = await annasPage(viewport);
 			try {
 				await page.open(pathTo([tree.pi, tree.team, tree.project]));
@@ -425,11 +417,16 @@ describe("request waves of a place's Settings face in the coding app", { skip: B
 				);
 				await b.wait(QUIET);
 				const held = heldPerWave(await b.evaluate(`window.__frames.slice(${mark})`));
-				// A plain Place is already in Settings. From a project's ordinary view only the lists are new, with the
-				// kinds the face reads its lists by (nothing on the project's view holds them: its start composer shows
-				// the first-login ask only once a send finds no model), never a hold per ancestor.
+				// From a project's ordinary view the face needs the lists, the kinds it groups them by and the locks
+				// that decide Hide. None needs another's answer or a hold per ancestor.
 				assert.deepEqual(held, [
-					["pi.things.invite-links", "pi.things.share-list", "pi.things.managed-things-list", "pi.things.kinds"],
+					[
+						"pi.things.invite-links",
+						"pi.things.share-list",
+						"pi.things.managed-things-list",
+						"pi.things.kinds",
+						"pi.things.file-policy",
+					],
 				]);
 				assert.equal(await waves(page, "history.back()", present("[data-coding-project]")), 0);
 				assert.equal(await waves(page, settings, present("[data-things-list]")), 0);

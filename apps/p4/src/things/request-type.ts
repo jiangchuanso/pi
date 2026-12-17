@@ -3,6 +3,7 @@
 import { invalid, type MessageData, obj, type Schema, type Static, schemaFingerprint } from "@earendil-works/chord";
 import { isJsonValue, type JsonValue } from "@earendil-works/chord/json";
 import { checkValue } from "../api/v1/shared/check-value.ts";
+import { messages } from "./messages.ts";
 import type { RequestOutcome, RequestTallyVisibility } from "./request-contract.ts";
 import {
 	first,
@@ -100,20 +101,41 @@ export function defineRequest<const I extends Schema, const A extends Schema, R>
 	// Input was checked by inputAt; its schema is the declaration's I.
 	const ruleOf = (value: JsonValue) =>
 		typeof resolve === "function" ? resolve(value as Static<I>) : (resolve ?? first());
+	const customRuleOf = (value: JsonValue) => {
+		const current = ruleOf(value);
+		if (current.kind !== "custom")
+			throw invalid("args", `${name}: its custom resolver is unavailable`, {
+				message: messages.message("requestNotReadable"),
+			});
+		return current;
+	};
 	const read = (
-		field: string,
+		field: "input" | "answer" | "result",
 		schema: Schema,
 		value: unknown,
 		from: number,
 		migration?: (old: JsonValue, version: number) => unknown,
 	): JsonValue => {
-		if (!isJsonValue(value)) throw invalid("args", `${name}: ${field} must be JSON`);
+		const invalidValue =
+			from !== version || field === "result"
+				? "requestNotReadable"
+				: field === "answer"
+					? "requestAnswerInvalid"
+					: "requestInputInvalid";
+		if (!isJsonValue(value))
+			throw invalid("args", `${name}: ${field} must be JSON`, {
+				message: messages.message(invalidValue),
+			});
 		if (from > version || (from < version && migration === undefined))
-			throw invalid("args", `${name}: cannot read ${field} version ${from} at ${version}`);
+			throw invalid("args", `${name}: cannot read ${field} version ${from} at ${version}`, {
+				message: messages.message("requestNotReadable"),
+			});
 		const current = from === version ? value : migration!(value, from);
 		const problem = checkValue(schema, current);
 		if (problem !== undefined || !isJsonValue(current))
-			throw invalid("args", `${name}: invalid ${field}${problem === undefined ? "" : ` at ${problem}`}`);
+			throw invalid("args", `${name}: invalid ${field}${problem === undefined ? "" : ` at ${problem}`}`, {
+				message: messages.message(invalidValue),
+			});
 		return current;
 	};
 	return {
@@ -138,17 +160,19 @@ export function defineRequest<const I extends Schema, const A extends Schema, R>
 			return rule.kind === "custom" ? { kind: "custom" } : rule;
 		},
 		ruleAt: (value, rule, from) => {
+			if (rule.kind === "custom") customRuleOf(value);
 			if (rule.kind !== "majority" || from === version) return rule;
 			const field = migrate?.majorityField?.(rule.field, from) ?? rule.field;
 			const current = ruleOf(value);
 			if (current.kind !== "majority" || current.field !== field)
-				throw invalid("args", `${name}: its original majority field needs a migration`);
+				throw invalid("args", `${name}: its original majority field needs a migration`, {
+					message: messages.message("requestNotReadable"),
+				});
 			return majority(field);
 		},
 		decide: (value, rule, tally) => {
 			if (rule.kind !== "custom") return resolveRequest(rule, tally);
-			const current = ruleOf(value);
-			if (current.kind !== "custom") throw invalid("args", `${name}: its custom resolver is unavailable`);
+			const current = customRuleOf(value);
 			// Every answer in the tally was read through this declaration's schema.
 			const result = current.decide(tally as RequestTally<Static<A>>);
 			if (result === undefined) return undefined;

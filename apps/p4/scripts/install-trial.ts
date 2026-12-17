@@ -240,12 +240,12 @@ if (import.meta.main) {
 
 	// p4's release test against the build, on its Node, with test:release's flags (as apps/p4-mac/scripts/smoke-app.sh
 	// runs it against the Mac app). Skipped: "under a nested install too" installs the build's package.json again with
-	// npm, and the build has neither; "forks a session's worker" finds the server's children through /proc, which only
-	// Linux has (the worker ran above). For now also "ships the base's docs agents read": docs/target-api.md is past the
-	// reader's 1 MiB (PLUGIN_TEXT_MAX), so the Mac app and Pi Roam ship until it is back under it (owner, 2026-12-16).
+	// npm, and the build has neither; "`p4 plugin new --p4`" makes a plugin against a local release's tarballs
+	// (`install/package.json` beside them), which the build is not; "forks a session's worker" finds the server's
+	// children through /proc, which only Linux has (the worker ran above).
 	const skipped = [
 		"under a nested install too",
-		"ships the base's docs agents read",
+		"own `p4 plugin new --p4`",
 		...(process.platform === "linux" ? [] : ["forks a session's worker"]),
 	];
 	await bounded(

@@ -12,13 +12,14 @@
 	 * one icon and its gap per level, so a child's lead or name starts under its parent's name. Resolved on each row
 	 * (`:is(.line, .quiet)` below): `--rail-depth` is its block's (rail-sections.tsx `Nested`). */
 	--rail-step: calc(var(--semantic-dimension-size-icon) + var(--semantic-dimension-space-control-gap-large));
-	/* A row's own padding inside its fill: more at its start than at its end, so a name stands clear of the selection's
-	 * edge. "+ New" and the search field start their content at the same column. */
+	/* A row's own padding inside its fill. "+ New", the search icon and the results use the same content column. */
 	--rail-row-start: calc(
 		var(--semantic-dimension-space-control-padding-inline-small) +
 		var(--semantic-dimension-space-padding-small)
 	);
 	--rail-row-end: var(--semantic-dimension-space-control-padding-inline-small);
+	/* Space separating a labelled group (Pinned, Global) from the tree's rows. */
+	--rail-group-gap: calc(var(--semantic-dimension-space-gap-small) + var(--semantic-dimension-space-gap-x-small));
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
@@ -31,21 +32,56 @@
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
-/* The search field's box on the rows' fills' edges: the rail's inset gives its focus ring room at its sides, so the
- * field keeps its own room above and below only (the things plugin's `SearchField`, `--search-field-ring-room`). Its
- * icon stands in the column of the rows' content below. */
-.find {
-	--search-field-ring-room: var(--semantic-dimension-border-width-focus-halo) 0;
-}
-
-.find :has(> input[type="search"]) {
+.searchField {
+	--semantic-color-focus-ring: var(--semantic-color-border-primary);
+	flex: 1;
 	padding-inline: calc(var(--rail-row-start) - var(--semantic-dimension-border-width-default))
 		calc(var(--rail-row-end) - var(--semantic-dimension-border-width-default));
+}
+
+@media (forced-colors: none) {
+	.searchField {
+		/* The focused border is enough here. Keep Elanor's outline in forced colors. */
+		--semantic-dimension-border-width-focus-halo: 0px;
+	}
+}
+
+.toolbarIcon {
+	color: var(--semantic-color-text-secondary);
+}
+
+@media (width < 48rem) {
+	.toolbarIcon {
+		min-block-size: var(--semantic-dimension-size-large);
+		min-inline-size: var(--semantic-dimension-size-x-large);
+	}
+}
+
+.searchToggle {
+	margin-inline-start: auto;
 }
 
 .searchHint {
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
+}
+
+.searchResults > .searchHint,
+.searchResults :is(.searchSummary, .match) {
+	padding-inline: var(--rail-row-start) var(--rail-row-end);
+}
+
+.searchSummary .searchLabel {
+	padding-inline: 0;
+}
+
+.searchSummary[hidden] {
+	display: none;
+}
+
+.searchAction {
+	align-self: flex-start;
+	margin-inline-start: calc(var(--rail-row-start) - var(--semantic-dimension-space-control-padding-inline-x-small));
 }
 
 .searchResults[data-idle] {
@@ -59,7 +95,9 @@
 }
 
 /* A hit's title and excerpt already limit their own lines. Let the rail link's only label fit both. */
-.match > :only-child {
+/* Elanor's two-line clamp clips one-line names in WebKit. Drop the .link selector once its label lets children fit. */
+.match > :only-child,
+.line .link > :has(> .name) {
 	-webkit-line-clamp: unset;
 	line-clamp: none;
 }
@@ -98,18 +136,25 @@
 	overflow-wrap: anywhere;
 }
 
+/* Elanor can clamp the surrounding text while a long first match wraps inside its own box. */
+.matchLead {
+	display: inline-block;
+	max-inline-size: 100%;
+	vertical-align: top;
+}
+
 /* Rows stand one under the other, no gap between them: a level's sessions and places, its Archive and its things
  * alike. */
 .rail :is(ul, .level) {
 	gap: 0;
 }
 
-/* "+ New" and its ⋯ fill the top row as a row's line does: one fill while hovered, one ring around both while New
- * has the keyboard's focus; its ⋯ shows as a row's does (`.reveal`). */
+/* The toolbar shares a fill while hovered and a ring while New has the keyboard's focus. */
 .top {
 	display: flex;
+	flex: 1;
 	align-items: center;
-	padding-inline-end: var(--rail-row-end);
+	min-inline-size: 0;
 	border-radius: var(--semantic-dimension-radius-small);
 }
 
@@ -130,6 +175,11 @@
 	gap: var(--semantic-dimension-space-gap-x-small);
 }
 
+/* A section drawing nothing (Pinned without pins) takes no room: no gap of the rail's around it. */
+.section:empty {
+	display: none;
+}
+
 .sectionTitle {
 	color: var(--semantic-color-text-secondary);
 }
@@ -147,9 +197,13 @@
 	align-items: center;
 	column-gap: var(--semantic-dimension-space-control-gap-large);
 	min-inline-size: 0;
-	min-block-size: var(--semantic-dimension-size-medium);
 	padding-inline-end: var(--rail-row-end);
 	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.line,
+.sessionMatch {
+	min-block-size: var(--semantic-dimension-size-medium);
 }
 
 .line:has(> :is(.lead, .foldLead)) {
@@ -157,7 +211,8 @@
 }
 
 @media (width < 48rem) {
-	.line {
+	.line,
+	.sessionMatch {
 		min-block-size: var(--semantic-dimension-size-large);
 	}
 }
@@ -376,7 +431,7 @@
 		opacity: 0;
 	}
 
-	:is(.line, .top):is(:hover, :focus-within, [data-popup-open]) .reveal,
+	.line:is(:hover, :focus-within, [data-popup-open]) .reveal,
 	.reveal:has([data-popup-open]) {
 		opacity: 1;
 	}
@@ -466,17 +521,30 @@
 	}
 }
 
-/* A level's things (things on): a group right after its places, at the rows' indent; the root's label ("Global") as
- * Elanor draws a group's label (its type, its colour, its padding: where the rows' icons start), a row's height. */
-.things {
+/* Rows follow their label at once. The rail supplies the spacing between groups, not Elanor's group padding. */
+.things,
+.pinned {
 	gap: 0;
 	padding-block-end: 0;
 }
 
-.thingsLabel {
+/* Only Global has a label, after Archive. Unlabelled things below the root follow the other rows flush. */
+.things:has(> .groupLabel) {
+	margin-block-start: var(--rail-group-gap);
+}
+
+/* Pinned and the tree are separate sections. Add only what the section gap doesn't already give them. */
+.pinned {
+	margin-block-end: calc(var(--rail-group-gap) - var(--semantic-dimension-space-gap-small));
+}
+
+/* Keep Elanor's type and colour for Pinned and Global, but use the rows' padding so the labels start in the
+ * same column as a root session's name. */
+.groupLabel {
 	display: flex;
 	align-items: center;
 	min-block-size: var(--semantic-dimension-size-medium);
+	padding-inline: var(--rail-row-start) var(--rail-row-end);
 }
 
 /* A rail row that is no place, thing or fold ("+ New"): the side navigation link's box (its padding, gap and icon
@@ -607,7 +675,7 @@
 
 /* A label or a note in the tree is a row's height on a phone too. */
 @media (width < 48rem) {
-	:is(.thingsLabel, .quiet) {
+	:is(.groupLabel, .quiet) {
 		min-block-size: var(--semantic-dimension-size-large);
 	}
 }

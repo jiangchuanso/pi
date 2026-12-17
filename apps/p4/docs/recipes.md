@@ -13,7 +13,7 @@ They aren't installed: copy one into a plugin root (its own repository: one plug
 without dependencies), or into `apps/p4/plugins/<name>/` (fixing its relative test imports), and rename. Every name they
 declare is their plugin name's (`acme.counter`, `acme.tally`, `acme.team`, `acme.gauge`, `acme.ops`), made by their
 maker in `plugin.ts` (`counterPlugin`, `tallyPlugin`, `teamPlugin`, `gaugePlugin`; [target-api.md](target-api.md)
-§2 "Names"): rename it in `plugin(...)` when you copy one. Or start from `p4 plugin new` (planned), which writes
+§2 "Names"): rename it in `plugin(...)` when you copy one. Or start from `p4 plugin new`, which writes
 `rc-counter` renamed for your plugin into a repository of its own ([writing-plugins.md](writing-plugins.md)).
 
 ---
@@ -1269,11 +1269,15 @@ See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The coding 
 
 ### I want a menu item on the coding rail's rows
 
-A row's menu (right click, ⋯ or Shift+F10 on a focused row; on a phone ⋯ only) is the base items by the roles rules, your
-`CodingRailActions` (`/v1/web/coding`) among them by `order`, on the base items' scale: Open in 10, New 20, Rename 30,
-Move 40, Copy link 50, Share 60, Disable here 65, Settings 90 (70-89 is the usual place; a tie sits after the base
-item); Archive and Delete… always end it, apart (no undo, so away from the everyday items). Yours show on every row, or where `appliesTo` holds; a kind's own items go in
-its `CodingRailRows` entry's `actions`.
+Contribute your item to `CodingRailActions` (`/v1/web/coding`). It shows on every row unless you limit it with
+`appliesTo`. For a kind's own items, use `actions` in its `CodingRailRows` entry.
+
+Set `order` to place your item among the base items. The usual slots are 70-89. A tie puts your item after the
+base item. The roles rules decide which base items appear. Their slots are Pin or Unpin (sessions) 2, Open in 10,
+New 20, Rename 30, Move 40, Copy link 50, Share 60, Disable here 65 and Settings 90. Archive and Delete… always
+come last, apart from the other items because neither can be undone.
+
+On a desktop, open the row's menu with a right click, ⋯ or Shift+F10 on a focused row. On a phone, use ⋯ only.
 
 ```tsx
 // rc-team/coding.tsx
@@ -1297,9 +1301,12 @@ See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The rail").
 
 ### I want my own group in the coding rail
 
-The rail draws the groups `CodingRailSections` (`/v1/web/coding`) holds, by `order`: Active is 10 and Places (the
-tree) 50, the coding plugin's own entries, so yours sits above, between or below them; a person who hides the tree leaves the
-rail to the other groups.
+Contribute your group to `CodingRailSections` (`/v1/web/coding`). The rail draws groups by `order`. The coding
+plugin gives Pinned order 10 and Places (the tree) order 50. Set `order` to put your group above, between or below
+those two.
+
+The rail draws `title` above your group even when the group draws nothing. If your group can be empty, omit `title`
+and draw the label yourself, as Pinned does. Draw nothing while the group is empty.
 
 ```tsx
 // rc-team/coding.tsx
@@ -1341,9 +1348,8 @@ export function Unavailable({ why }: { readonly why: string | undefined }) {
   refusal's words where the host gave some, else the base's `NotAvailable` (the words every host draws for unavailable),
   a failure's line (`ErrorLine`), so a failure never looks like no teams. The plugin says unavailable in one small
   component of its own (`Unavailable`), which its board, overview, sessions view and team rows draw too.
-- `model.level(held)` gives the level's rows as the rail draws them (the same objects while they stay, each with its
-  path from Pi): draw yours through `RailRowView` with the model, for the row look, the link (Opens with included) and
-  the menu.
+- `model.level(held)` gives all the level's rows, each with its path from Pi. Unchanged rows keep the same objects.
+  Pass each row and the model to `RailRowView` for the row's look, link (including Opens with) and menu.
 
 See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The coding app's own registries", "The rail"),
 [apps.md "The rail's extension points"](apps.md#the-rails-extension-points).

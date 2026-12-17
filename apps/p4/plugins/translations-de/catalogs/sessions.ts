@@ -9,6 +9,7 @@ export const catalog = {
 	messages: {
 		agentTitle: "Agent",
 		defaultsTitle: "Sitzungsvorgaben",
+		defaultsFolderNotPlaced: "Der Ordner wurde auf seinem Rechner nicht gefunden.",
 		defaultsHidden:
 			"Hier deaktiviert: Neue Sitzungen beginnen hier mit den eingebauten Vorgaben (kein Modell ausgewählt, dein Benutzerordner, geteilt).",
 		sessionTitle: "Sitzung",
@@ -51,7 +52,7 @@ export const catalog = {
 		whereItWorks: "Wo die Sitzung arbeitet",
 		thisDevice: "Dieses Gerät",
 		machineFolder: (first: string, second: string) => `${first} · ${second}`,
-		onJoiner: "auf",
+		atJoiner: "auf",
 		machineHeading: "Rechner",
 		otherMachines: "Andere Rechner",
 		folderOnMachine: (machine: string) => `Ordner auf ${machine}`,
@@ -62,8 +63,8 @@ export const catalog = {
 		current: "Aktuell",
 		noMachine: "Kein Rechner, auf dem du hier arbeiten darfst, ist online.",
 		browse: "Durchsuchen…",
-		newScratchFolder: "Neuer Scratch-Ordner",
 		scratchFolder: "Scratch-Ordner",
+		placeFolder: (name: string) => `Ordner von ${name}`,
 		aScratchFolder: "Scratch-Ordner",
 		scratchNote: "Ein neuer leerer Ordner, für jede Sitzung angelegt",
 		whereItRuns: "Wo die Sitzung läuft",
@@ -112,6 +113,6 @@ export const catalog = {
 		defaultLocation: "Standardort ändern…",
 		defaultForNew: "Standard für neue Sitzungen hier",
 		defaultsWhere: "Vorgaben festlegen für",
-		now: "jetzt",
+		underAMinute: "jetzt",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;

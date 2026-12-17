@@ -55,7 +55,8 @@ file except for slow cases and grouped stand-ins. What it does:
   or p4's dependencies (`package.json`, the lockfile); else each changed plugin's own browser files
   (`plugins/<p>/test/`), every browser file that imports that plugin's code (through a relative path or
   `@earendil-works/p4/v1/<p>`, followed through the helpers it imports: the import graph, not names), and a browser
-  file the change edits itself. A browser file left out still runs its other cases. The change is `--range <a..b>`,
+  file the change edits itself; never the hot-swap probe's (`test/hot-swap-*.test.ts`, "Hot swap"), which only the
+  whole suite runs. A browser file left out still runs its other cases. The change is `--range <a..b>`,
   else the merge base with origin/main to the working tree; the run prints which browser files it picked and why. A
   plugin's page also shows other plugins' code that no import names (the chrome, a kind's row in another app), so a
   round ends with one run of every browser file (`npm test` without `--changed`).
@@ -137,7 +138,7 @@ in [base.md](https://github.com/earendil-works/pi/blob/main/apps/p4/docs/base.md
 | the harness runtime | `harnessWorld(ctx)` (`test/harness-world.ts`; the harness plugin's own tests: `plugins/harness/test/world.ts`, on its module) | a worker host with stand-in `HeldThing`s and settings the test sets, on a sessions server (`test/sessions-server.ts`) | built-in plugins' tests (harness, sessions, environments, tools, prompt) |
 | end to end | `testServer({ plugins, admin?, sharedRoot? }, ctx)` (`admin: { folder }`: a device policy folder of the test's own, trusted as the test's user's; none by default, the machine's `/etc/pi` never read; `sharedRoot`: a shared plugin root of the test's own, in one stack after the Pi's own `userRoot` as `p4 server` lays out the two owner roots, so a name both hold loads from the Pi's own: `plugins/docs/test/server.test.ts`); for a kind, `kindE2E(edited, ctx, plugins?, options?)` (`test/things/kind-e2e.ts`) | the real server in-process, real workers, `apply`, `restart`, `client`, `token`; This device's home (`home`) in the server's own temporary root; the server puts uploads and sessions' scratch folders under that home, ignoring the Windows profile's `LOCALAPPDATA` | `/v1/testing`; `kindE2E` built-in |
 | a kind implementing an interface | its contract's case set from `/v1/testing`, called with a setup: `machineConnectorCases(name, setup)` (a machine kind's connector, `MachineV1`), `modelProviderCases` (`ModelProviderV5`; `request` for a provider whose auth is per model), `vaultBackendCases` (a vault's key custody, `VaultV1`) | the cases every implementation must pass, as `describe`/`it` | `/v1/testing`; models `plugins/environments/test/machine-kit.test.ts`, `plugins/providers/test/model-provider-kit.test.ts`, `plugins/secrets/test/vault-kit.test.ts` |
-| the page, stand-ins | `pageStandIns({ tree, people, groups, selections, serve, kinds, workspaceKinds, filePolicy, builtIns, facets, components, address, viewport, sizes }, ctx)` (`*.test.tsx`) | the plugin's own components and every `/v1/web` hook in jsdom, on a real page host linked in memory to a stand-in server the test seeds and changes live: milliseconds a case ("The page, stand-ins" below) | `/v1/testing/page` |
+| the page, stand-ins | `pageStandIns({ tree, people, groups, selections, serve, kinds, workspaceKinds, filePolicy, publicOrigin, builtIns, facets, components, address, viewport, sizes }, ctx)` (`*.test.tsx`) | the plugin's own components and every `/v1/web` hook in jsdom, on a real page host linked in memory to a stand-in server the test seeds and changes live: milliseconds a case ("The page, stand-ins" below) | `/v1/testing/page` |
 | the page | `openPage({ plugins, as, viewport, colorScheme }, ctx)` | a `testServer` plus headless Chromium, signed in through the real sign-in | `/v1/testing` |
 
 Never pass a built-in's folder in `plugins` too: discovery refuses it as a duplicate
@@ -195,6 +196,7 @@ the store itself.
 | `ids.workspace("w1")`, `ids.session`, `ids.thing("t1")`, `ids.thing("d1", DocumentKind)`, `ids.person`, `ids.group`, `ids.kind`, `ids.epochMs`, `ids.view`, `ids.folder`, `ids.conversation`, `ids.model`, `ids.entry`, `ids.plugin` (a declared plugin name), `ids.pluginPath` (Chord's name of a plugin), `ids.signIn` | `/v1/testing` | a test's ids, typed as the code's (types only: each answers its text, but `ids.folder`, minted as a placed folder is: joined, its schema checked, so a folder the machine would spell otherwise is realpathed first; `test/ids.test.ts`) |
 | `within("what", ctx)` | `/v1/testing` | names a wait (no deadline: a case that timed out prints the waits it began) |
 | `eventually(probe, done)`, `collected(refs)` | `test/until.ts` | polls what no watchable shows; GC check |
+| `hotSwapProbe({ lane, plugins }, ctx)` | `/v1/testing` | a plugin applied again and again on a real server, worker and page: every replaced generation collected ("Hot swap" below) |
 | `kindServer(plugin, Kind, ctx, beside?)`: `host`, `world` (`KindServerHost`: `path`, `errors`, `reload`, `stop`), `things`, `pi`, `person`, `workspace`, `thingIn`, `role`, `holding`, `granted`, `holders`, `count`, `reload`, `giving`, `worker`, `close` | `/v1/testing` | a kind's setup, each with its doc comment |
 | `runTool`, `toolNames`, `refused(promise, code?, key?)` | `/v1/testing` | a part's tools; a refusal's code and message key |
 | `thingsStore(host, ctx)` (`TestThings`) | `/v1/testing` | the things layer written and read as server code, for a case's setup and its checks: makes, removals, archives, moves, roles, switches, people, groups, invites, facts and marks of any kind's rows; rows by key. What production code reaches (`Things`, `People` from `/v1/server`: `answerOf`, `archivedOf`, `nameOf`, ...) a test reaches the same way, in a root; the machine's owner is `owner(server, ctx)` |
@@ -455,6 +457,7 @@ view at an address. What is faked is the server side and the browser:
 | Faked | How |
 | --- | --- |
 | the things layer's server | a model the test seeds (`tree`: Pi and the places below, the person's ticks at each, facts, marks, things, a place's or a thing's `people` as Share lists them (`StandInShareRow`, with what `PartyInherited` and `PrivatePreview` answer), a place's `invites` (`StandInLink`, with a link's people) and `archived`, the person's own `role` rows; `people` (`StandInPiPerson`, with their role rows) and `groups` of the Pi; the sessions' `agents` the agents picker offers; `selections`; `preferences`; `defaultApp`), served as `Workspace` (info, makes, children, each a leaf unless its kind is among the workspace kinds holding workspaces, activity: given by `present`, and a place's seeded `roles`: given by `share`), `ThingsList`, `ManagedThingsList`, `SelectionList` (paged by 50, `more`), `Locate` (at the workspace as given, as the things layer takes it, so `PI_WORKSPACE` locates nothing; a person or a group: their row in the place's `people`; else a group at its home, its managing place, else Pi, as itself; else refused: a person present only through a group is a browser case), `Me`, `MyMarks`, `MyPreferences`, `DefaultApp`, `ThingKindsView` (the kinds the test names, `kinds` and `workspaceKinds`, Pi always among the workspace kinds, each viewed as the server registers it, at its current version: an add sheet offers the kinds both `makes` and the test name; no interface's owner is installed, so the add sheet draws no interface's heading, and a case about one stays in the browser); the people lists (`test/stand-in-people.test.tsx`): `ShareList` (a place's `people`, or a thing's seen from a place at or below where it lives: none from elsewhere), `InviteLinks` (for a person with Share there), `ArchivedList` (paged by 50, `more`; present or inert), `RolePlaces` (present or inert at `under`: the places at or below it where the person is present, each with the nearest own `role` on its way and its path from Pi, by `kind`, `containers` and `makes`), `PickerList` (the Pi's people and groups, groups for an invite: every seeded group at every place, so a case about what a place or a purpose offers stays in the browser) and `AgentsPicker` (the seeded `agents`, `StandInAgent`: newest first, or by folded name once `search` sets a query, paged by 50, each search recorded) for a person with Share, `AllPeople`, `AllGroups` (each group's managing place and how many are in it) and `AllInviteLinks` (every place's links) for an owner, `Person` (only for a row of the Pi's `people`: themself with Rename, others for an owner; seed the page's own person there to hold theirs, their row then being who `Me` says they are: a rename or an owner made, live; a row naming them otherwise than `as` is refused at the start) and `Group` (its seed's info, members, one row a person, and ticks); changed live by `setPeople`, `setInvites`, `setArchived`, `setPiPeople` and `setGroups`, every list showing them following. As the things layer admits them, `ShareList`, `InviteLinks` and the pickers take the place's id as given (`PI_WORKSPACE` refused), the archive and `RolePlaces` stand for Pi at it. No World and no access rules: the ticks, rows and order are the seed's. A person's second source in one group (a second row) is a browser case |
+| the Pi's public origin and file policy | `publicOrigin` (`PublicOrigin`, the origin for Copy link; by default `null`: the page's own) and `filePolicy` (`FilePolicy`, the seeded kinds' locks and defaults; by default no rows) |
 | a kind's object | `serve: [standIn(Kind, ({ self, answer }) => members)]`, admitted with the thing's seeded ticks, live (none, or a thing of another kind: denied), named by its row; its lists' rows `standInRows(name, Order, rows)`, its values `standInValue(v)` (each a source the test sets, followed with `watch(self)` or read as a list with `list(self, …)`) |
 | any other contract | a `StandIn` of the test's own, `{ serve: (host, calls) => host.serve(Contract, factory, { admit }) }`: Chord's own serve on the stand-in server's host, its members from `standInValue` and `standInRows` (a list: `rows.list(self, "list").value`, the rows' `StandInList` in `serve` too), its methods recording themselves (`calls.record(call)`, or `calls.answer(call, ctx)` to record and answer as `answers` says, `calls.respond(call, ctx)` to answer one recorded already); so in `test/page-stand-ins.test.tsx`, "serves a contract with a `StandIn` of the test's own" (one the base serves can't be served again: a list the base serves fails by `behavior.failHolds`); a contract a session's worker serves (`hostAddress: Session({ session })`, `AgentConversation`) by a `StandIn` with `session`: served on that session's stand-in worker host, which the stand-in server reaches as the server's route reaches a worker (a link made when a hold first routes there, trusted both ways), one host per session named, closed after the page and the server; a hold at a session no stand-in names is refused (`forbidden`), whether or not another is named |
 | other plugins' components | `components: [componentOf(Token, Fake)]`; or a built-in's real page facet, `builtIns: ["things", "layout", …]`, built as a Pi builds it (most pages want `things`: `SheetFrame`, the rows, `PageView`) |
@@ -586,8 +589,7 @@ server. And for these, each kept as one browser run:
   (`plugins/chrome/test/history-moves.test.ts`, "a sheet's open is a push, its close a traversal, a pick from it a
   replace, on a phone"; `page-sheets`, `corner-button`, `share-back`, `manage-dialog`);
 - focus a component sets where CSS may hide the target: jsdom makes an input in a `visibility: hidden` box the
-  active element, Chromium doesn't (`plugins/coding/test/place-picker.test.ts`, "opens with its search focused on a
-  desktop only"); the list, search, pick and history steps around it move, the focus step stays;
+  active element, Chromium doesn't; the list, search, pick and history steps around it move, the focus step stays;
 - the stored result where it is itself the rule, one real run (`plugins/tools/test/web.test.ts`, "an Editor of Pi
   switches bash off at once"; the other splits' one run on the real store);
 - a grant change in the middle of an edit, through the real server (`plugins/sessions/test/defaults-form.test.ts`,
@@ -705,6 +707,69 @@ direction and the phone's real drawer), at the one width its browser-only step n
   every part of every plugin in it). `testServer({ builtIn })` on a copy of the whole `plugins/` is for a case that
   needs the built-in root itself to change. Edit, wait for its dirty mark in `server.plugins`, `apply(ctx)`, check each
   step's `failed` (`plugins/control/test/plugins-e2e.test.ts`).
+
+## Hot swap
+
+An apply replaces a plugin's code while the page, the server and the workers run on: the old generation must be
+collected, or every apply keeps another copy of the plugin's module state (Chord's design §21, "Loader D"). One
+retained closure keeps its whole generation: a facet's files are one script with one scope. The bar, one for the page,
+the server and the worker: **at most the current and the previous generation**. After apply k every generation up to
+k - 2 is gone on every host; the one apply k replaced may live until apply k + 1 (the page remounts its UI when an
+apply ends, and what React keeps of the last render goes with the next). Anything older, or growth, fails with what
+holds it. `hotSwapProbe({ lane, plugins }, ctx)` (`/v1/testing`, `src/api/v1/testing/hot-swap/`) checks it for your
+plugin:
+
+- it copies `plugins`, finds their facets as Chord's discovery does (every layout it accepts) and ends each facet file
+  with a generation token (an object kept in the script's scope, held weakly by its host), and opens a real server, a
+  session's worker and one page document; a run that marks nothing, or names a removal no copied folder is, is refused;
+- the first load must run every generation 0. Each apply edits the marked facets; each host's outcome is its own (the
+  server's and the worker's reload reports, the page's publication, the plugins the page's client reports it kept on
+  their old code). Every failure they report is listed in `applyFailures`, by host and plugin, edited or not (a
+  removal can break a plugin importing the removed one's files). A plugin a host kept is expected on its old generation
+  there, its rejected generation retired like any replaced one; every other edited facet on its new one. The server and
+  the worker run what they will once the apply resolved, the page once it took the scripts or its client reported. Then
+  the page is idle (two frames drawn, then an idle callback), every host's garbage is collected, and it checks at once:
+  every expected generation alive (else the check proves nothing: the run ends; the first load's generations are
+  checked so too), and every generation retired before this apply gone. One still alive within 5 s of the apply that
+  retired it is collected and read again until it goes or that time passed, then once more after the page settled;
+  only then it counts as retained: sessions' worker keeps a reloaded generation's references for 5 s so that calls
+  under way through them finish (`HAND_OVER_MS`, `plugins/sessions/holding.ts`), and two applies can come sooner. So
+  that every run checks something, `applies` is at least 2 (3 by default) and a removal is followed by one more apply
+  of what is left (removing every marked plugin is refused). A stopped rollout, a host outcome it can't place, an expected generation a host doesn't run, or
+  fewer than 2 `applies` ends the run: the probe rejects with an Error carrying the report's text;
+- `lane`: `together` (every marked plugin per apply, the page toured between), `idle` (no tour: readers that never
+  render again), `alone` (one plugin at a time, the others untouched); `remove` takes plugins out at the end;
+- the tour is what a person reaches, in the same document (never a page load, which would start every generation
+  over; the probe throws if one happens): the session in the coding app with an agent turn and every side entry its
+  "+" menu adds, the start screen, home and every app its tiles list, every view and Settings face Opens with offers
+  on Pi, the project, the session and the owner, and the `targets` you add;
+- the page runs production React (the page base is bundled so), whose fibers keep no debug records; a retaining path
+  counts a WeakMap entry only once both its key and the map are reached (an ephemeron), and skips the probe's own
+  `WeakRef` reads;
+- the report (`HotSwapReport`): `retained` (each with its retaining path from that host's heap snapshot, read once per
+  host and step, then removed unless `keepSnapshots` keeps it in `out`), `applyFailures`, and the Markdown `text`,
+  which states the bar and which a failing assertion prints whole.
+
+```ts
+const report = await hotSwapProbe({ lane: "idle", plugins: [PLUGIN] }, context);
+assert.deepEqual([...report.retained, ...report.applyFailures], [], report.text);
+```
+
+Run it as a browser test on your plugin; it collects garbage on the server, in the test's process, without a flag. The
+built-ins run under it in four browser files that only the whole suite runs (`npm test` with browser tests: in the
+background after a push to the base, `/v1*`, the things layer, the harness, Chord or Durable, and in a round's run of
+every browser file), never a change's selection (`--changed`, `scripts/test-changes.ts`), for their minutes:
+`test/hot-swap-together.test.ts` and `test/hot-swap-idle.test.ts` (every built-in, all kinds),
+`test/hot-swap-alone.test.ts` (one case per built-in, one job), and its controls in `test/hot-swap-controls.test.ts` (a
+leak that keeps every generation for good, which it must report on every host with
+its holder, a plugin in `src/`, a removal naming no folder or every marked plugin, a run applying fewer than twice, a
+failed first load, a kept-old failed staging on the server and on the page (and a rejected generation that leaked,
+reported with its path), a removal, a late contribution of a restarted object, a memoized child given another plugin's
+handler as a prop next to one reading it itself (both within the bar), a hand-over waited out within its bound and
+reported past it, nothing left behind). Their cost in a run, measured on a 32-CPU machine through `scripts/test.ts`
+(Chromium's own CPU not counted): the controls about 3 minutes wall and 4 minutes CPU, `together` and `idle` about 30 s
+wall and a minute CPU each, `alone` about 8 minutes wall and 14 minutes CPU in one job (13 s a built-in).
+What a plugin must do to pass is the plugin guide's rule on what outlives its owner (`plugins.md` §7).
 
 ## Footguns
 

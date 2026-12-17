@@ -644,7 +644,18 @@ export { PolicyReport, PolicyReportView } from "../../things/policy-report.ts";
 export { PolicyValues } from "../../things/policy-values-report.ts";
 // This Pi's public origin, for addresses a page hands to someone else.
 export { PublicOrigin } from "../../things/public-origin.ts";
-export { type RequestId, RequestInbox, RequestInboxPage, type RequestView } from "../../things/request-contract.ts";
+export {
+	type RaisedRequest,
+	Request,
+	type RequestId,
+	RequestInbox,
+	RequestInboxPage,
+	type RequestOutcome,
+	type RequestView,
+} from "../../things/request-contract.ts";
+export { Question } from "../../things/request-question.ts";
+export { custom, everyone, first, majority, quorum } from "../../things/request-rules.ts";
+export type { RequestDeclaration, RequestType } from "../../things/request-type.ts";
 export type { Audience } from "../../things/rung-table.ts";
 export {
 	admin,
@@ -779,7 +790,7 @@ export {
 } from "./shared/key-names.ts";
 export { isLoopback } from "./shared/loopback.ts";
 // What `p4 plugin new` and the agents' tool ask for, and the repository the scaffold made (target §6).
-export { MadePlugin, NewPluginArgs } from "./shared/new-plugin.ts";
+export { dashedNameWarning, MadePlugin, NewPluginArgs } from "./shared/new-plugin.ts";
 // `plugin()`, the one way a plugin makes a name, and what its `preference` declares.
 export { kindNameOf, type Plugin, type Preference, plugin } from "./shared/plugin.ts";
 // A plugin's manifest (`plugin.json`), its bounds, where a plugin comes from, a plugin's text file as read (target §21).
