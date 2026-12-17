@@ -174,8 +174,10 @@ never replaced. It draws every listed app as tiles (`AppTiles`, `/v1/web/chrome`
 - **A session's area** (the coding app's): the transcript and the views opened there (the side entries of
   `SessionParts`, things) in the layout plugin's pane grid, stored per session in the coding plugin's page slot
   `pi.coding.area` (`area-grid.ts`), the focused view
-  and its piece in the app's piece (`~side/<part>/…`, `~thing/<thing>/…`); on a phone one view under a strip of chips,
-  Back from a view landing on Chat (target §20, "The session's area"). The area hands the grid its whole stored tree
+  and its piece in the app's piece (`~side/<part>/…`, `~thing/<thing>/…`); on a phone one view under a strip of tabs,
+  Back from a view landing on Chat (target §20, "The session's area"). Chat stays pinned as the open views scroll;
+  "+" and Layers offer the same choices as on desktop, each in its own bottom sheet, only while it has something
+  to offer. The area hands the grid its whole stored tree
   (a view whose entry's plugin is away keeps its place, hidden) and applies each edit the grid hands to it by id
   (`arranged`, `applyPaneEdit`). A thing whose view declares `keepMounted` ([page.md](page.md)) stays mounted, hidden,
   while another view shows, in the grid and on the strip alike, from its first drawing on: its view, once the order
@@ -246,6 +248,20 @@ export function HubAppView({ root, path, focus, route }: AppProps<HubMode>) {
 Never send the reader to the address without `?app=` yourself: the path's Opens with may name your app again.
 
 ### Settings screens
+
+In a session, **Add a view → Settings** opens a pane beside Chat on desktop and a chip in the session strip on phone.
+Its Coding tools row summarizes the tools in effect. The detail names the source the session inherits from and lists
+the effective switches. Changing an inherited switch creates a session override. The heading keeps the inherited source,
+and a tool turned off by the session says "Disabled here" where it would be on in that source. **Use inherited settings**
+asks before clearing the session's override and restoring inheritance.
+
+The session's **MCP servers** detail groups servers by where they were added, from Global down to the session.
+Inherited servers stay in their source group when disabled here. Each inherited switch writes in the session.
+A server name opens its detail in the same Settings pane, with the kind's existing settings and status. An inherited
+server is read-only there, with an explicit link to edit at its source when allowed. **From a file** follows the
+workspace groups and opens the session's effective `mcp.json` settings in the pane. **‹ MCP servers** returns to the list.
+**New MCP server here** opens the kind's make form on its own screen in Session Settings. **‹ MCP servers** returns to
+the list, and a successful Make returns there with the server under **From here**.
 
 In the coding app the rail foot's gear (named Settings) opens Global settings, Pi's Settings face, whose You group
 leads on to the person's own modal route (Profile, Preferences); pressed again while Global settings is open,
