@@ -163,7 +163,10 @@ speaks. Its own names: `admitBySessionAccess`, `anthropicMessagesApi`, `chord`, 
 
 `testServer` (`/v1/testing`) takes `bases?: "recorded" | "installed"`. A checkout records and compares base files by
 default (`"recorded"`); `"installed"` skips that work for plugin-only applies, as a release always does. Plugin builds
-and rollout are unchanged. A restart keeps the choice.
+and rollout are unchanged. A restart keeps the choice. It takes `recording?: "recorded" | "none"` too: recorded, its
+host records every measurement in memory and `TestServer.count(name)` sums metric `name` (a plugin's own counter, as
+backup's `pi.backup.catch-up-walks`), as `thingsHost`'s `count` does; `"none"` (the default) records nothing, and
+`count` throws.
 
 **A built-in plugin's API is its contract files** (`contract.ts`, `contract.server.ts`, `contract.worker.ts`,
 `contract.web.ts`), reached through four patterns of `apps/p4/package.json`'s `exports`:
@@ -200,7 +203,7 @@ The contracts' names (each described in its section):
 | control | `ControlPlugins`, `FailingOrder`, `FailingPlugin`, `messages`, `PluginDetails`, `PluginEntry`, `PluginEntryOrder`, `PluginEntryState`, `PluginFileRef`, `PluginsStatus`, `PluginState`, `ProblemOrder`, `TOPICS_PAGE`, `TopicRow` | `agentsHoldWork`, `EntryInputs` (a type), `entryState` |  |  |
 | environments | `MachineFetch`, `MachineId`, `MachineRow`, `Machines`, `MachineStatus`, `MachineV1`, `messages`, `plainFetch`, `ThisDevice` | `checkMachine`, `KeptTerminals`, `keptTerminals`, `MachineAnswer`, `machineAnswer`, `machineAvailable`, `MachineConnection`, `MachineConnections`, `MachineConnector`, `MachineDenial`, `machineDenial`, `machineFetch`, `machineGone`, `machineHome`, `MachineHost`, `MachineHosts`, `MachineKeep`, `MachinePlatform`, `machineScratch`, `machineStatus`, `machineTick`, `placedLocation`, `reachMachine`, `reconnectMachine`, `scratchRootOf` | `MachineEnvironment`, `MachineEnvs`, `MachineFetcher`, `MachineFetches`, `MachineProcess`, `MachineProcesses`, `MachineProcessOptions`, `MachineProcessStarter`, `MachineUploader`, `MachineUploads` | `MachineSettingsExtras`, `MachineSettingsPart`, `MachineSettingsPartProps`, `MachineSettingsParts`, `MachinesHold`, `useMachines` |
 | files | `DownloadLasts`, `FileContent`, `FileEntry`, `FileEntryKind`, `FileName`, `FilePath`, `Files`, `FILES_PAGE`, `FILES_TEXT_MAX`, `FILES_UPLOAD_MAX`, `FilesCompleted`, `FileShown`, `FilesFound`, `FileType`, `FileTypes`, `fileTypes`, `FolderEntry`, `FolderEntryOrder`, `FolderListing`, `FolderRead`, `FoundEntry`, `HomeRead`, `messages`, `ReadFailure`, `ShownEntry` |  |  | `FileLinking`, `FileLinkingContext`, `FileLinks`, `FileLinksProps`, `FileLinksProvider`, `FilePane`, `FilePicker`, `FilesPane`, `FileViewer`, `fileViewer`, `FileViewerProps`, `FileViewers`, `FolderPicker`, `PickerProps`, `useFileLink`, `ViewedFile`, `ViewerStatus` |
-| harness | `conversationId`, `ConversationKey`, `conversationKey`, `DrawnEntry`, `drawnInput`, `ExpandedInput`, `ExpandedMention`, `INPUT_ENTRY`, `InputAuthor`, `inputAuthor`, `inputDraft`, `inputMentions`, `Location`, `LocationInput`, `messages`, `ModelChoice`, `PlacedMention`, `saidParts`, `SentMention`, `ServerInput`, `SessionInputs`, `ShownThing`, `ShownThings`, `THINKING_LEVELS`, `ThinkingLevel`, `ToolsAllowlist` |  | `againWhen`, `answered`, `CodeModeReply`, `CodeModeTool`, `Deadline`, `defineTool`, `DirectTool`, `ExactPart`, `getThing`, `getThingWith`, `GivenAnswer`, `HarnessEffects`, `HarnessLocation`, `HarnessPart`, `HarnessPlugins`, `HarnessSettings`, `HarnessTool`, `HeldThing`, `HeldThings`, `Holding`, `inEffectAt`, `InterfaceHarness`, `InterfaceHarnessParts`, `InterfaceHeld`, `interfaceSlot`, `KindPart`, `KindTool`, `KindTools`, `KindToolsDeclaration`, `KindToolsEntry`, `KnownSettings`, `makeAsAgents`, `MAKER_NOTE`, `makeWorkspaceAsAgents`, `noPlace`, `OpenHarness`, `RunSettings`, `SessionHarness`, `SessionObjects`, `SessionSettings`, `shownText`, `Shows`, `ThingHarness`, `thingHarness`, `ThingHarnessParts`, `thingTools`, `topLevel`, `WORKSPACE_FROM`, `workspaceTools` |  |
+| harness | `AgentToolsV1`, `CodemodeKind`, `conversationId`, `ConversationKey`, `conversationKey`, `DrawnEntry`, `drawnInput`, `ExpandedInput`, `ExpandedMention`, `INPUT_ENTRY`, `inputAuthor`, `InputAuthor`, `inputDraft`, `inputMentions`, `Location`, `LocationInput`, `MANAGE`, `messages`, `ModelChoice`, `PlacedMention`, `PLACES_SWITCHES`, `PlacesToolsId`, `PlacesToolsKind`, `saidParts`, `SentMention`, `ServerInput`, `SessionInputs`, `ShownThing`, `ShownThings`, `switchesValue`, `switchOf`, `THINKING_LEVELS`, `ThinkingLevel`, `ToolsAllowlist`, `toolSwitches` | `serveToolSwitches` | `againAll`, `againWhen`, `answered`, `CodeModeReply`, `CodeModeTool`, `Deadline`, `defineTool`, `DirectTool`, `ExactPart`, `getThing`, `getThingWith`, `GivenAnswer`, `HarnessEffects`, `HarnessLocation`, `HarnessPart`, `HarnessPlugins`, `HarnessSettings`, `HarnessTool`, `HeldThing`, `HeldThings`, `Holding`, `inEffectAt`, `InterfaceHarness`, `InterfaceHarnessParts`, `InterfaceHeld`, `interfaceSlot`, `KindPart`, `KindTool`, `KindTools`, `KindToolsDeclaration`, `KindToolsEntry`, `KnownSettings`, `makeAsAgents`, `MAKER_NOTE`, `makeWorkspaceAsAgents`, `managedPart`, `managedTools`, `noPlace`, `OpenHarness`, `RunSettings`, `SessionHarness`, `SessionObjects`, `SessionSettings`, `shownText`, `Shows`, `SwitchedNamespace`, `switchedTools`, `switchesTools`, `thingHarness`, `ThingHarness`, `ThingHarnessParts`, `thingTools`, `topLevel`, `WORKSPACE_FROM`, `workspaceTools` | `LimitRow`, `LimitRowProps`, `ManageRow`, `SwitchesPage`, `SwitchLabel`, `switchesPage` |
 | home | `HomeApp`, `messages` |  |  | `Act`, `BuildingLogo`, `CRAFT_PATH`, `GlobalThingsOf`, `Hero`, `homePart`, `HomeParts`, `MarkFlight`, `Mini`, `ProviderChoice`, `ProviderSquare`, `SlotSquare`, `SquareGroup`, `ThingSquare` (and their props' types) |
 | html-widgets | `AskId`, `EDITS_MAX`, `ERROR_MAX`, `ErrorKind`, `ErrorReport`, `ErrorReports`, `ERRORS_MAX`, `FrameAnswer`, `FrameAsk`, `FrameId`, `FrameRow`, `FrameSeen`, `messages`, `PRESENCE_MAX`, `PresentRow`, `RUN_CODE_MAX`, `RUN_FIELDS`, `RUN_VALUE_MAX`, `RUN_WAIT_MAX_MS`, `RUN_WAIT_MS`, `RunAnswer`, `RunArgs`, `SEND_MAX`, `SendArgs`, `STATE_BYTES_MAX`, `STATE_OPS_MAX`, `StateOps`, `VersionRead`, `VersionRow`, `WIDGET_BYTES_MAX`, `WidgetEdit`, `WidgetEdits`, `WidgetError`, `WidgetErrors`, `WidgetFrame`, `WidgetHtml`, `WidgetId`, `WidgetKind`, `WidgetSend`, `WidgetSendData`, `WidgetState`, `WidgetStateValue`, `WidgetVersion`, `WidgetView` |  |  |  |
 | layout |  |  |  | `activatePane`, `applyPaneEdit`, `closePanes`, `groupOf`, `groupsOf`, `keepPane`, `keepPanes`, `markPending`, `messages`, `openPane`, `openPending`, `Pane`, `PaneDrop`, `PaneDropAt`, `PaneEdge`, `PaneEdit`, `PaneFocus`, `PaneGroup`, `PaneGroupId`, `PaneId`, `PaneLayout`, `PaneLayoutProps`, `PaneNode`, `panesOf`, `PaneSplit`, `paneTree`, `parsePaneTree`, `replacePane`, `splitPane`, `startPaneDrag` |
@@ -1389,7 +1392,7 @@ Both come from the harness plugin's worker contract (`@earendil-works/p4/v1/work
 are parties to it, section 9).
 
 A session's agent works with things in two ways. An **acting** kind gives the agent tools to act on its things (documents,
-session defaults, the session and project workspace kinds, coding tools' make/read/switch): nothing is held for
+session defaults, the session and project workspace kinds, an agent tools kind's own make/config/switch/configure): nothing is held for
 it; each tool opens what it acts on for its call (`getThingWith`, below) and the server decides at the call what the
 agents may do. A **shaping** kind changes what the agent is (its tool list, prompt, models, where its tools run: coding
 tools' Durable tools, machines, model providers): its part is given the things of the kind the agent holds.
@@ -1428,7 +1431,9 @@ function add() {
   the first in plugin order wins a kind, a second is reported). The harness installs them as one extension per kind,
   named after the kind, from the first applied holding on, whether or not a thing of the kind is in the session;
   the declaration's hooks (a gate on `add`) with them, always. A kind with a part and tools (coding tools) gets one
-  extension, the part's tools first. `tools(objects)` is called once per session's objects.
+  extension, the part's tools first; a part answering `kindTools: "withheld"` leaves the kind's tools out (an agent
+  tools kind with `manage` off: `managedPart`, harness.md "Agent tools"), and its namespace too while the part gives no
+  tool in it. `tools(objects)` is called once per session's objects.
 - **A tool's name is its verb** (kebab case); the harness installs it under the kind's agent form:
   `pi.markdown-documents.document` reads `pi__markdown_documents__document` ("." written "__", "-" written "_"), its
   tools `pi__markdown_documents__document__edit`; a script calls `tools.pi__markdown_documents__document__edit({...})`
@@ -1525,7 +1530,9 @@ thingHarness(object, ModelProviderV5, (things, objects) => {
   (`pi__providers__model_provider__models`); direct tools keep theirs (`read`, `bash`); other always-installed tools
   are `<noun>__<verb>` (names.md). The one exception: a code-mode tool may give a namespace of its own (`namespace`,
   Durable's `ToolNamespace`, with `thing`, the thing whose tools it holds) and is then named under it; that namespace
-  must be an MCP server's, `mcp__<server>`: the MCP server kind's part names its servers' tools as pi names MCP tools,
+  must be an MCP server's, `mcp__<server>`, or the one its part declares as its own (`ownNamespace`: the places and
+  things tools' `pi__things__workspace` and the plugin tools' `pi__control__plugins`, names kept from before a kind gave
+  them; no other part may name a tool in it, also while those are switched off). The MCP server kind's part names its servers' tools as pi names MCP tools,
   `mcp__<server>__<tool>` (names.md), those of the MCP server things (`<server>` their alias, the thing's name unless
   set) and of the servers of `mcp.json` files (the MCP files kind, below; their name in the file) in one naming. A direct tool's `namespace` is not checked: give one only to code-mode
   tools.
@@ -1606,8 +1613,9 @@ every reference it took when it settles. A tool's `ToolExecutionApi` (`api.conve
 
 ### What the agent can reach: the harness's things tools
 
-The harness plugin's extension `pi.harness.things` (`plugins/harness/agent-tools.ts`, over the things layer's lists and
-objects: `Locate`, `ThingsList`, `RolePlaces`, `Workspace`), installed in every conversation, its namespace
+The harness plugin's places and things tools (`plugins/harness/agent-tools.ts`, over the things layer's lists and
+objects: `Locate`, `ThingsList`, `RolePlaces`, `Workspace`), given through the places and things tools thing in effect
+(`pi.harness.places`, an agent tools kind: a switch per tool, harness.md "Agent tools"), their namespace
 `pi__things__workspace`, the `Workspace` contract's agent form ("What you can reach: things here and from
 above, and the workspaces you have a role in; showing a thing to the people viewing the session; renaming the session, a
 place or a thing; removing a place or a thing; archiving and restoring a place; moving a place or a thing to another
@@ -1774,13 +1782,15 @@ if (applied.kind === "applied" && applied.record.restartNeeded.length > 0)
   restart), which cuts it off; it is replay safe, so the next worker runs it again, finds a server started later than
   the one it memoized before asking (`started`, below) and answers `{ restarted: true }` without asking again. A call
   that answered at once would let the run go on into the closing server: its next model request fails on the closed
-  link. Refused, saying why, where no supervisor runs the server (`pi-roam server`: a restart would only stop it), and
-  where the server would not start on the checkout as it is now (`ServerRuntime.startCheck`, section 21 "Plugins": its
-  packages not installed as `package-lock.json` says, a built file its bases load older than its source, or its code not
-  loading): the server keeps running, and the error names each problem and what to run (`npm ci --ignore-scripts`, `npm
-  run build`). Its answer after a restart whose new server only served after its supervisor started it again says how
-  many starts died before it served, their exits and the server's log ("The server restarted, but 2 starts died before
-  it served (exit 1 at …) and its supervisor started it again; the server's log says why: …").
+  link. Refused, saying why, where no supervisor runs the server (`pi-roam server`: a restart would only stop it), and where
+  the server would not start on the checkout as it is now (`ServerRuntime.startCheck`, section 21 "Plugins": its
+  packages not installed as `package-lock.json` says, a built file its bases load older than its source, or its code
+  not loading): the server keeps running, and the error names each problem and what to run (`npm ci --ignore-scripts`,
+  `npm run build`); also on a server still running the base before that check (this plugin applied after a pull,
+  before the restart): a person restarts it once with `pi-roam restart` in a terminal. Its answer after a restart whose
+  new server only served after its supervisor started it again says how many starts died before it served, their
+  exits and the server's log ("The server restarted, but 2 starts died before it served (exit 1 at …) and its
+  supervisor started it again; the server's log says why: …").
 - **`pi__control__plugins__config({ check? })`**: the server's config files as `pi-roam config` prints them (section
   28): per file its layers and sources, the parts its display lets show (the rest `(set)`), its problems and each
   owner's entries; `check: true` reads every file again first and waits for every owner's report (`checked`). Its text
@@ -1806,11 +1816,13 @@ if (applied.kind === "applied" && applied.record.restartNeeded.length > 0)
 - **On the server** the tools call `pi.control.agent-plugins { session }` (the control plugin's, not in its contract),
   admitted
   for that session's own worker only: `started` (when the server process started, one value across a plugin reload),
-  `failedStarts` and `log` (`ServerRuntime`'s), `apply()` answering `{ plugins, record }`, `restart()` answering `{}`
+  `howStarted()` (version 9: the new server's `failedStarts` and `log`, asked only after a restart),
+  `apply()` answering `{ plugins, record }`, `restart()` answering `{}`
   before the server closes (the control plugin's one restart rule with the owner's: refused where no supervisor runs
-  the server or where the checkout would not start, else the restart after the answer), `config()`, `list()` (every
-  listed plugin, as `pi-roam plugin list` reads them), `switch()` (through `ServerRuntime.plugins.change`, as the
-  owner's; both version 4) and the plugin sources' methods (version 5: `sources`, `install`, `removeSource`, `update`,
+  the server, on a base without `startCheck`, or where the start would fail, else the restart after the answer),
+  `config()`, `list()` (every listed plugin, as `pi-roam plugin list` reads them), `switch()` (through
+  `ServerRuntime.plugins.change`, as the owner's; both version 4) and the plugin sources' methods (version 5:
+  `sources`, `install`, `removeSource`, `update`,
   `retrySource`, `checkUpdates`, over `pi.control.sources`) and `new` (version 7: `makeAndInstall`,
   `plugins/control/new-plugin.ts`). The owner's `pi.control.plugins` (section 21) stays the owner's: it streams the
   whole plugin view.
@@ -1846,12 +1858,15 @@ if (applied.kind === "applied" && applied.record.restartNeeded.length > 0)
 
 Problem: an agent in a Pi doesn't know what it is or where Pi Roam's docs are; asked to build a plugin, models read
 built-in sources with bash instead. Rule: the docs plugin (`pi.docs`, `plugins/docs/`) installs one always-installed
-extension (`HarnessPlugins`) in every conversation:
+extension (`HarnessPlugins`) in every conversation, its section, and gives its tools through the docs tools thing in
+effect (`pi.docs.tools`, an agent tools kind: `list` and `read` each while its switch is on, harness.md "Agent tools"):
 
 - **The `identity` section**, fixed English text (about 110 tokens, so one system entry for the conversation): "You
   are Pi, the agent of Pi Roam, an experimental agentic operating system and platform by Earendil Inc. …"; it says to
-  read the docs (`pi__docs__tools` namespace, start with `pi:pi-roam`) instead of guessing.
-- **The `pi__docs__tools` namespace**, behind code mode, with instructions under code mode's 400 characters:
+  read the docs (`pi__docs__tools` namespace, start with `pi:pi-roam`) instead of guessing, only while the agent has
+  code mode and `read` is on.
+- **The `pi__docs__tools` namespace**, behind code mode, its instructions (the docs' ids, what both tools need) under
+  code mode's 400 characters:
 
 ```ts
 const listed = await tools.pi__docs__tools__list({});         // { base: DocRow[], plugins: { plugin, title, description, state, folder?, docs }[] }
@@ -6816,8 +6831,11 @@ type ArrivedCall = { name: string; session: SessionId; args: JsonObject; details
   to open. Its piece names the conversation, the run by its first step's id and the step
   opened; a press on the line opens it at the step in front, at its end from the newest step or the summary, and the
   line keeps its pressed look while its own area's view shows its run (`SessionSide.area`: two areas showing different
-  runs each press only their own line). Where a session shows without an area (its own view) the
-  line only turns.
+  runs each press only their own line). Until the person opens or closes a step, the step pressed is open, else the
+  newest call of a run going on that has not ended (it closes as it ends and the next one opens), as p2's activity
+  panel. On a phone (below 48rem of the viewport) a press opens the view in a sheet over the transcript instead of a
+  tab (`SheetFrame`'s full-screen drawer, dragged down or Back to close; one per transcript, outside its rows), also
+  where the session shows without an area; on a wide page without an area (a session's own view) the line only turns.
 - **Results** (Max's Transcript spec, "Result"): a call whose card's `hasResult` says `after` shows its `result` after
   its turn's answer (once the turn is over), the turn's results one below the other under a quiet heading in their
   cards' summary words, as a run's line words its calls ("Wrote 2 files"; "Wrote 2 files, made 1 chart"), folded
@@ -8959,21 +8977,26 @@ example `examples/hello` is the scaffold's output, kept equal and tested.
 **A restart never starts a checkout that would not start.** A checkout's server restarts on the files on disk now: an
 agent that checks out a newer commit without `npm ci` and `npm run build`, then restarts, would start a base importing
 a built file that isn't there, and the server would die before it served. So every restart for a base change (the
-owner's `restart()`, the agents' tool, `pi-roam restart`) first asks `ServerRuntime.startCheck(ctx)`: `{ kind: "ready"
-}`, `{ kind: "unbuilt", problems }`, each problem saying what to run, or `{ kind: "policy", problems }` while the device
-policy's file has a problem the start would refuse (each with its file, place and reason, as the Plugins page says them;
-`pi-roam restart` reads and compiles the config itself, as a start does); refused, the server keeps running. It checks,
-in a few seconds, that the packages are installed as `package-lock.json` says (against npm's
-`node_modules/.package-lock.json`; a package optional on another system aside), that no built file of a workspace
-package the server's or the workers' base loads is older than its source (each package's build rewrites all its
-outputs), and that the server's command (`--version`) and the workers' entry load in a child process with a start's Node
-and flags. A release is always ready: its code changes only by an upgrade. What the check can't see (a start step
-failing: a store, a migration, a port) the supervisor meets: a start that dies before it serves (it told its supervisor
-it listens), once an earlier start of that supervisor served, is started again after 1, 2, 4, 8 and 16 s, then the
-supervisor gives up; a first start that never served still ends it at once (a busy port, another server). The same
-command line: the supervisor holds no older copy of the code, and a checkout's files are what is on disk. The start that
-serves gets the failed ones (`ServerRuntime.failedStarts`, with `log`): `pi-roam status` lists them, and the agents'
-restart says them.
+owner's `restart()`, the agents' tool) first asks `ServerRuntime.startCheck(ctx)`: `{ kind: "ready" }`, `{ kind:
+"unbuilt", problems }` (each problem says what to run), or `{ kind: "policy", problems }` when the device policy
+would block the start. A refusal leaves the server running. The control plugin uses the running base's check, even
+if the checkout has a stricter one: the restart itself loads that code. On a base with no check (before version 5),
+it refuses and asks a person to run `pi-roam restart` once in a terminal. That command checks its own checkout,
+including the new supervisor it starts, and reads and compiles the config as a start does, before it stops anything.
+
+The checkout check takes a few seconds. It compares `package-lock.json` with npm's `node_modules/.package-lock.json`
+(a package optional on another system aside), checks that no built file of a workspace package a started process
+loads is older than its source, and loads each entry (the command with `--version`, the worker, and for `pi-roam
+restart` the supervisor) in a child process with a start's Node and flags. A file of those graphs or a lockfile
+written or removed during the check refuses it ("try again"). The caller's cancellation or the deadline ends the
+wait, never answering ready. A release skips the checkout check: its code changes only by an upgrade.
+
+An edit after the check or a failed start step (opening a store, a migration, binding a port) can still kill the new
+server. A start served once it told its supervisor it listens. Exit 75 after that asks for an immediate restart;
+before that it counts as a failed start. A first failed start ends the supervisor. Once one start served, the
+supervisor retries a failed start after 1, 2, 4, 8 and 16 s, then gives up. It runs the same command: it holds no
+older copy of the checkout. The next serving start gets the failed ones (`ServerRuntime.failedStarts`, with `log`):
+`pi-roam status` lists them (an older server may report none), and the agents' restart says them.
 
 **The manifest's judgement.** At each discovery the base reads every folder's `plugin.json` and maker through its one
 reader of a plugin's files (`readPluginFile`, `/v1/server`: by what the file is, never a path; its real path inside the
@@ -10019,7 +10042,7 @@ What is still to decide, with whom, and the problem each decision solves.
 | a kind's `kind.ts`; another plugin's kind imported by path | `contract.ts`; built-in kinds through their plugin's contract (`/v1/<plugin>`), a third-party kind as a pinned dependency |
 | `/v1*` re-exporting built-in plugins' kinds and contracts (an edit of one a restart) | `/v1*` exports the base's names only; a built-in's contract files are its entry points, an edit of one a reload |
 | the things layer as the plugin `plugins/things` (`ThingsStore` its own) | the things layer in the base (`src/things`, core facets `pi.things`; `ThingsStore` base-internal); the things plugin keeps its pages and components |
-| `thingHarness`, `thingTools`, `SessionObjects`, the agents' `pi__things__workspace` tools in the things plugin | in the harness plugin (`/v1/worker/harness`; the extension `pi.harness.things`) |
+| `thingHarness`, `thingTools`, `SessionObjects`, the agents' `pi__things__workspace` tools in the things plugin | in the harness plugin (`/v1/worker/harness`; the places and things tools, `pi.harness.places`) |
 | the things store's secret records, read by the secrets plugin's server code | `ThingRecords` (records any plugin binds to a thing, by `owner`) and `ThingCleanups` (each owner's step when such a thing is deleted) |
 | the sign-in plugin's sign-out hook in the things layer, End sign-ins on the things store | `PersonsRemoved` (every plugin's step for removed persons); End sign-ins is `PeopleSignIns.endSignIns` (the sign-in plugin's) |
 | a make's model requirement in the things layer | a generic `check` requirement; the sessions plugin's `modelOfferedCheck` |

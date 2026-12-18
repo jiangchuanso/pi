@@ -46,6 +46,7 @@ import {
 	type HeldThing,
 	type SessionObjects,
 } from "./harness-part.ts";
+import { managedPart, managedTools } from "./managed-tools.ts";
 import { thingHarness } from "./thing-harness.ts";
 import { thingTools } from "./thing-tools.ts";
 import { MANAGE, switchOf } from "./tool-switches.ts";
@@ -96,7 +97,7 @@ export function switchedTools(
 				.filter((tool) => !off.includes(switchOf(tool.name)))
 				.map((tool) => guarded(tool, namespace, nearest, inEffect)),
 			...(namespace === undefined ? {} : { ownNamespace: namespace.name }),
-			...(off.includes(MANAGE) ? { kindTools: "withheld" as const } : {}),
+			...managedPart(off),
 			// The switches off as one string in the kind's order, compared with `===`: an exception to the repo's
 			// no-serialized-compare rule (a rare flip; simple), as the coding tools' part does.
 			again: againWhen([use.disabled], (now) =>
@@ -156,7 +157,8 @@ const APPLIES: Readonly<Record<GivenAnswer, Static<typeof Applies>>> = {
 };
 
 /**
- * Gives the session's agents tool switches kind `Kind`'s own tools (`make`, `config`, `switch`), over switches `names`,
+ * Gives the session's agents tool switches kind `Kind`'s own tools (`make`, `config`, `switch`), over its tools'
+ * switches `names` and `manage`,
  * made things named `seed`; its namespace's `description` and `instructions` (`api()`'s) are the kind's line, for the
  * switched tools named under the kind too.
  */
@@ -175,7 +177,8 @@ export function switchesTools(
 		readonly seed: string;
 	},
 ): void {
-	const Tool = oneOf(...(names as [string, ...string[]]));
+	// Every switch the kind knows: its tools' (`names`, at least one: `toolSwitches` takes one) and `manage`.
+	const Tool = oneOf(...(names as [string, ...string[]]), MANAGE);
 	const Disabled = arr(Tool);
 	const Id = str<IdOf<typeof Kind>>();
 	const from = `\`thing\` from ${agentTool(Workspace.name, "things")}({ kind: "${agentKind(Kind.name)}" }) or a make's answer`;
@@ -183,12 +186,13 @@ export function switchesTools(
 		description,
 		...(instructions === undefined ? {} : { instructions }),
 		tools: ({ here, given }: SessionObjects) =>
-			[
+			managedTools(here, Kind, [
 				defineTool({
 					name: "make",
 					description:
 						`Makes ${seed} in your session, or in a place (${WORKSPACE_FROM}; one place holds one: if one lives there, ` +
-						"switch it instead), starting from the one in effect there; `disabled` lists the tools switched off. " +
+						"switch it instead), starting from the one in effect there; `disabled` lists the switches off (`manage` " +
+						"off: agents there no longer get these make, config and switch tools). " +
 						"Answers `{ thing, applies }`: `in-effect` (your next request has them), `overridden` (a nearer one " +
 						"applies to you), `not-yet` (they apply at a later request, or are hidden in your session) or " +
 						`\`elsewhere\` (not on your session's path). ${MAKER_NOTE}`,
@@ -212,7 +216,7 @@ export function switchesTools(
 				}),
 				defineTool({
 					name: "config",
-					description: `Reads which tools ${seed} switch off (${from}).`,
+					description: `Reads which switches ${seed} have off (${from}): tools, and \`manage\` for these make, config and switch tools.`,
 					parameters: obj({ thing: Id }),
 					structuredOutputSchema: obj({ disabled: Disabled }),
 					replay: "safe",
@@ -227,8 +231,9 @@ export function switchesTools(
 				defineTool({
 					name: "switch",
 					description:
-						`Switches \`tool\` on (\`on: true\`) or off in ${seed} you may edit (${from}); the other tools stay as ` +
-						"they are. Answers `{ disabled }`: the tools switched off now.",
+						`Switches \`tool\` on (\`on: true\`) or off in ${seed} you may edit (${from}); the other switches stay as ` +
+						"they are; `manage` off takes these make, config and switch tools from the agents where it applies. " +
+						"Answers `{ disabled }`: the switches off now.",
 					parameters: obj({ thing: Id, tool: Tool, on: bool() }),
 					structuredOutputSchema: obj({ disabled: Disabled }),
 					execute: async ({ thing, tool, on }, _api, context) =>
@@ -239,26 +244,8 @@ export function switchesTools(
 							),
 						}),
 				}),
-			].map((tool) => guardedOwn(here, Kind, tool)),
+			]),
 	});
-}
-
-/**
- * Kind `Kind`'s own tool `tool`, refusing a call while the switches in effect for the session (the nearest held with
- * Read) have `manage` off: a call the model emitted before the harness withheld the tool.
- */
-function guardedOwn(here: SessionObjects["here"], Kind: AnyKind, tool: CodeModeTool): CodeModeTool {
-	return {
-		...tool,
-		execute: async (args, api, context) => {
-			const off = await chord(
-				async (ctx) => withTick(await inEffectAt(here, undefined, Kind, ctx), "read")?.disabled.value ?? [],
-				context,
-			);
-			if (off.includes(MANAGE)) throw forbidden(`managing ${Kind.name} is switched off here`);
-			return tool.execute(args, api, context);
-		},
-	};
 }
 
 /** Thing `thing` of `Kind` for this call with tick `tick` (`getThing`); else refused, naming what the agents may do. */
