@@ -25,6 +25,7 @@ import {
 	useRegistry,
 	useRolePlaces,
 } from "@earendil-works/p4/v1/web";
+import { SignInResume } from "@earendil-works/p4/v1/web/auth";
 import {
 	type AskRole,
 	headingOf,
@@ -209,7 +210,7 @@ function MakeFields({ form, offer }: { form: MakeProps; offer: MakeOffer }) {
 	const { t } = useMessages(page);
 	const [state, setState] = useState<MakeState<unknown>>({ kind: "waiting" });
 	const [edited, edit] = useState<string>();
-	const name = edited ?? (state.name || offer.title);
+	const name = edited ?? form.input.prefill?.name ?? (state.name || offer.title);
 	const trimmed = name.trim();
 	const nameError =
 		trimmed === "" ? t("nameMissing") : trimmed.length > NAME_MAX ? t("nameTooLong", NAME_MAX) : undefined;
@@ -226,13 +227,16 @@ function MakeFields({ form, offer }: { form: MakeProps; offer: MakeOffer }) {
 				<InputRow label={t("name")} value={name} onChange={edit} />
 			</RowList>
 			{offer.hasForm && (
-				<KindMake
-					blocked={form.pending || form.refreshing}
-					kind={offer.kind}
-					onState={setState}
-					overrides={offer.overrides}
-					workspace={form.workspace}
-				/>
+				<SignInResume value="started-here">
+					<KindMake
+						blocked={form.pending || form.refreshing}
+						kind={offer.kind}
+						onState={setState}
+						overrides={offer.overrides}
+						prefill={form.input.prefill?.input}
+						workspace={form.workspace}
+					/>
+				</SignInResume>
 			)}
 			{nameError ? <Text>{nameError}</Text> : state.kind === "missing" && <Text>{state.line}</Text>}
 			{form.failed && <ResponseError />}

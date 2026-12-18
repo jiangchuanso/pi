@@ -4,7 +4,7 @@
 
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { AppApi } from "@earendil-works/chord/plugins";
+import type { AppApi, HostResolution } from "@earendil-works/chord/plugins";
 import { API } from "./app.ts";
 import type { Checkout } from "./start-check.ts";
 
@@ -26,7 +26,7 @@ export type Files = {
 	 * compiled `dist/src/web/page.js` (it imports the compiled API modules, so the page holds one copy of each).
 	 */
 	readonly web: string;
-	/** Node's arguments that run the `p4` command. */
+	/** Node's arguments that run the `pi-roam` command. */
 	readonly command: readonly string[];
 	/** Node's arguments that run the background server's supervisor (`supervisor.ts`). */
 	readonly supervisor: readonly string[];
@@ -63,7 +63,7 @@ export function filesOf(file: string): Files {
 		plugins: join(root, "plugins"),
 		worker: { entry: join(dist, "worker.js"), execArgv: [BUILT_FLAG, ...WORKER_V8_FLAGS] },
 		web: join(dist, "src", "web", "page.js"),
-		command: [join(dist, "p4.js")],
+		command: [join(dist, "pi-roam.js")],
 		supervisor: [join(dist, "supervisor.js")],
 		checkout: undefined,
 	};
@@ -104,6 +104,18 @@ export const PLUGINS = FILES.plugins;
 /** p4's root: a checkout's `apps/p4`, or the installed package (what ships as source sits below it). */
 export const ROOT = FILES.root;
 
+/**
+ * Where p4's hosts load the host packages plugin builds check their imports against (`HostExports`): p4's package,
+ * under `source` in a checkout (its server, workers and page base run from sources) and as published in an install
+ * (the compiled API, `dist/`).
+ */
+export const PLUGIN_HOSTS: HostResolution = hostsOf(FILES);
+
+/** Where the hosts of the install `files` load the host packages (see `PLUGIN_HOSTS`). */
+export function hostsOf(files: Files): HostResolution {
+	return { dir: realpathSync(files.root), conditions: files.installed ? [] : ["source"] };
+}
+
 /** p4's root as its real path, resolved once at the start: the plugin builds' and the shipped docs' folder. */
 export const REAL_ROOT = realpathSync(ROOT);
 
@@ -116,7 +128,7 @@ export const WORKER = FILES.worker;
 /** The page's entry of this install. */
 export const WEB_ENTRY = FILES.web;
 
-/** Node's arguments that run the `p4` command of this install. */
+/** Node's arguments that run the `pi-roam` command of this install. */
 export const COMMAND = FILES.command;
 
 /** Node's arguments that run the background server's supervisor. */

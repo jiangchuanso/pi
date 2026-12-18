@@ -1,17 +1,19 @@
 // The owner's Plugins page, the chrome's Plugins app (`PluginsApp`, target §21, "Plugins"): the plugins of
 // `pi.control.plugins`, grouped by where they come from (Earendil, Installed, Yours). A plugin with a switch shows it
-// (a disabled one for a locked plugin), its ⋯ opening its plugin's view (`plugin-view.tsx`) at its own address
-// (`plugins-route.ts`); a required plugin's row, and a refused or shadowed folder's, is a link to its view. A switch
+// (a disabled one for a locked plugin), the row's press (its ›) opening its plugin's view (`plugin-view.tsx`) at its own
+// address (`plugins-route.ts`), only the switch turning it; a required plugin's row, and a refused or shadowed
+// folder's, is a link to its view. A switch
 // shows its new position at once while its call is out ("Turning off…"); a switch others depend on asks once, offering
 // to switch them too (checked) or the plugin alone; a refusal's words stand in the row's line. The order never moves a
 // row under the finger: failed first, then by title, whatever its switch.
-// The Restart button shows only where a supervisor runs the server (`p4 start`): a foreground `p4 server` only stops on
-// a restart. After a restart the page comes back on the new base: Chord reloads a page whose base changed.
-// Anyone but an owner is told it is not available: the object admits only an owner, so nobody else holds it.
-// The plugin sources (target §21, "Plugin sources"): a plugin's row says when its source has an update; a source with no
-// plugin to show it (installing, failed, missing, refused, needing another p4) has a row of its own at the list's top,
-// opening its Source section; Update all (while updates exist) sits beside Apply; Add plugin, Check for updates and
-// the switch "Check automatically" (read only while the Pi's pi.json sets it) end the list; what a source change
+// The Restart button shows only where a supervisor runs the server (`pi-roam start`): a foreground `pi-roam server`
+// only stops on a restart. After a restart the page comes back on the new base: Chord reloads a page whose base
+// changed. Anyone but an owner is told it is not available: the object admits only an owner, so nobody else holds it.
+// The plugin sources (target §21, "Plugin sources"): a plugin's row says when its source has an update; a source with
+// no plugin to show it (installing, failed, missing, refused, needing another p4) has a row of its own at the top of
+// its group (Installed for npm and git, Yours for an owner's folder), opening its Source section; Update all (while
+// updates exist) sits beside Apply; Add plugin, Check for updates and the switch "Check automatically" (read only while
+// the Pi's pi.json sets it) end Installed; what a source change
 // couldn't do stays above the list until dismissed (`SourceNotice`).
 
 import { Button, Heading, InlineCode, Stack, Text } from "@earendil-works/elanor-react";
@@ -38,7 +40,6 @@ import {
 	type Held,
 	homePath,
 	NotAvailable,
-	navigate,
 	type PlainAccess,
 	RefreshIcon,
 	RowHeading,
@@ -57,7 +58,7 @@ import {
 	ValueRow,
 	WarningIcon,
 } from "@earendil-works/p4/v1/web";
-import { type More, pluginIcon, useDialog, usePluginWords } from "@earendil-works/p4/v1/web/kit";
+import { pluginIcon, useDialog, usePluginWords } from "@earendil-works/p4/v1/web/kit";
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { AddPluginRow } from "./add-plugin.tsx";
 import { type ChromeWords, messages } from "./messages.ts";
@@ -278,18 +279,21 @@ function Plugins({ held }: { readonly held: Held<typeof ControlPlugins, typeof P
 					{t("ownFolderOff", policy.ownFolder.origin ?? "")}
 				</RowNote>
 			)}
-			{pluginless.length === 0 ? null : (
-				<RowList data={{ "data-chrome-plugins-sources": "" }}>
-					{pluginless.map((source) => (
-						<SourceListRow key={source.source} plugins={held.plain} row={source} />
-					))}
-				</RowList>
-			)}
 			{ORIGINS.map((origin) => {
 				const group = listed.filter(({ row }) => row.origin === origin);
-				return group.length === 0 ? null : (
+				const sourceRows = pluginless.filter((source) => sourceOrigin(source) === origin);
+				// Installed always shows: Add plugin and the update checks end it.
+				if (group.length === 0 && sourceRows.length === 0 && origin !== "installed") return null;
+				return (
 					<div data-chrome-plugins-group={origin} key={origin}>
 						<RowHeading>{t(GROUP_WORDS[origin])}</RowHeading>
+						{sourceRows.length === 0 ? null : (
+							<RowList data={{ "data-chrome-plugins-source-rows": origin }}>
+								{sourceRows.map((source) => (
+									<SourceListRow key={source.source} plugins={held.plain} row={source} />
+								))}
+							</RowList>
+						)}
 						<RowList data={{ "data-chrome-plugins-list": "" }}>
 							{group.map((each) => (
 								<PluginRow
@@ -304,6 +308,7 @@ function Plugins({ held }: { readonly held: Held<typeof ControlPlugins, typeof P
 								/>
 							))}
 						</RowList>
+						{origin === "installed" ? <SourcesRows plugins={held.plain} updates={updates} /> : null}
 					</div>
 				);
 			})}
@@ -320,7 +325,6 @@ function Plugins({ held }: { readonly held: Held<typeof ControlPlugins, typeof P
 					<ErrorLine text={more.error} />
 				</div>
 			) : null}
-			<SourcesRows plugins={held.plain} updates={updates} />
 			{problems.rows.length === 0 ? null : (
 				<>
 					<RowHeading>{t("problems")}</RowHeading>
@@ -585,6 +589,14 @@ const STATE_ORDER: Record<PluginEntryState["kind"], number> = {
 	shadowed: 4,
 };
 
+/**
+ * The group a pluginless source's row shows in: Yours for an owner's folder, Installed for npm, git and the device
+ * policy's sources (the origin their plugins will have).
+ */
+function sourceOrigin(row: SourceRow): PluginOrigin {
+	return row.source.startsWith("dir:") && row.listing.layer !== "admin" ? "yours" : "installed";
+}
+
 /** The groups in their order: where a plugin comes from, by its root. */
 const ORIGINS: readonly PluginOrigin[] = ["earendil", "installed", "yours"];
 
@@ -592,8 +604,8 @@ const ORIGINS: readonly PluginOrigin[] = ["earendil", "installed", "yours"];
 const GROUP_WORDS = { earendil: "groupEarendil", installed: "groupInstalled", yours: "groupYours" } as const;
 
 /**
- * A plugin folder's row: its switch with its ⋯ opening the plugin's view (free, or locked: disabled); a required
- * plugin's, or a refused or shadowed folder's, the whole row a link to its view.
+ * A plugin folder's row, a link to the plugin's view: with its switch (free, or locked: disabled) a target of its own;
+ * a required plugin's, or a refused or shadowed folder's, without one.
  */
 function PluginRow({
 	listed,
@@ -632,19 +644,13 @@ function PluginRow({
 				label={title}
 			/>
 		);
-	// The row's press turns its switch: its view opens from its ⋯, a target of its own.
-	const more: More = {
-		label: t("aboutPlugin", title),
-		onChoose: () => navigate(listed.path),
-		data: { "data-chrome-plugin-more": row.plugin },
-	};
 	return (
 		<SwitchedRow
 			current={current}
 			data={data}
 			held={held}
+			href={href}
 			listed={listed}
-			more={more}
 			name={row.manifest.name}
 			titleOf={titleOf}
 			update={update}

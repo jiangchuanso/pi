@@ -47,11 +47,13 @@ import {
 	QuestionAnswer,
 	type RaisedRequest,
 	type RequestAnswer,
+	type RequestDeliveryReference,
 	type RequestHead,
 	type RequestId,
 	RequestInboxFields,
 	type RequestOrigin,
 	type RequestOutcome,
+	type RequestReadAt,
 	ServerRequestFields,
 	type SessionRequestDelivery,
 	type SessionRequestDeliveryResult,
@@ -67,9 +69,15 @@ import {
 import { REQUEST_RETENTION_MS, type RequestDeadline } from "./request-deadlines.ts";
 import type { RequestDeliveries } from "./request-delivery.ts";
 import { Question } from "./request-question.ts";
-import { AskRole, checkRoleRequestRung, RoleRequestAnswer, RoleRequestWhy, roleRequestPath } from "./request-role.ts";
+import { AskRole, RoleRequestAnswer, RoleRequestWhy, roleRequestPath } from "./request-role.ts";
 import type { RequestDecision, RequestResponse, RequestTally } from "./request-rules.ts";
-import { RequestAddressees, type RequestForms, Requests, RoleRequestInvocations } from "./request-tables.ts";
+import {
+	RequestAddressees,
+	RequestConversations,
+	type RequestForms,
+	Requests,
+	RoleRequestInvocations,
+} from "./request-tables.ts";
 import { ThingRequestAnswer, ThingRequestForm, type thingRequestKinds } from "./request-thing.ts";
 import { ThingRequest } from "./request-thing-input.ts";
 import type { RequestType } from "./request-type.ts";
@@ -100,6 +108,7 @@ export class RequestStore {
 	readonly #rows;
 	readonly #addressees;
 	readonly #roleInvocations;
+	readonly #conversations;
 	readonly #forms;
 	readonly #reads;
 	readonly #types;
@@ -119,6 +128,7 @@ export class RequestStore {
 		this.#rows = self.table(Requests);
 		this.#addressees = self.table(RequestAddressees);
 		this.#roleInvocations = self.table(RoleRequestInvocations);
+		this.#conversations = self.table(RequestConversations);
 		this.#forms = forms;
 		this.#reads = reads;
 		this.#types = types;
@@ -170,20 +180,34 @@ export class RequestStore {
 				"desc",
 			);
 			for await (const existing of tx.rows(this.#rows, matching)) {
-				const sameOrigin =
-					origin === undefined
-						? existing.origin === undefined
-						: existing.origin?.conversation === origin.conversation &&
-							existing.origin.toolCall === origin.toolCall;
-				if (!sameOrigin) continue;
-				if (type === AskRole) {
+				if (type === AskRole && by.kind === "agent" && origin?.toolCall !== undefined) {
 					const at = epochNow();
 					if (existing.expiresAt <= at) {
 						// Close the old ask and start its replacement together, even if the deadline loop hasn't run.
 						const members = await this.#members(tx, existing.request);
-						this.#record(tx, existing, members, { request: existing.request, at, kind: "expired", answers: [] });
+						await this.#record(tx, existing, members, {
+							request: existing.request,
+							at,
+							kind: "expired",
+							answers: [],
+						});
 						break;
 					}
+					await this.#joinConversation(tx, existing.request, by.session, origin.conversation, origin.toolCall);
+					if (existing.origin === undefined) {
+						// A pending Role from before delivery first acquires an anchor on a new invocation.
+						const revision = uuidv7();
+						tx.update(this.#rows, { request: existing.request }, { origin, revision });
+						tx.updateWhere(this.#addressees, (r) => eq(r.request, existing.request), { revision });
+					}
+				} else if (type !== ThingRequestForm && (existing.origin !== undefined || type === Question)) {
+					// A worker key carries the conversation and call even on a pre-delivery row without an origin.
+					// Keep Question's original matching rule; a retry of another type's old row does not place a card.
+					if (
+						existing.origin?.conversation !== origin?.conversation ||
+						existing.origin?.toolCall !== origin?.toolCall
+					)
+						continue;
 				}
 				return { request: existing.request, status: existing.outcome ?? "open" };
 			}
@@ -230,13 +254,16 @@ export class RequestStore {
 		});
 		for (const person of recipients)
 			tx.put(this.#addressees, { request, person, eligible: true, closed: false, reply: null, revision: request });
-		if (by.kind === "agent" && origin?.toolCall !== undefined)
-			this.#deliveries.start(tx, by.session, {
-				kind: "raised",
-				request,
-				conversation: origin.conversation,
-				toolCall: origin.toolCall,
-			});
+		if (by.kind === "agent" && origin?.toolCall !== undefined) {
+			if (type === Question)
+				this.#deliveries.start(tx, by.session, {
+					kind: "raised",
+					request,
+					conversation: origin.conversation,
+					toolCall: origin.toolCall,
+				});
+			else await this.#joinConversation(tx, request, by.session, origin.conversation, origin.toolCall);
+		}
 		if (by.kind === "person" && !recipients.includes(by.person))
 			tx.put(this.#addressees, {
 				request,
@@ -272,34 +299,36 @@ export class RequestStore {
 				const { request, status } = await this.readSession(tx, session, match.request);
 				return { request, status };
 			}
-			const check = (asks: Asks) => {
-				roleRequestPath(asks, by, workspace);
-				checkRoleRequestRung(asks, by, { workspace, role });
-			};
+			const check = (asks: Asks) => roleRequestPath(asks, by, workspace);
 			check(this.#reads().rules);
 			this.#roleRequests.checks.put(tx, { structure: check });
 			// Only new invocations join by the coarser pending key, even from different conversations.
 			key = role;
 		}
-		const receipt = await this.#raise(
-			tx,
-			{ ...ask, workspace, by, key },
-			// Only Question uses today's conversation delivery. Other types are status-only for now.
-			ask.type === Question.name ? origin : undefined,
-		);
+		const receipt = await this.#raise(tx, { ...ask, workspace, by, key }, origin);
 		// Each invocation gets its own receipt, even when it joined a request another invocation created.
 		if (roleInvocation !== undefined) tx.put(this.#roleInvocations, { ...roleInvocation, request: receipt.request });
 		return { request: receipt.request, status: receipt.status === "open" ? "open" : receipt.status.kind };
 	}
 
+	async #joinConversation(tx: Tx, request: RequestId, session: SessionId, conversation: string, toolCall: string) {
+		const at = { request, conversation };
+		if ((await tx.get(this.#conversations, at)) !== undefined) return;
+		// Different invocations in one conversation keep the first call's placement, including after a retry.
+		tx.put(this.#conversations, { ...at, toolCall, card: "pending" });
+		this.#deliveries.start(tx, session, { ...at, kind: "card", toolCall });
+	}
+
 	/** Resolves a worker's Make target using the server's registry, never a caller-supplied category. */
-	#makeTarget(input: RaiseArgs["input"]): ThingRequestTarget {
-		if (checkValue(ThingRequest.input, input) !== undefined)
-			throw invalid("args", "A Make request must name a thing kind or interface.");
-		const { kind } = input as Static<typeof ThingRequest.input>;
-		const target = this.#thingKinds.target(kind);
-		if (target === undefined) throw invalid("args", `things: no thing kind or interface ${kind}`);
-		return target;
+	#makeTarget(input: RaiseArgs["input"]): Static<typeof ThingRequestForm.input> {
+		const error = checkValue(ThingRequest.input, input);
+		if (error !== undefined) throw invalid("args", `Invalid Make request at ${error}`);
+		const { kind, prefill } = input as Static<typeof ThingRequest.input>;
+		const { category, schema } = this.#thingKinds.target(kind);
+		if (prefill === undefined) return { kind, category };
+		const problem = checkValue(schema, prefill);
+		if (problem !== undefined) throw invalid("args", `Invalid prefill for ${kind} at ${problem}`);
+		return { kind, category, prefill };
 	}
 
 	/** The indexed keys a Request admission follows, and the newest change to a person's Inbox. */
@@ -332,11 +361,11 @@ export class RequestStore {
 	}
 
 	/** One Inbox member's view of a request, using the same redaction as the Inbox page. */
-	async read(tx: Tx, request: RequestId, person: PersonId): Promise<StoredRequestView> {
+	async read(tx: Tx, request: RequestId, person: PersonId, at?: RequestReadAt): Promise<StoredRequestView> {
 		const member = await tx.get(this.#addressees, { request, person });
 		const row = member === undefined ? undefined : await tx.get(this.#rows, { request });
 		if (row === undefined || member === undefined) throw requestNotGiven();
-		const view = await this.#view(tx, row, member);
+		const view = await this.#view(tx, row, member, at);
 		if (view === undefined) throw requestNotGiven();
 		return view;
 	}
@@ -400,7 +429,7 @@ export class RequestStore {
 			{ request, person },
 			{ reply: { kind: "answer", value, version: ThingRequestForm.version }, respondedAt: at },
 		);
-		this.#record(tx, row, members, outcome);
+		await this.#record(tx, row, members, outcome);
 		return outcome;
 	}
 
@@ -471,7 +500,7 @@ export class RequestStore {
 			await this.#respondToRole(tx, row, row.by, person, grant);
 		}
 		tx.update(this.#addressees, { request, person }, { reply, respondedAt: at });
-		this.#record(tx, row, members, outcome);
+		await this.#record(tx, row, members, outcome);
 		return outcome;
 	}
 
@@ -495,18 +524,19 @@ export class RequestStore {
 				if (workspace !== row.workspace) roleRequestPath(asks, agents, workspace);
 				const offer = offerCheck({ workspace, caller, party: agents });
 				if (!offer.allowed(asks)) throw offer.refusal();
-				checkRoleRequestRung(asks, agents, grant);
 			},
 		});
 		if (grant === undefined) return;
 		const { workspace, role } = grant;
-		// A role ask only changes the rung, not the plugin roles a Share holder already gave this party.
-		const extras = this.#reads().c.roles.get({ at: workspace, partyKey: partyKey(agents) })?.extras ?? [];
+		// Approving an identical direct grant settles the request without changing its attribution or Privacy.
+		const current = this.#reads().c.roles.get({ at: workspace, partyKey: partyKey(agents) });
+		if (current?.role === role) return;
+		// Change the rung, not the plugin roles a Share holder already gave this party.
 		await this.#roleRequests.roles.put(tx, {
 			at: workspace,
 			party: agents,
 			role,
-			extras,
+			extras: current?.extras ?? [],
 			source: MANUAL,
 			by: caller,
 		});
@@ -519,10 +549,17 @@ export class RequestStore {
 		return this.#withdraw(tx, row);
 	}
 
-	/** Only the worker that asked a built-in Question can withdraw it on the worker surface. */
+	/** Only the asking session can withdraw its worker requests. */
 	async withdrawSession(tx: Tx, session: SessionId, request: RequestId): Promise<SessionRequestReceipt> {
 		const row = await tx.get(this.#rows, { request });
-		if (row?.by.kind !== "agent" || row.by.session !== session || row.type !== Question.name) throw requestNotGiven();
+		if (row?.by.kind !== "agent" || row.by.session !== session) throw requestNotGiven();
+		// Preserve withdrawal of built-ins from before conversation membership was stored.
+		const workerRequest =
+			row.type === Question.name ||
+			(row.origin === undefined
+				? row.type === AskRole.name || row.type === ThingRequestForm.name
+				: (await tx.get(this.#conversations, { request, conversation: row.origin.conversation })) !== undefined);
+		if (!workerRequest) throw requestNotGiven();
 		return { request, status: (await this.#withdraw(tx, row)).kind };
 	}
 
@@ -532,7 +569,7 @@ export class RequestStore {
 		if (row.expiresAt <= at) throw expiredRequest();
 		const { request } = row;
 		const outcome: RequestOutcome = { request, at, kind: "closed", why: "withdrawn" };
-		this.#record(tx, row, await this.#members(tx, request), outcome);
+		await this.#record(tx, row, await this.#members(tx, request), outcome);
 		return outcome;
 	}
 
@@ -567,6 +604,7 @@ export class RequestStore {
 			if (row.closedAt === NO_TIME || epochPlus(row.closedAt, REQUEST_RETENTION_MS) > at) return false;
 			tx.deleteWhere(this.#addressees, (r) => eq(r.request, row.request));
 			if (row.type === AskRole.name) tx.deleteWhere(this.#roleInvocations, (r) => eq(r.request, row.request));
+			tx.deleteWhere(this.#conversations, (r) => eq(r.request, row.request));
 			tx.delete(this.#rows, { request: row.request });
 			return true;
 		}
@@ -592,7 +630,7 @@ export class RequestStore {
 			decision === undefined
 				? { request: row.request, at, kind: "expired", answers: settledAnswers(reads, members, tally) }
 				: outcomeOf(row.request, at, decision, members, tally, reads);
-		this.#record(tx, row, members, outcome);
+		await this.#record(tx, row, members, outcome);
 		return false;
 	}
 
@@ -646,7 +684,7 @@ export class RequestStore {
 			} else if (count > 0 && row.rule.kind !== "first" && row.expiresAt > at) {
 				outcome = await this.#afterRemoval(tx, { ...row, removed: omitted }, survivors, at);
 			}
-			this.#record(tx, row, survivors, outcome);
+			await this.#record(tx, row, survivors, outcome);
 		}
 	}
 
@@ -721,7 +759,7 @@ export class RequestStore {
 			if (rows.length === limit) return { rows, next: rows.at(-1)!.request };
 			const { row, type, form } = item;
 			const members = (await this.#members(tx, row.request)).filter(({ eligible }) => eligible);
-			rows.push(this.#project(row, member, members, type, form, now));
+			rows.push(this.#project(row, member, members, type, form, now, await this.#placement(tx, row)));
 		}
 		return { rows };
 	}
@@ -762,7 +800,7 @@ export class RequestStore {
 		return requestFormAllows(type, await tx.get(this.#forms, { type: name })) ? type : undefined;
 	}
 
-	async #view(tx: Tx, row: RequestRow, member: Recipient): Promise<StoredRequestView | undefined> {
+	async #view(tx: Tx, row: RequestRow, member: Recipient, at?: RequestReadAt): Promise<StoredRequestView | undefined> {
 		const { person } = member;
 		const requester = row.by.kind === "person" && row.by.person === person;
 		if (!member.eligible && !requester && row.outcome?.kind !== "closed") {
@@ -773,7 +811,39 @@ export class RequestStore {
 		const type = await this.#type(tx, row.type);
 		const members = (await this.#members(tx, row.request)).filter(({ eligible }) => eligible);
 		const form = await interpretRequest(row, type, () => members);
-		return this.#project(row, member, members, type, form, epochNow());
+		return this.#project(row, member, members, type, form, epochNow(), await this.#placement(tx, row, at));
+	}
+
+	async #placement(
+		tx: Tx,
+		row: RequestRow,
+		at?: RequestReadAt,
+	): Promise<Pick<StoredRequestView, "conversation" | "delivery">> {
+		if (row.by.kind !== "agent" || (at !== undefined && at.session !== row.by.session)) return {};
+		const key = at?.conversation ?? row.origin?.conversation;
+		if (key === undefined) return {};
+		const joined =
+			row.type === Question.name
+				? undefined
+				: await tx.get(this.#conversations, { request: row.request, conversation: key });
+		// Question and older parked requests stored their exact entry on the request row itself.
+		const placement =
+			joined ??
+			(key === row.origin?.conversation
+				? { entry: row.entry, ancestors: row.ancestors, delivery: row.delivery, toolCall: row.origin.toolCall }
+				: undefined);
+		if (at !== undefined && placement?.entry !== at.entry) return {};
+		const toolCall = placement?.toolCall ?? row.origin?.toolCall;
+		return {
+			conversation: {
+				session: row.by.session,
+				key,
+				...(toolCall === undefined ? {} : { toolCall }),
+				...(placement?.entry === undefined ? {} : { entry: placement.entry }),
+				...(placement?.ancestors === undefined ? {} : { ancestors: placement.ancestors }),
+			},
+			...(placement?.delivery === undefined ? {} : { delivery: placement.delivery }),
+		};
 	}
 
 	#project(
@@ -783,6 +853,7 @@ export class RequestStore {
 		type: RequestType | undefined,
 		form: InterpretedRequest | undefined,
 		now: EpochMs,
+		{ conversation, delivery }: Pick<StoredRequestView, "conversation" | "delivery">,
 	): StoredRequestView {
 		const { person } = member;
 		const reads = this.#reads();
@@ -857,7 +928,7 @@ export class RequestStore {
 			canAnswer: member.eligible && available && open && this.mayRespond(requestHeadOf(row), person, reads),
 			canWithdraw: requester && open,
 			outcome,
-			...(row.delivery === undefined ? {} : { delivery: row.delivery }),
+			...(delivery === undefined ? {} : { delivery }),
 			available,
 			youAnswered,
 			youDeclined: member.reply?.kind === "decline",
@@ -866,17 +937,7 @@ export class RequestStore {
 				: { yourAnswer: own.answer }),
 			...(publicTally ? { answers } : {}),
 			...(session === undefined || sessionLine === undefined ? {} : { askingSession: session }),
-			...(session === undefined || sessionLine === undefined || row.origin === undefined
-				? {}
-				: {
-						conversation: {
-							session,
-							key: row.origin.conversation,
-							...(row.origin.toolCall === undefined ? {} : { toolCall: row.origin.toolCall }),
-							...(row.entry === undefined ? {} : { entry: row.entry }),
-							...(row.ancestors === undefined ? {} : { ancestors: row.ancestors }),
-						},
-					}),
+			...(sessionLine === undefined || conversation === undefined ? {} : { conversation }),
 		};
 	}
 
@@ -890,22 +951,80 @@ export class RequestStore {
 		return members;
 	}
 
+	/** Rebuilds outstanding placements from their stored origins, before retiring old delivery jobs. */
+	async requeueDeliveries(tx: Tx, deliveries: RequestDeliveries): Promise<void> {
+		for await (const row of tx.rows(
+			this.#rows,
+			query(Requests).where((r) => eq(r.type, Question.name)),
+		)) {
+			const asking = ordinaryOrigin(row);
+			if (asking === undefined) continue;
+			const { session, ...origin } = asking;
+			const { request, outcome } = row;
+			if (row.entry === undefined) deliveries.start(tx, session, { ...origin, kind: "raised", request });
+			if (row.delivery === "pending" && outcome !== null)
+				deliveries.start(tx, session, { ...origin, kind: "settled", request, status: outcome.kind });
+		}
+		for await (const { request, conversation, toolCall, card, delivery } of tx.rows(
+			this.#conversations,
+			query(RequestConversations),
+		)) {
+			if (card !== "pending" && delivery !== "pending") continue;
+			const row = await tx.get(this.#rows, { request });
+			if (row?.by.kind !== "agent") continue;
+			if (card === "pending")
+				deliveries.start(tx, row.by.session, { kind: "card", request, conversation, toolCall });
+			if (delivery === "pending" && row.outcome !== null)
+				deliveries.start(tx, row.by.session, { kind: "notice", request, conversation, status: row.outcome.kind });
+		}
+	}
+
 	/** Whether a delivery still needs an acknowledgement and its request is retained. */
-	async deliveryPending(tx: Tx, request: RequestId, kind: SessionRequestDelivery["kind"]): Promise<boolean> {
+	async deliveryPending(tx: Tx, { request, kind, conversation }: RequestDeliveryReference): Promise<boolean> {
+		if (kind === "card" || kind === "notice") {
+			const placement = await tx.get(this.#conversations, { request, conversation });
+			return (kind === "card" ? placement?.card : placement?.delivery) === "pending";
+		}
 		const row = await tx.get(this.#rows, { request });
 		return row !== undefined && (kind === "raised" ? row.entry === undefined : row.delivery === "pending");
+	}
+
+	/** Loads the checked Question answer only for a still-pending, retained delivery. */
+	async resolveDelivery(tx: Tx, delivery: RequestDeliveryReference): Promise<SessionRequestDelivery | undefined> {
+		if (delivery.kind !== "settled" || delivery.status !== "resolved")
+			return (await this.deliveryPending(tx, delivery)) ? delivery : undefined;
+		const row = await tx.get(this.#rows, { request: delivery.request });
+		if (row?.type !== Question.name || row.delivery !== "pending" || row.outcome?.kind !== "resolved") return;
+		// Question's first-answer rule records the checked answer itself as its immutable result.
+		const { result } = row.outcome;
+		if (checkValue(QuestionAnswer, result) !== undefined) return delivery;
+		return { ...delivery, answer: { text: (result as Static<typeof QuestionAnswer>).text } };
 	}
 
 	/** Records a stored request entry's anchor or the settled reply's disposition, independently of one another. */
 	async acknowledgeDelivery(
 		tx: Tx,
-		delivery: SessionRequestDelivery,
+		delivery: RequestDeliveryReference,
 		result: SessionRequestDeliveryResult,
 	): Promise<void> {
-		const { request, kind } = delivery;
-		if (!(await this.deliveryPending(tx, request, kind))) return;
+		const { request, kind, conversation } = delivery;
+		if (!(await this.deliveryPending(tx, delivery))) return;
 		const revision = uuidv7();
-		if (kind === "raised") {
+		if (kind === "card") {
+			tx.update(
+				this.#conversations,
+				{ request, conversation },
+				result.kind === "gone"
+					? { card: "gone" }
+					: {
+							card: "delivered",
+							entry: result.entry,
+							...(result.ancestors === undefined ? {} : { ancestors: result.ancestors }),
+						},
+			);
+		} else if (kind === "notice") {
+			tx.update(this.#conversations, { request, conversation }, { delivery: result.kind });
+		} else if (kind === "raised") {
 			if (result.kind === "gone") return;
 			tx.update(
 				this.#rows,
@@ -920,25 +1039,35 @@ export class RequestStore {
 		tx.updateWhere(this.#addressees, (r) => eq(r.request, request), { revision });
 	}
 
-	#record(tx: Tx, row: RequestRow, members: readonly Recipient[], outcome: RequestOutcome | null): void {
+	async #record(
+		tx: Tx,
+		row: RequestRow,
+		members: readonly Recipient[],
+		outcome: RequestOutcome | null,
+	): Promise<void> {
 		const { request } = row;
 		const revision = uuidv7();
 		const asking = outcome !== null && row.outcome === null ? ordinaryOrigin(row) : undefined;
 		// A session's departure closes its requests without leaving an input that would run on restore.
-		const target = outcome?.kind === "closed" && outcome.why === "asker-gone" ? undefined : asking;
+		const departing = outcome?.kind === "closed" && outcome.why === "asker-gone";
+		const target = departing ? undefined : asking;
+		if (
+			outcome !== null &&
+			row.outcome === null &&
+			!departing &&
+			row.by.kind === "agent" &&
+			row.origin !== undefined &&
+			row.type !== Question.name
+		) {
+			const destinations = query(RequestConversations).where((r) => eq(r.request, request));
+			for await (const { conversation } of tx.rows(this.#conversations, destinations)) {
+				tx.update(this.#conversations, { request, conversation }, { delivery: "pending" });
+				this.#deliveries.start(tx, row.by.session, { kind: "notice", request, conversation, status: outcome.kind });
+			}
+		}
 		if (target !== undefined && outcome !== null) {
 			const { session, ...origin } = target;
-			const answer = outcome.kind === "resolved" ? outcome.answers[0]?.answer : undefined;
-			// Use only the built-in Question's checked answer, never the rule's generic result.
-			const accepted =
-				checkValue(QuestionAnswer, answer) === undefined ? (answer as Static<typeof QuestionAnswer>) : undefined;
-			this.#deliveries.start(tx, session, {
-				...origin,
-				kind: "settled",
-				request,
-				status: outcome.kind,
-				...(accepted === undefined ? {} : { answer: { text: accepted.text } }),
-			});
+			this.#deliveries.start(tx, session, { ...origin, kind: "settled", request, status: outcome.kind });
 		}
 		tx.update(
 			this.#rows,
@@ -1092,7 +1221,8 @@ function requestHeadOf(
 
 function thingTargetOf(row: Pick<RequestRow, "input" | "version">): ThingRequestTarget {
 	// The built-in schema checks the stored request at its version.
-	return ThingRequestForm.inputAt(row.input, row.version) as ThingRequestTarget;
+	const { kind, category } = ThingRequestForm.inputAt(row.input, row.version) as ThingRequestTarget;
+	return { kind, category };
 }
 
 function requestNotGiven() {

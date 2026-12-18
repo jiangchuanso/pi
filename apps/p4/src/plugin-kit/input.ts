@@ -1,4 +1,4 @@
-// The one check of what `p4 plugin new` and the agents' `pi__control__plugins__new` ask for, beyond the schema
+// The one check of what `pi-roam plugin new` and the agents' `pi__control__plugins__new` ask for, beyond the schema
 // (`NewPluginArgs`, checked first by each caller at its trust boundary): the name, the title, the description and the
 // typed folder (writing-plugins.md, step 1). The command and the server run the same rules.
 
@@ -17,7 +17,7 @@ export function newPluginProblems(request: NewPluginArgs): readonly string[] {
 	if (nameProblem !== undefined) problems.push(`name ${JSON.stringify(request.name)}: ${nameProblem}`);
 	else if (reservedName(request.name))
 		problems.push(
-			`name ${request.name}: pi and earendil names are Pi's own plugins': pick a name of your own (acme.polls)`,
+			`name ${request.name}: pi and earendil names are reserved for Pi Roam's shipped plugins: pick a name of your own (acme.polls)`,
 		);
 	const title = request.title ?? (nameProblem === undefined ? derivedTitle(request.name) : undefined);
 	if (title !== undefined) problems.push(...lineProblems("title", title, MANIFEST_BOUNDS.title));

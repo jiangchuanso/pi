@@ -1,6 +1,6 @@
 // `pi.control.sources` (`sources-object.ts`, target §21 "Plugin sources") on a server host with the things plugin and a
 // base the test drives (`sources-base.ts`): a lookup's inert preview waits as a ticket an install takes whole (a newer
-// lookup, the expiry and the object's end discard only a ticket still waiting; a lookup or an add its caller left
+// lookup, a cancel, the expiry and the object's end discard only a ticket still waiting; a lookup or an add its caller left
 // discards its copy); the rows come by key; an install turns on only what its preview offered, through the switch after
 // its rollout (none when it didn't go through); `add` looks up and installs in one call; a removal names who needed its
 // plugins before it (nobody when it wasn't removed); an update stages exactly what the last check found (none staged
@@ -10,7 +10,7 @@
 // one attempt, never an admin's, a failed or a pending one; the update checks ask only sources that follow something,
 // are admitted and run a copy, their results shown while they judged what is listed now; the schedule checks once at a
 // start; the app's switch persists across a close and an open of the store, and is refused while pi.json sets it; the
-// chip counts the updates; the `p4 plugin` commands check their arguments and answer a change's lines.
+// chip counts the updates; the `pi-roam plugin` commands check their arguments and answer a change's lines.
 // Each case its own world: every case drives the base's list.
 
 import assert from "node:assert/strict";
@@ -185,6 +185,21 @@ describe("a lookup and its install", () => {
 			);
 			assert.ok(older.kind === "ready");
 			assert.equal((await sources.install({ ticket: older.ticket, turnOn: [] }, ctx)).kind, "refused");
+		});
+	});
+
+	// Design §2.3 (Opus, ERNDL-1737 5a/5b review S3): a declined preview's copy waited for its hour.
+	it("a cancel drops a waiting ticket and discards its copy at once; a ticket gone or taken is nothing", async () => {
+		const staged = stagedSource(POLLS, "1.2.0", "acme.polls");
+		base.stagings.set(POLLS, staged);
+		await withSources(async (sources, ctx) => {
+			const preview = await sources.lookUp({ source: POLLS }, ctx);
+			assert.ok(preview.kind === "ready");
+			await sources.cancel({ ticket: preview.ticket }, ctx);
+			assert.deepEqual(base.asked.discards, [staged]);
+			await sources.cancel({ ticket: preview.ticket }, ctx);
+			assert.deepEqual(base.asked.discards, [staged], "discarded once");
+			assert.equal((await sources.install({ ticket: preview.ticket, turnOn: [] }, ctx)).kind, "refused");
 		});
 	});
 
@@ -661,7 +676,7 @@ describe("the update checks", () => {
 	});
 });
 
-describe("the source commands (p4 plugin)", () => {
+describe("the source commands (pi-roam plugin)", () => {
 	/** Command `name` of the control plugin, run with `args` as the socket gives them. */
 	async function run(name: string, args?: JsonValue): Promise<unknown> {
 		const commands = await w.host.registry(ServerCommands, context);

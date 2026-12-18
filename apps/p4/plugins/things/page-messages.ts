@@ -7,6 +7,7 @@ import { thingsPlugin } from "./plugin.ts";
 
 /** How `linkUntil` shows a link's expiry: one options object, so Chord keeps one formatter per reader's language. */
 const UNTIL: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+const SHORT_TIME: Intl.DateTimeFormatOptions = { timeStyle: "short" };
 
 /** The page components' messages, by key. */
 export const page = thingsPlugin.messages(
@@ -15,7 +16,14 @@ export const page = thingsPlugin.messages(
 			general: "General",
 			requestReviewRole: "Give role…",
 			requestRoleTitle: (role: string) => `${role} access for an agent`,
+			requestRoleBeneficiary: (asker: string) => `Role recipient: ${asker}`,
+			requestRoleBeneficiaryHidden: "Role recipient: Agent (session name unavailable)",
 			requestGiveRole: "Give role",
+			requestRoleElectorate: "Who may answer: Admins of the requested workspace (or the owner if there are none).",
+			requestRoleApproved: (role: string, place: string, name: string, at: number) => {
+				const grant = place ? `${role} at ${place}` : role;
+				return `${name ? `${name} approved ${grant}` : `Approved ${grant}`} · ${formatTime(at, SHORT_TIME)}`;
+			},
 			requestReviewMake: "Make…",
 			requestMakeTitle: (name: string) => (name ? `Make ${name}` : "Make a thing"),
 			requestWhere: "Where",
@@ -39,18 +47,11 @@ export const page = thingsPlugin.messages(
 			requestNo: "No",
 			requestAnswerFailed: "Couldn't send your answer. Check the request and try again.",
 			requestInvalidAnswer: "Enter an answer of 1 to 4,000 characters or select one of the offered answers.",
-			questionAsked: "Agent asked a question",
-			questionAsking: "Asking a question",
-			questionReply: "Question reply",
 			questionAnswer: "Your answer",
 			questionSubmit: "Submit",
 			questionSubmitting: "Submitting…",
 			requestDecline: "Decline",
 			requestSendFailed: "Couldn't send your response. Check the request and try again.",
-			questionResolved: "Question answered",
-			questionDeclined: "Question declined",
-			questionExpired: "Question expired",
-			questionClosed: "Question closed",
 			name: "Name",
 			rename: "Rename",
 			opensWith: "Opens with",
@@ -164,7 +165,7 @@ export const page = thingsPlugin.messages(
 			roleAdmin: "Admin",
 			and: " and ",
 			party: "Who",
-			inviteTitle: (name: string) => `Invite to ${name}`,
+			inviteTitle: "Invite to",
 			inviteNoteLabel: "Note",
 			inviteNotePlaceholder: "Leo",
 			inviteNoteLine: "The newcomer sees it as a suggested name; Admins here see it as the link's name.",
@@ -179,6 +180,7 @@ export const page = thingsPlugin.messages(
 			inviteLink: "The invite link",
 			inviteLinkFor: (note: string) => `The invite link (${note})`,
 			copy: "Copy",
+			qrCodeLabel: "The invite link as a QR code",
 			// Share (target §11, §18): its people, role menus, Why?, Add people, the links, Private.
 			share: "Share",
 			// The commands on a hosted view's target (`target-commands.tsx`).
@@ -252,6 +254,7 @@ export const page = thingsPlugin.messages(
 			linkShownOnce: "The link itself was shown once, when it was made.",
 			revoke: "Revoke",
 			revokeOpen: "Revoke…",
+			revokeLink: (name: string) => `Revoke “${name}”…`,
 			revokeTitle: (name: string) => `Revoke “${name}”?`,
 			revokeText: "Nobody can use it any more.",
 			revokePeople: (count: number) =>

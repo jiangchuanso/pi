@@ -146,7 +146,7 @@ export type PolicyHooks<
 		) => Promise<{ readonly [K in keyof F]?: Applied }>;
 		/**
 		 * The kind's plugin's own `messages`: the things store renders this plugin's reasons (`leftOut`, `failed`) with
-		 * them in English in `pi.json`'s report (`p4 config`, agents); without, such a reason shows its key there.
+		 * them in English in `pi.json`'s report (`pi-roam config`, agents); without, such a reason shows its key there.
 		 */
 		readonly messages?: ReasonMessages;
 	};
@@ -301,6 +301,8 @@ export type MakeProps<Input> = {
 	readonly workspace: WorkspaceId;
 	/** Override here: the thing from above this one overrides; the form starts from its values. */
 	readonly overrides?: ThingId;
+	/** Editable suggestions from a Make request. Initialize visible fields only. The form supplies the final input. */
+	readonly prefill?: Partial<Input>;
 	readonly blocked: boolean;
 	readonly onState: (state: MakeState<Input>) => void;
 };

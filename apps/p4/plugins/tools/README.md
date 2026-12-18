@@ -15,8 +15,9 @@ and change it.
   limits), given as direct tools (not behind code mode). They act on the conversation's location (its machine and
   folder), never on the thing.
 - **Tool cards** in the transcript for each of the four: a command with its terminal output and exit code, an edit's
-  changes as a diff with links to the file's lines, a write's content, a read's lines; a file a write made shows as a
-  file chip after the turn's answer, opening it in the File pane.
+  changes as a diff with links to the file's lines, a write's content, a read's lines. All four fold into the run's
+  line: a written file shows no chip after the answer (most writes are scratch work); an answer names the files it
+  means.
 
 ## For agents
 
@@ -73,8 +74,8 @@ device policy's, `/etc/pi/pi.json`), and a layer may lock it:
 
 A value without a lock is a default: a person's later change stands until the file's value changes. A lock fixes the
 switches and withholds Edit from everyone while it is in force; Settings shows the lock's line ("Set in pi.json", "Set
-by device policy") and no Disable here for it. Another coding tools thing below is then not applied. `p4 config check`
-reports each value and the lock.
+by device policy") and no Disable here for it. Another coding tools thing below is then not applied. `pi-roam config
+check` reports each value and the lock.
 
 ## More
 

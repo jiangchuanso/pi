@@ -85,8 +85,8 @@ the app drawn last stays mounted, so its frame survives every move inside it.
 else the first listed app in plugin order (`pickHomeApp`; Chord's plugin order, by `PluginPath`, the folder path). A
 fresh Pi's default is the home plugin's app `pi.home.app`: its server calls `Things.offerDefaultApp({ app })` at start,
 which sets the default only while none is set, so an owner's choice (Start app under This Pi in Preferences) is
-never replaced. It draws every listed app as tiles (`AppTiles`, `/v1/web/chrome`: the page's apps,
-`chrome/switcher.ts`, `entriesOf`); the tiles leave out the app drawing the page.
+never replaced. Home draws two buttons, Coding and Craft an app. To list every app but the one drawing the page,
+a launcher can use `AppTiles` (`/v1/web/chrome`: the page's listed apps, `chrome/switcher.ts`, `entriesOf`).
 
 ## Rules
 
@@ -132,8 +132,8 @@ never replaced. It draws every listed app as tiles (`AppTiles`, `/v1/web/chrome`
 - **Desktop and phone.** From 48rem the rail is a sidebar (Elanor's `Sidebar`); below, a left drawer that is a sheet
   ([page.md "Back and history"](page.md#back-and-history)), closed through the sheet when the viewport widens. The
   sidebar's control (`Sidebar.Trigger`), at the start of the rail's foot, collapses it to a narrow rail and opens it
-  again (its name and tooltip say what it will do, its expanded state says what is shown): the rail keeps that control
-  and ⚙ one above the other, each named in a tooltip, the list hidden but kept mounted (its folds and scroll position
+  again (its name and tooltip say what it will do, its expanded state says what is shown). The compact rail stacks
+  Inbox, ⚙ and Expand, each named in a tooltip, the list hidden but kept mounted (its folds and scroll position
   wait for its return), so the main area takes the room; nothing animates, and nothing is a history step. In the
   expanded sidebar, New takes the rail's top row, its "+" where the root's rows start, its label where a place's name
   does. Every row is one grid at every depth (its lead: its icon or a place's fold, its chevron always shown on a device
@@ -157,20 +157,30 @@ never replaced. It draws every listed app as tiles (`AppTiles`, `/v1/web/chrome`
   rail has no splitter. The collapse choice is kept per person on the device (a stored page slot of its own beside the
   things switch: a window's width is the device's). A phone has no collapse: the drawer is already out of the way,
   behind ☰, the coding app's one title bar item (a `TitleBarItem`, starting the bar's row).
-- **The rail's foot** (`coding/rail-foot.tsx`; on a phone the drawer's) shows Collapse, Things, Inbox and Settings on
-  an expanded desktop. The compact rail shows Inbox, Settings and Expand. The phone drawer shows Things, Inbox and
-  Settings. The person is the chrome's account in the title bar, as in every app.
+- **The rail's foot** (`coding/rail-foot.tsx`) shows Collapse, Things and Settings on an expanded desktop and
+  Things and Settings in the phone drawer. The person is the chrome's account in the title bar, as in every app.
   The things switch is an icon toggle (`LayersIcon`), pressed while the tree shows each level's things, its name and
   tooltip saying what a press does ("Show things" / "Hide things"), as the sidebar's control does; it writes the rail's
   stored switch (`coding/rail-switches.ts`) through the model (`showThings`, `setShowThings`, which the frame passes
   the foot). The collapsed sidebar's compact foot leaves it out: there is no list to fill.
-  The Inbox button and its empty states use a tray icon. The blue badge shows requests waiting for the signed-in person.
-  On desktop the button opens a sheet and takes focus again when the sheet closes. On a phone it takes the drawer's
-  history entry, so Back from the list returns to the previous Coding screen.
-  The waiting list labels runs of requests from the same place in newest-first order. A row shows the requester,
-  summary, reason when provided, and age. The list and detail show agent requesters as Agent with a robot icon.
+- **Inbox** (`coding/rail-inbox.tsx`) is a full-width row below the toolbar, before Pinned and Places. It remains
+  available when the reader cannot create sessions. The row and the compact sidebar icon share the frame's
+  `useInbox(person)` through a Coding context. The blue badge hides at zero and shows `99+` above 99.
+  The accessible name gives the exact count.
+  Inbox opens in the main area at `~inbox`. Back returns to the previous Coding screen. On desktop, selecting
+  a request opens a sheet over the list. Closing it returns focus to the row or, if it disappeared, the Inbox
+  heading. On a phone the list takes the drawer's history entry and a request opens at `~inbox/<request>`.
+  **Waiting for me** groups loaded requests by workspace. The workspace with the newest request comes first.
+  A shared heading replaces the inline path when a workspace has multiple requests. Rows lead with the plugin's summary
+  and show the reason, requester and age. Group decisions also show how many recipients have responded.
+  The list checks for one closed request and hides **History** when there are none. Opening History continues
+  from that first row, newest requests first. Rows show the outcome, who responded when visible, and the time
+  since closure. Only waiting requests contribute to the badge.
+  Each tab keeps its loaded pages across tab switches and phone details until the Inbox changes.
+  The list and detail show agent requesters as Agent with a robot icon.
   Both views show workspace paths from the first named place below Global, such as Studio › Personal. The detail
-  shows the request's status and context above its answer form.
+  shows the request's status and context above its answer form. Reopening a resolved Question shows your own
+  saved answer when it is available.
 - **A session's area** (the coding app's): the transcript and the views opened there (the side entries of
   `SessionParts`, things) in the layout plugin's pane grid, stored per session in the coding plugin's page slot
   `pi.coding.area` (`area-grid.ts`), the focused view
@@ -181,7 +191,8 @@ never replaced. It draws every listed app as tiles (`AppTiles`, `/v1/web/chrome`
   (a view whose entry's plugin is away keeps its place, hidden) and applies each edit the grid hands to it by id
   (`arranged`, `applyPaneEdit`). A thing whose view declares `keepMounted` ([page.md](page.md)) stays mounted, hidden,
   while another view shows, in the grid and on the strip alike, from its first drawing on: its view, once the order
-  picked it, tells the area (`session-area.tsx`, `PlacedThing`), which hands its pane `keepMounted: true`. Another app keeps its own grids the same way: a stored page slot of its own, a part
+  picked it, tells the area (`session-area.tsx`, `PlacedThing`), which hands its pane `keepMounted: true`. A side entry
+  declaring `keepMounted` (`sidePart`, the Changes pane) is kept the same way, from its entry. Another app keeps its own grids the same way: a stored page slot of its own, a part
   per what it shows (read back with `parsePaneTree`), its whole tree to the grid and the grid's edits applied to it,
   removing a part whose target it meets denied.
 
@@ -203,7 +214,7 @@ its `?app=` (nobody moved the page). The coding rail's rows follow the same rule
 
 ### Switching apps
 
-The title bar has no app switcher. An app is picked from the main area (home's tiles, `AppTiles`; `AppCannotShow`'s
+The title bar has no app switcher. An app is picked from the main area (`AppTiles`, as in `AppCannotShow`'s
 ways on), from ⌘K's Switch app (`pi.chrome.switch-app`: every listed app in plugin order, by its title and icon), and
 over a whole-page view from the corner button's menu (Home, the apps, the drawing one ✓). Each keeps the current path
 with `?app=` (at home, `/?app=<app>`), whatever Opens with says there: this place in that app; moves from there stay in
@@ -262,6 +273,10 @@ A host that names the target itself (a session's pane, by its tab) draws `<Setti
 no head, so no Rename row either.
 A thing's row on a place's face and New here open the thing's Settings; the row's ⋯ opens its sheet, where Open is a
 separate action for its content.
+
+On desktop, Global Settings opens a thing's Settings face to the right of the Things list. Each pane scrolls
+independently, and the list keeps its open groups. On phones and in narrow windows, the thing's Settings face
+fills the available area. Both layouts use the same address and way up.
 
 A place's **Things** list groups local and inherited things together by kind or interface, then sorts the rows
 alphabetically by displayed name. Only individual inherited things show a small, muted origin, e.g. `Session defaults
@@ -374,7 +389,8 @@ A message result follows an ordinary link to the current session path by ID. The
 `~c/<conversation>/~entry/<entry>` names the exact message in that conversation, even if the session's main
 conversation changes or the session itself is Coding's app root: a message of the main conversation is revealed in the
 transcript, which keeps the reader's place while it stays on screen; one of another conversation (a subagent's) opens
-that conversation's tab in place of the address.
+that conversation's tab without changing the address. Copying or reloading the address therefore still opens the exact
+message, not just the tab.
 On a phone a new destination takes the drawer's history entry, so Back returns in one step.
 Choosing the same result again jumps back to that message in the current history step and closes the drawer if open.
 The transcript opens with ordinary Read admission and says when a message cannot be reached.
@@ -383,7 +399,7 @@ The transcript opens with ordinary Read admission and says when a message cannot
 
 A request with a committed card and transcript Read offers **Open conversation**. It follows the exact
 entry in the conversation that asked and highlights the card. For a subagent, this opens its tab. From a desktop
-Inbox sheet, Back returns to the screen under the sheet. From the phone's Inbox route, Back returns to the selected
+detail sheet, Back returns to the Inbox list. From the phone's Inbox route, Back returns to the selected
 request, then to the list. On a Question card, an eligible recipient can type a reply or select a choice and
 press **Submit**. **Decline** closes the question for everyone without
 sending an answer. A recipient without transcript Read can still answer in the Inbox.
@@ -391,10 +407,13 @@ sending an answer. A recipient without transcript Read can still answer in the I
 The [request form](target-api.md#13-requests-and-the-inbox) registered by the type's plugin appears in both
 places. The card and sheet use the type's `waiting` text for the open status chip, falling back to the
 translated default when the text is missing or blank. A card can open the full sheet for a decision that
-needs more information. **Give role…** opens the workspace and role choices. **Make…** opens the chosen
-kind's Make form. Its request title uses the kind's display name or the interface owner's heading. If neither
-is available, the title is **Make a thing**. Opening either sheet leaves the request pending. Only Question
-currently writes cards from a worker.
+needs more information. **Give role…** opens the workspace and role choices. The Inbox detail, transcript
+card and its approval sheet show who would receive the role, for example **Role recipient: Juniper's agent**.
+Without transcript Read the session's name and link stay hidden; the role recipient is shown as an agent
+whose session name is unavailable. **Make…** opens the chosen kind's Make form. Its request title uses the
+kind's display name or the interface owner's heading. If neither is available, the title is **Make a thing**.
+Opening either sheet leaves the request pending. Requests raised by an agent from a tool place a card in
+the asking conversation, including types declared by plugins.
 
 While a sheet rechecks access, it hides the form and keeps your edits. If you still have access, you can
 continue where you left off. Closing the sheet discards those edits. In particular, reopening **Give role…**
@@ -403,7 +422,8 @@ starts with the requested workspace and role, even if you previously picked a br
 ### The rail's extension points
 
 - **A group of your own:** contribute `{ id, title?, order, section }` to `CodingRailSections`. The coding plugin
-  gives Pinned (`pi.coding.pinned-section`) order 10 and Places (`pi.coding.places`) order 50. Your `section` gets
+  gives Inbox (`pi.coding.inbox`) order 4, Pinned (`pi.coding.pinned-section`) order 10 and Places
+  (`pi.coding.places`) order 50. Order 2 is reserved for Search. Your `section` gets
   `{ root, model }` and holds what it draws. The rail stays mounted for the app's life, so the holds stay even with
   the phone drawer closed. Draw rows through `RailRowView` so they open and have the menu.
 
@@ -438,8 +458,8 @@ starts with the requested workspace and role, even if you previously picked a br
   `TranscriptColumn`), so it fills its place's width; it stands where a session's composer does where its place is as
   wide as a session's view and adds no side inset.
 - **The session frame** is a token too, `SessionFrame` (`/v1/web/coding`, `{ session }`): another app places a whole
-  session in its pane as the coding app shows it (area with its side views, subagents' bar, composer), with a header of
-  its own at the frame's top (the session's mark and name, who else is here, Things · N, the `SessionParts` header
+  session in its pane as the coding app shows it (area with its side views, subagents' bar, who else is here, composer), with a header of
+  its own at the frame's top (the session's mark and name, Things · N, the `SessionParts` header
   items), which the coding app's own session screen has not (its rail says which session shows; it still holds the
   session's presence). Its focused view and conversation are its
   own state, never the address (no history step: Back is the placing app's); its layout is the session's stored area,

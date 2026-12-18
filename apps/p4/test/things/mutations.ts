@@ -1292,6 +1292,38 @@ const RESHAPED: Mutation[] = [
 		tests: [WORKSPACE_OBJECT],
 	},
 	{
+		rule: "target §8: a child's own access leaves out the viewer",
+		file: "src/things/world-views.ts",
+		find: 'if (row.role === "none" || row.partyKey === state.key) continue;',
+		replace: 'if (row.role === "none") continue;',
+		tests: [WORKSPACE_OBJECT],
+		fails: "Kid:false:2,Other:false:0,Secret:true:0",
+	},
+	{
+		rule: "target §8: a child's own access leaves out owners",
+		file: "src/things/world-views.ts",
+		find: '(row.party.kind === "person" && !this.#w.isOwner(row.party.person))',
+		replace: 'row.party.kind === "person"',
+		tests: [WORKSPACE_OBJECT],
+		fails: "Kid:false:2,Other:false:0,Secret:true:0",
+	},
+	{
+		rule: "target §8: a role row at a child tells its own access to every viewer of the level",
+		file: "src/things/world-views.ts",
+		find: "if (line !== undefined) this.#ownAccessOf(line, touch);\n\t\t}\n\t\tfor (const person of b.persons) {",
+		replace: "}\n\t\tfor (const person of b.persons) {",
+		tests: [WORKSPACE_OBJECT],
+		fails: "a row given at Other",
+	},
+	{
+		rule: "target §8: an owner flag given or taken tells the own access of the places with the person's rows",
+		file: "src/things/world-views.ts",
+		find: "for (const person of b.persons) {",
+		replace: "for (const person of [] as PersonId[]) {",
+		tests: [WORKSPACE_OBJECT],
+		fails: "Zed an owner",
+	},
+	{
 		rule: 'target §8: `Workspace { workspace: "" }` is Pi',
 		file: "src/things/world.ts",
 		find: 'return workspace === "" ? this.pi : workspace;',
@@ -4952,7 +4984,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the invite sheet says the agents' read was refused (page audit, M2b review)",
 		file: "plugins/things/invite-dialog.tsx",
-		find: "\t\t\t\t<HoldError hold={agents} />\n",
+		find: "\t\t\t<HoldError hold={agents} />\n",
 		replace: "",
 		tests: [READ_STATES],
 		fails: "the invite preview's two reads, each in words",
@@ -5729,8 +5761,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a session's agent is labelled by name only for a reader present in that session",
 		file: "src/things/labels.ts",
-		find: "return r.rules.presentAt(party.session, who) ? labelled(line) : UNNAMED;",
-		replace: "return labelled(line);",
+		find: "return rules.presentAt(line.workspace, who) ? { label: line.name, unnamed: false, sort: line.sort } : UNNAMED;",
+		replace: "return { label: line.name, unnamed: false, sort: line.sort };",
 		tests: ["test/things/picker.test.ts", "test/things/list-objects.test.ts"],
 	},
 	{
@@ -7416,8 +7448,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "an agent is named only for a reader present in its session",
 		file: "src/things/labels.ts",
-		find: "return r.rules.presentAt(party.session, who) ? labelled(line) : UNNAMED;",
-		replace: "return labelled(line);",
+		find: "return rules.presentAt(line.workspace, who) ? { label: line.name, unnamed: false, sort: line.sort } : UNNAMED;",
+		replace: "return { label: line.name, unnamed: false, sort: line.sort };",
 		tests: ["test/things/list-objects.test.ts", "test/things/locate.test.ts"],
 	},
 	{
@@ -8521,6 +8553,14 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "a request past due at commit cannot make a thing",
 	},
 	{
+		rule: "Make suggestions must match the requested kind before storage",
+		file: "src/things/request-store.ts",
+		find: "const problem = checkValue(schema, prefill);",
+		replace: "const problem = undefined;",
+		tests: ["test/things/request-thing.test.ts"],
+		fails: "Missing expected rejection",
+	},
+	{
 		rule: "Make requests keep the original target category after a reload",
 		file: "src/things/request-thing.ts",
 		find: 'if (target.category === "kind") {',
@@ -8669,12 +8709,30 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "Missing expected rejection",
 	},
 	{
-		rule: "Only Question raises schedule conversation delivery",
+		rule: "Every admitted worker request records its conversation origin",
 		file: "src/things/request-store.ts",
-		find: "ask.type === Question.name ? origin : undefined,",
-		replace: "origin,",
+		find: "const receipt = await this.#raise(tx, { ...ask, workspace, by, key }, origin);",
+		replace:
+			"const receipt = await this.#raise(tx, { ...ask, workspace, by, key }, ask.type === Question.name ? origin : undefined);",
 		tests: ["test/things/request-session.test.ts"],
-		fails: "non-Question raises have no conversation destination",
+		fails: "an admitted worker raise records its origin",
+	},
+	{
+		rule: "A worker retry reuses its pre-delivery request even without an origin",
+		file: "src/things/request-store.ts",
+		find: "} else if (type !== ThingRequestForm && (existing.origin !== undefined || type === Question)) {",
+		replace: "} else if (type !== ThingRequestForm) {",
+		tests: ["test/things/request-session.test.ts"],
+		fails: "a pre-delivery retry returns the original receipt",
+	},
+	{
+		rule: "Worker request notices do not depend on the plugin still being registered",
+		file: "src/things/request-store.ts",
+		find: "row.origin !== undefined &&\n\t\t\trow.type !== Question.name",
+		replace:
+			"row.origin !== undefined &&\n\t\t\trow.type !== Question.name &&\n\t\t\tthis.#declaration(row.type) !== undefined",
+		tests: ["test/things/request-session.test.ts"],
+		fails: "a notice is delivered without consulting the type registry",
 	},
 	{
 		rule: "A worker cannot narrow the Role request electorate",
@@ -8691,6 +8749,14 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: 'accepts: { 1: { methods: { raise: { args: (ask) => ({ ...ask, type: "unknown" }) } } } },',
 		tests: ["test/things/request-worker-compat.test.ts"],
 		fails: "The request type is unavailable.",
+	},
+	{
+		rule: "Approving a Role request for the same direct rung leaves the grant untouched",
+		file: "src/things/request-store.ts",
+		find: "\t\tif (current?.role === role) return;\n",
+		replace: "",
+		tests: ["test/things/request-role.test.ts"],
+		fails: "identical approval keeps the old grant and its author",
 	},
 	{
 		rule: "An exact replay retrieves the settled Role request instead of looking for a pending one",
@@ -8728,28 +8794,47 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "A request id raised by another session looks missing to its reader",
 		file: "src/things/request-store.ts",
-		find: 'if (row?.by.kind !== "agent" || row.by.session !== session) throw requestNotGiven();',
-		replace: 'if (row?.by.kind !== "agent") throw requestNotGiven();',
+		find: `if (row?.by.kind !== "agent" || row.by.session !== session) throw requestNotGiven();
+		return sessionRequestStatus(row);`,
+		replace: `if (row?.by.kind !== "agent") throw requestNotGiven();
+		return sessionRequestStatus(row);`,
 		tests: ["test/things/request-session.test.ts"],
 		fails: "another session's request looks missing",
 	},
 	{
-		rule: "A worker may withdraw only its own session's Question",
+		rule: "A worker may withdraw only its own session's request",
 		file: "src/things/request-store.ts",
-		find: 'if (row?.by.kind !== "agent" || row.by.session !== session || row.type !== Question.name) throw requestNotGiven();',
-		replace: 'if (row?.by.kind !== "agent" || row.type !== Question.name) throw requestNotGiven();',
+		find: `if (row?.by.kind !== "agent" || row.by.session !== session) throw requestNotGiven();
+		// Preserve withdrawal of built-ins from before conversation membership was stored.`,
+		replace: `if (row?.by.kind !== "agent") throw requestNotGiven();
+		// Preserve withdrawal of built-ins from before conversation membership was stored.`,
 		tests: ["test/things/request-session.test.ts"],
 		fails: "another session's request looks missing to withdraw",
 	},
 	{
+		rule: "A coalesced Role request keeps each conversation's delivery job",
+		file: "src/things/request-delivery.ts",
+		find: `return delivery.kind === "card" || delivery.kind === "notice" ? \`\${key}:\${delivery.conversation}\` : key;`,
+		replace: "return key;",
+		tests: ["test/things/request-role.test.ts"],
+		fails: "each joined conversation keeps its own card job",
+	},
+	{
 		rule: "A request delivery rechecks retention after the bridge comes back",
 		file: "src/things/request-delivery.ts",
-		find: `					// The bridge can be absent until after retention purged the request.
-					if (!(await store.available(args, once))) return;
-`,
-		replace: "",
+		find: `					const delivery = await store.resolve(args, once);
+					if (delivery === undefined) return;`,
+		replace: "\t\t\t\t\tconst delivery = (await store.resolve(args, once)) ?? args.delivery;",
 		tests: ["test/things/request-session.test.ts"],
 		fails: "only the request retained when the bridge returns may be sent",
+	},
+	{
+		rule: "Legacy Question delivery jobs retire their answer-bearing records without a bridge",
+		file: "src/things/request-delivery.ts",
+		find: "\t\tfor (const { id } of blocked) await retired.abort(id, ctx);\n",
+		replace: "",
+		tests: ["test/things/request-session.test.ts"],
+		fails: "no legacy copy remains without the bridge",
 	},
 	{
 		rule: "The actionable Inbox cursor requires another eligible row",
@@ -8907,6 +8992,23 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "return request;",
 		tests: [POLICY_LOCKS],
 		fails: "an older request: fenced",
+	},
+	{
+		rule: "seed-bound-asks-access: binding a lock's seed drops the access memos (it comes down through quiet places)",
+		file: "src/things/policy-locks.ts",
+		find: "if (a === undefined || b === undefined || a.seed !== b.seed) {",
+		replace: "if (a === undefined || b === undefined) {",
+		tests: ["test/things/world.test.ts"],
+		fails: "the quiet project gives the seed, Edit withheld",
+	},
+	{
+		rule: "kinds-with-their-policy: the World answers a new registration under the policy installed with it",
+		file: "src/things/store.ts",
+		find: "\t\t\tconst change = ownersChanged ? policy.interfacesChanged() : policy.resolveAgain();\n\t\t\tlookup = undefined;\n\t\t\tworld?.kindsChanged();\n",
+		replace:
+			"\t\t\tlookup = undefined;\n\t\t\tworld?.kindsChanged();\n\t\t\tconst change = ownersChanged ? policy.interfacesChanged() : policy.resolveAgain();\n",
+		tests: ["test/things/world.test.ts"],
+		fails: "the quiet project gives the seed, Edit withheld",
 	},
 	{
 		rule: "a link to share waits for the Pi's public origin",

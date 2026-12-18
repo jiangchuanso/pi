@@ -4,6 +4,7 @@ import { formatTime, type MessagesOf, type Translation } from "@earendil-works/p
 import type { messages as page } from "@earendil-works/p4/v1/things";
 
 const UNTIL: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };
+const SHORT_TIME: Intl.DateTimeFormatOptions = { timeStyle: "short" };
 
 export const catalog = {
 	namespace: "pi.things.page",
@@ -12,7 +13,14 @@ export const catalog = {
 		general: "Allgemein",
 		requestReviewRole: "Rolle vergeben…",
 		requestRoleTitle: (role: string) => `Rolle „${role}“ für einen Agenten`,
+		requestRoleBeneficiary: (asker: string) => `Rolle für: ${asker}`,
+		requestRoleBeneficiaryHidden: "Rolle für: Agent (Sitzungsname nicht verfügbar)",
 		requestGiveRole: "Rolle vergeben",
+		requestRoleElectorate: "Wer darf antworten: Admins des angefragten Arbeitsbereichs (sonst der Pi-Inhaber).",
+		requestRoleApproved: (role: string, place: string, name: string, at: number) => {
+			const grant = place ? `${role} in ${place}` : role;
+			return `${name ? `${name} hat ${grant} bestätigt` : `Bestätigt: ${grant}`} · ${formatTime(at, SHORT_TIME)}`;
+		},
 		requestReviewMake: "Erstellen…",
 		requestMakeTitle: (name: string) => (name ? `${name} erstellen` : "Etwas erstellen"),
 		requestWhere: "Wo",
@@ -36,18 +44,11 @@ export const catalog = {
 		requestNo: "Nein",
 		requestAnswerFailed: "Deine Antwort konnte nicht gesendet werden. Prüfe die Anfrage und versuche es erneut.",
 		requestInvalidAnswer: "Gib eine Antwort mit 1 bis 4.000 Zeichen ein oder wähle eine der vorgegebenen Antworten.",
-		questionAsked: "Agent hat eine Frage gestellt",
-		questionAsking: "Agent stellt eine Frage",
-		questionReply: "Antwort auf eine Frage",
 		questionAnswer: "Deine Antwort",
 		questionSubmit: "Absenden",
 		questionSubmitting: "Wird abgesendet…",
 		requestDecline: "Ablehnen",
 		requestSendFailed: "Deine Rückmeldung konnte nicht gesendet werden. Prüfe die Anfrage und versuche es erneut.",
-		questionResolved: "Frage beantwortet",
-		questionDeclined: "Frage abgelehnt",
-		questionExpired: "Frage abgelaufen",
-		questionClosed: "Frage geschlossen",
 		name: "Name",
 		rename: "Umbenennen",
 		opensWith: "Öffnen mit",
@@ -149,7 +150,7 @@ export const catalog = {
 		roleAdmin: "Admin",
 		and: " und ",
 		party: "Wer",
-		inviteTitle: (name: string) => `Zu ${name} einladen`,
+		inviteTitle: "Einladen zu",
 		inviteNoteLabel: "Notiz",
 		inviteNotePlaceholder: "Leo",
 		inviteNoteLine: "Die Eingeladenen sehen sie als Namensvorschlag, die Admins hier als Namen des Links.",
@@ -165,6 +166,7 @@ export const catalog = {
 		inviteLink: "Der Einladungslink",
 		inviteLinkFor: (note: string) => `Der Einladungslink (${note})`,
 		copy: "Kopieren",
+		qrCodeLabel: "Der Einladungslink als QR-Code",
 		share: "Teilen",
 		copyLink: "Link kopieren",
 		shareCommand: "Teilen…",
@@ -235,6 +237,7 @@ export const catalog = {
 		linkShownOnce: "Der Link selbst wurde einmal angezeigt, als er erstellt wurde.",
 		revoke: "Widerrufen",
 		revokeOpen: "Widerrufen…",
+		revokeLink: (name: string) => `„${name}“ widerrufen…`,
 		revokeTitle: (name: string) => `„${name}“ widerrufen?`,
 		revokeText: "Niemand kann ihn mehr verwenden.",
 		revokePeople: (count: number) =>

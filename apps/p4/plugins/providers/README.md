@@ -42,12 +42,12 @@ configuration, and how `models.json` keeps providers from a file.
 
 `config` and `configure` work on this plugin's kinds only. Agents never set a key or a key value and never sign in. A
 model choice is a provider's id and a model's id there, as `models` answers them: the session's model changes through
-`pi__sessions__session__edit`, never through a mention.
+`pi__sessions__session__configure`, never through a mention.
 
 ```ts
 const rows = await tools.pi__providers__model_provider__models({ query: "opus" });
 const { provider, models } = rows[0];
-await tools.pi__sessions__session__edit({ model: { provider, model: models[0].model, thinking: "high" } });
+await tools.pi__sessions__session__configure({ model: { provider, model: models[0].model, thinking: "high" } });
 ```
 
 ## For people
@@ -63,8 +63,11 @@ await tools.pi__sessions__session__edit({ model: { provider, model: models[0].mo
   with its API, limits, images and prices). The Key row says where the key comes from, never its value. The status
   line says what the last request met resolving its key or a header.
 - **Choosing a model:** the picker in the composer lists the providers' models, the provider in use first, then those
-  you chose from last on this device, then the nearest first; search by model or provider name. A thinking level goes
-  with it. The command menu's "Change model…" and "Thinking level…" do the same.
+  you chose from last on this device, then the nearest first. Search by model name, id, account or provider. You can
+  skip letters (`snnt` for Sonnet), combine terms (`anthropic/snnt`) or type a version without punctuation (`gpt52`
+  for GPT-5.2). For `openrouter/opus46`, the picker looks for `opus` together before the version digits, so Opus 4.6
+  ranks above Sonnet 4.6. Enter picks the first result. The command menu's "Change model…" uses the same search.
+  Pick a thinking level beside the model or with "Thinking level…".
 - **Mentioning a model:** `@` in a message lists the models and thinking levels ("switch to @Claude Opus 4.5 with
   @thinking high"); a model's chip opens its provider's Settings. A mention switches nothing: the agent does when asked.
 
@@ -82,8 +85,8 @@ await tools.pi__sessions__session__edit({ model: { provider, model: models[0].mo
 - **A route change clears the key:** a new address or API drops the stored credential, so it never goes to another
   destination; a person signs in again for the address they see.
 - **Keys never leave the server:** keys and header values are resolved on the server for each request and go only to
-  the session's worker as that request's auth, in memory; `p4 config`, Settings, the reports and the agents see only
-  that a key or a header is set. Credentials are kept in Secrets.
+  the session's worker as that request's auth, in memory; `pi-roam config`, Settings, the reports and the agents see
+  only that a key or a header is set. Credentials are kept in Secrets.
 - **Models' catalogs:** a built-in provider's models are pi-ai's shipped list, with pi.dev's newer catalog of the
   provider over them, checked every 4 hours while held and at a Refresh; an OpenRouter or Radius login lists its own
   account's models. A compatible endpoint has no catalog.
@@ -131,11 +134,11 @@ wins over the Pi's of the same name. The file is read live, with comments.
   read it. A provider's header values take the same forms; a model's headers take plain values only (a secret header
   belongs on the provider). On Windows a command's own descendants may outlive its deadline.
 - **Shown nowhere.** Keys and header values are resolved on the server for each request and go only to the session's
-  worker as that request's auth, in memory; `p4 config`, Settings, the reports and the agents see only that an entry or
-  a header is set.
+  worker as that request's auth, in memory; `pi-roam config`, Settings, the reports and the agents see only that an
+  entry or a header is set.
 - **In the app** an owner may give a provider's key or a header the same `"$NAME"` / `"!command"` forms ("Key" in its
   Settings); a provider whose key or a header is one takes configuration changes from owners only.
-- `p4 config check` reports each entry: kept, refused with why, or held while a layer can't be read.
+- `pi-roam config check` reports each entry: kept, refused with why, or held while a layer can't be read.
 
 **Device policy** (`/etc/pi/pi.json`) may restrict who makes model providers, per kind or for the interface:
 
@@ -143,13 +146,14 @@ wins over the Pi's of the same name. The file is read live, with comments.
 "kinds": { "pi.providers.model-provider": { "make": "none" }, "pi.providers.radius": { "make": "kind" } }
 ```
 
-**`P4_MODEL_CATALOG`** names where the server fetches live model catalogs (pi.dev otherwise; `https:` or a loopback
+**`PI_ROAM_MODEL_CATALOG`** names where the server fetches live model catalogs (pi.dev otherwise; `https:` or a loopback
 `http:`); a bad value is reported and turns them off instead of stopping the server. The fetched catalogs are saved in
 the server's cache folder (`models/<provider>.json`).
 
 ## More
 
-`pi:target-api` (by section: "An uninstalled kind" holds the model provider interface, its kinds, `models.json` and
-the compatible endpoint; "Selections" the model picker and session models; "Mentions" model mentions), `pi:sessions`
-(a session's model), `pi:harness`. Related: `pi.model-tools` (image and classifier models), `pi.radius` (Radius's
-models), `pi.secrets` (where credentials are kept), `pi.sessions` (session defaults).
+`pi:target-api` (by section: "The interfaces and their kinds: model providers, models.json" holds the model provider
+interface, its kinds, `models.json` and the compatible endpoint; "Selections" the model picker and session models;
+"Mentions" model mentions), `pi:sessions` (a session's model), `pi:harness`. Related: `pi.model-tools` (image and
+classifier models), `pi.radius` (Radius's models), `pi.secrets` (where credentials are kept), `pi.sessions` (session
+defaults).

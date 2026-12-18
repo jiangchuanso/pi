@@ -8,20 +8,23 @@ import {
 	SelectionControlAndLabel,
 	Separator,
 	Stack,
+	Text,
 	TextArea,
 } from "@earendil-works/elanor-react";
 import { checkValue, Question, type Static } from "@earendil-works/p4/v1";
 import { type RequestFormProps, useMessages } from "@earendil-works/p4/v1/web";
 import { useId, useState } from "react";
 import { page } from "./page-messages.ts";
+import styles from "./request-card.module.css";
 import { choiceLabels, RequestActions, ResponseError } from "./request-card.tsx";
-import styles from "./request-entries.module.css";
 
 type Props = RequestFormProps<Static<typeof Question.input>, Static<typeof Question.answer>>;
 
 export function QuestionForm({
 	input,
 	compact,
+	status,
+	mine,
 	draft,
 	setDraft,
 	canAnswer,
@@ -34,6 +37,15 @@ export function QuestionForm({
 	const { t } = useMessages(page);
 	const [invalid, setInvalid] = useState(false);
 	const errorId = useId();
+	if (!compact && !refreshing && status === "resolved" && mine) {
+		return (
+			<Stack align="stretch" gap="small">
+				<Separator />
+				<Text className={styles.label}>{t("questionAnswer")}</Text>
+				<Text className={styles.words}>{mine.text}</Text>
+			</Stack>
+		);
+	}
 	// Keep the focused text field and its caret on a revision. The prompt, choices and authority require a fresh read.
 	if (!canAnswer && !(refreshing && input.choices === undefined)) return null;
 	const choices = input.choices === undefined ? undefined : [...new Set(input.choices)];

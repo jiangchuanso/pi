@@ -1,7 +1,7 @@
-// `p4 plugin new`'s scaffold (`src/plugin-kit/`): the files it writes (the counter recipe renamed, and nothing else
-// changed in it; the manifest and the maker naming one plugin, A's name reader judging the maker), the one input check
-// the command and the agents' tool share, a target never replaced, and its staging: two scaffolds of one target, a
-// file written into the claimed target, a failed write and a cancelled call each leave only what was there. The
+// `pi-roam plugin new`'s scaffold (`src/plugin-kit/`): the files it writes (the counter recipe renamed, and nothing
+// else changed in it; the manifest and the maker naming one plugin, A's name reader judging the maker), the one input
+// check the command and the agents' tool share, a target never replaced, and its staging: two scaffolds of one target,
+// a file written into the claimed target, a failed write and a cancelled call each leave only what was there. The
 // longest name formats and checks clean with the repository's Biome (its type check: the release test).
 
 import assert from "node:assert/strict";
@@ -19,6 +19,7 @@ import {
 	withCancel,
 } from "@earendil-works/p4/v1";
 import { ROOT, version } from "../src/install.ts";
+import { checkPluginRepository } from "../src/plugin-kit/check.ts";
 import { newPluginProblems } from "../src/plugin-kit/input.ts";
 import { scaffoldPlugin } from "../src/plugin-kit/scaffold.ts";
 import {
@@ -166,8 +167,14 @@ describe("the input", () => {
 	const problems = (extra: Partial<NewPluginArgs>) => newPluginProblems(request("/tmp/x/new", "acme.polls", extra));
 
 	it("refuses a reserved, a malformed and a too long name; takes 128 characters", () => {
-		assert.match(problems({ name: "pi.polls" as NewPluginArgs["name"] }).join(), /Pi's own/);
-		assert.match(problems({ name: "earendil.x" as NewPluginArgs["name"] }).join(), /Pi's own/);
+		assert.match(
+			problems({ name: "pi.polls" as NewPluginArgs["name"] }).join(),
+			/reserved for Pi Roam's shipped plugins/,
+		);
+		assert.match(
+			problems({ name: "earendil.x" as NewPluginArgs["name"] }).join(),
+			/reserved for Pi Roam's shipped plugins/,
+		);
 		assert.match(problems({ name: "Acme.Polls" as NewPluginArgs["name"] }).join(), /kebab-case/);
 		const longest = `acme.${"a".repeat(123)}`;
 		assert.deepEqual(problems({ name: longest as NewPluginArgs["name"] }), []);
@@ -370,6 +377,21 @@ describe("the longest name", () => {
 		const maker = await readFile(join(made.folder, "plugin.ts"), "utf8");
 		assert.deepEqual(pluginTsName(maker), { kind: "name", name });
 		assert.deepEqual(pluginTsName(maker.replace(name, "acme.other")), { kind: "name", name: "acme.other" });
+		// `p4 plugin check` of the formatted repository: no finding but the dashed name's; a literal changed after the
+		// format, the mismatch.
+		const findings = await checkPluginRepository(made.folder, P4.version, context);
+		assert.deepEqual(
+			findings.map(({ level, path }) => `${level} ${path}`),
+			["warning plugin.json"],
+		);
+		await writeFile(join(made.folder, "plugin.ts"), maker.replace(name, "acme.other"));
+		const changed = await checkPluginRepository(made.folder, P4.version, context);
+		assert.ok(
+			changed.some(
+				({ level, path, text }) => level === "error" && path === "plugin.ts" && /names another plugin/.test(text),
+			),
+			JSON.stringify(changed),
+		);
 	});
 });
 

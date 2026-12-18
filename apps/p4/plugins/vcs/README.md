@@ -2,7 +2,8 @@
 
 A session's changes as a review, like a pull request: the revisions from the base branch to the working copy, the
 diff of one of them or of a span, and comments on lines that people send to the session's agent and that the agent
-leaves for people. The repository's own commands come from a backend plugin (`pi.git`).
+leaves for people (the review tools, `pi__vcs__tools`, given through the review tools thing in effect, `pi.vcs.tools`, one of the agent
+tools: a switch per tool). The repository's own commands come from a backend plugin (`pi.git`).
 
 ## What it adds
 
@@ -21,27 +22,27 @@ leaves for people. The repository's own commands come from a backend plugin (`pi
 
 `review` (behind code mode):
 
-- `review__comments({ all? })`: the session's comments, oldest first, as
+- `pi__vcs__tools__comments({ all? })`: the session's comments, oldest first, as
   `{ comment, thread?, path, side, line, endLine, quote, body, author, state }`. Open threads only; `all: true` adds
   resolved ones. People's drafts never show until they send them. A reply names its thread's first comment in
   `thread`.
-- `review__comment({ path, line, endLine?, body })`: a new comment on lines `line` to `endLine` (1-based, both
+- `pi__vcs__tools__comment({ path, line, endLine?, body })`: a new comment on lines `line` to `endLine` (1-based, both
   included) of `path` (relative to the repository's root) as the file is on disk now. It lands in the repository your
   conversation works in; working in no folder, it is refused. Comments on the old side are made from the pane only.
-- `review__reply({ comment, body })`: a reply in the thread of `comment` (any comment of it).
-- `review__resolve({ comment, resolved? })`: resolves the thread; `resolved: false` opens it again.
+- `pi__vcs__tools__reply({ comment, body })`: a reply in the thread of `comment` (any comment of it).
+- `pi__vcs__tools__resolve({ comment, resolved? })`: resolves the thread; `resolved: false` opens it again.
 
 Bodies are Markdown, at most 8,000 characters. A person's sent comments reach the main agent as one message, a
 `<review-comments root="…">` block with each comment's path, side, lines, quoted text and id: answer in their threads
-with `review__reply`, and resolve what is done.
+with `pi__vcs__tools__reply`, and resolve what is done.
 
 ```ts
-const { comments } = await tools.review__comments({});
+const { comments } = await tools.pi__vcs__tools__comments({});
 for (const c of comments.filter((c) => c.author !== "agent" && c.thread === undefined)) {
-	await tools.review__reply({ comment: c.comment, body: "Fixed: the width now resets the room." });
-	await tools.review__resolve({ comment: c.comment });
+	await tools.pi__vcs__tools__reply({ comment: c.comment, body: "Fixed: the width now resets the room." });
+	await tools.pi__vcs__tools__resolve({ comment: c.comment });
 }
-await tools.review__comment({ path: "src/move.ts", line: 40, endLine: 52, body: "Two moves can race here: …" });
+await tools.pi__vcs__tools__comment({ path: "src/move.ts", line: 40, endLine: 52, body: "Two moves can race here: …" });
 ```
 
 ## For people
@@ -49,8 +50,9 @@ await tools.review__comment({ path: "src/move.ts", line: 40, endLine: 52, body: 
 - **Changes** (the session's tab): the branch and its base (`live → origin/main`), the revisions (uncommitted changes
   first, then commits newest first) and what is shown: All changes, one revision (a click) or a span (Shift-click
   another). Refresh reads it again.
-- **The diff**: every changed file, syntax colored (the File pane's colors), changed words marked, Unified or Split,
-  each file with Whole file, Collapse and Viewed.
+- **The diff**: beside Refresh, choose the stacked rows for Unified (old and new lines in one column) or the columns
+  for Split (old and new side by side). Each changed file is syntax colored, with changed words marked and controls
+  for Whole file, Collapse and Viewed.
 - **Comments**: Comment on a line or a span of lines, then Save: it is a draft until Send ("Send 2 comments") delivers
   your drafts to the session's main agent as one message. Reply, Edit, Remove (your own), Resolve and Reopen on a
   thread. A thread whose lines changed or left the range shows as Outdated, or under "Comments on files not in this

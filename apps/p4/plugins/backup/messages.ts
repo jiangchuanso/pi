@@ -15,6 +15,8 @@ export const messages = backupPlugin.messages({
 		kindTitle: "Backup",
 		tickManage: "Manage",
 		enabled: "Back up this Pi",
+		// Under the switch while backups are off: they can't be turned on yet.
+		enabledSoon: "Coming soon: backups can't be turned on yet.",
 		where: "Where backups go",
 		saveRecoveryKey: "Save your recovery key somewhere safe; you'll need it to restore your logins.",
 		newPlace: "Another folder or machine is a new backup: every session is uploaded there whole.",
@@ -47,7 +49,6 @@ export const messages = backupPlugin.messages({
 		folder: "A folder",
 		radius: "Your Radius account",
 		useRadius: "Back up to your Radius account",
-		restoreTitle: "Restore a Pi",
 		restoreWhy: "Restore a Pi from its backup",
 		restoreFolder: "A folder",
 		restoreOnMachine:
@@ -112,7 +113,7 @@ export const messages = backupPlugin.messages({
 		restoreElsewhere: "Changes made elsewhere during the restore are not kept.",
 		restoreCancel: "Cancel",
 		notSupervised:
-			"Nothing would start this Pi again after the restore: it runs in the foreground (p4 server). Start it with p4 start, then restore.",
+			"Nothing would start this Pi again after the restore: it runs in the foreground (pi-roam server). Start it with pi-roam start, then restore.",
 	},
 });
 

@@ -1,7 +1,9 @@
 // The owner's Policy page (`policy-page.tsx`, the Plugins app's `-/policy`) in a browser on p4's real server, the Pi's
 // own pi.json locking Pi's MCP files and naming a kind no plugin registers: This Pi's Policy row on Pi's Settings opens
 // it (one push), which shows the lock in force and the entry waiting for its plugin; Back returns to Pi's Settings; the
-// deep link lands on it directly. Phone and desktop. Skipped without `P4_BROWSER_TESTS=1` and `CHROMIUM_BIN`.
+// deep link lands on it directly. Phone and desktop. With the coding plugin left out, the deep link still lands on it
+// (it is the chrome's Plugins app's piece, not the coding app's). Skipped without `P4_BROWSER_TESTS=1` and
+// `CHROMIUM_BIN`.
 
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
@@ -46,7 +48,7 @@ describe("the owner's Policy page", { skip: BROWSER_SKIP }, () => {
 				assert.match((await page.browser.evaluate<string>(text("[data-chrome-policy-status]"))) ?? "", /applied/);
 				await page.browser.evaluate("history.back()");
 				await page.browser.wait(`location.pathname === ${JSON.stringify(settings)}`);
-				// A deep link (from `p4 config`, an agent) lands on it directly.
+				// A deep link (from `pi-roam config`, an agent) lands on it directly.
 				await page.open(POLICY);
 				await page.browser.wait(`${text('[data-chrome-policy-lock="pi.mcp.files"]')}.includes("Locked")`);
 				assert.deepEqual(page.browser.errors, []);
@@ -56,4 +58,20 @@ describe("the owner's Policy page", { skip: BROWSER_SKIP }, () => {
 			}
 		});
 	}
+
+	it("is reached by its address with the coding plugin left out (desktop)", async () => {
+		const page = await openPage({ plugins: [], leaveOut: ["coding"], as: owner, viewport: DESKTOP }, context);
+		try {
+			await writeFile(join(page.server.dataDir, "pi.json"), JSON.stringify(PI_JSON), { mode: 0o600 });
+			await page.open(POLICY);
+			await page.browser.wait(`${text('[data-chrome-policy-lock="pi.mcp.files"]')}.includes("Locked")`);
+			await page.browser.wait(
+				`${text('[data-chrome-policy-field="acme.lamps.dimmer/level"]')}.includes("Waiting for acme.lamps")`,
+			);
+			assert.deepEqual(page.browser.errors, []);
+			assert.deepEqual(page.server.errors, []);
+		} finally {
+			await page.close(context);
+		}
+	});
 });

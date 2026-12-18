@@ -424,6 +424,7 @@ const SOFT: ReadonlyMap<string, string> = new Map([
 		"the command menu's app and target pages: component tokens and a hook, nothing drawn without it",
 	],
 	["pi.chrome -> pi.mentions", "rankLabel, a pure helper bundled into the chrome"],
+	["pi.control -> pi.chrome", "the Plugins app's id, bundled into the tool cards for their link to the Plugins page"],
 	[
 		"pi.control -> pi.environments",
 		"the agents' apply and restart on This device; the owner's object and commands need only the base",
@@ -433,6 +434,7 @@ const SOFT: ReadonlyMap<string, string> = new Map([
 	["pi.host-bridge -> pi.preferences", "the theme after the first frame: the bridge starts with the remembered one"],
 	["pi.host-bridge -> pi.mentions", "a drag's mention files, read by an object of their own (none without Mentions)"],
 	["pi.sign-in -> pi.backup", "the owner's sign-ins carried over a restore: a contribution and bundled helpers"],
+	["pi.things -> pi.auth", "sets SignInResume on Make requests without needing Auth to be loaded"],
 	["pi.things -> pi.environments", "MachineV1's name, data bundled into the invite dialog"],
 	[
 		"pi.things -> pi.commands",

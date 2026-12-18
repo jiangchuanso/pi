@@ -20,8 +20,9 @@ and the forms people answer an agent's requests with.
 - **The person page** (view `pi.things.person`) and **the group page** (view `pi.things.group`).
 - **This Pi's overviews** (owners, on Global's Settings): All people, All groups, All invite links.
 - **Commands on a shown target** (`TargetCommands`): Copy link, Share…, Copy invite link….
-- **Request forms**: the cards and sheets people answer an agent's requests with, in the transcript and the Inbox:
-  Question, Give role and Make.
+- **Request forms** for Question, Give role and Make, and the shared cards and sheets for plugin requests.
+  The transcript card shows the waiting label. A sheet opened from that card repeats the request icon and title
+  and shows the outcome when it arrives. The Inbox shows the waiting label in the detail view.
 - The page's shared parts other plugins draw with: rows, sheets, pickers, confirm popovers, "Not available", the
   title row, what an app shows for a place it can't show.
 
@@ -40,8 +41,9 @@ A request an agent raises with `pi__things__workspace__ask` shows here as a Ques
   here.
 - **Share**: from Settings, a row's ⋯ Share…, or the command menu's Share…. Press a party to change their Role (the
   four rungs or Use inherited; a plugin's roles as checks under it), read why they have it (the row that decides it
-  and who set it), or remove them (Remove from here; Not here for a role from above). Add access gives a person, a
-  group or a session's agents a role. Private stops roles from above at this place.
+  and who set it), or remove them (Remove from here; Not here for a role from above). An owner also gets Make owner
+  and, on a person who is no owner, Remove from this Pi. Add access gives a person, a group or a session's agents a
+  role. Private stops roles from above at this place.
 - **Invite links**: Invite (or Copy invite link… in the command menu, one use, valid 7 days) makes a link with a note,
   a role, its uses (one, a number, or unlimited), how long it is valid (an hour to 90 days, 7 days by default), and
   optionally a group it joins; What they will see sums up what the newcomer gets. The link shows once: copy it then.

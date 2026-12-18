@@ -1,14 +1,16 @@
-// `p4 plugin check`'s rules (`src/plugin-kit/check.ts`, `exports.ts`): the scaffold's output has no finding; each rule
-// gives its level and text on a repository breaking it, and none on the shapes it must not mistake for a violation
+// `pi-roam plugin check`'s rules (`src/plugin-kit/check.ts`, `exports.ts`): the scaffold's output has no finding; each
+// rule gives its level and text on a repository breaking it, and none on the shapes it must not mistake for a violation
 // (patterns with exclusions, conditional exports, a commented-out maker, a suite's versions, a `src/` that is a link).
 
 import assert from "node:assert/strict";
 import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type PluginName } from "@earendil-works/p4/v1";
+import { build } from "esbuild";
 import { type CheckFinding, checkPluginRepository } from "../src/plugin-kit/check.ts";
 import { scaffoldPlugin } from "../src/plugin-kit/scaffold.ts";
 
@@ -67,7 +69,7 @@ function shown({ level, path, text }: CheckFinding): string {
 	return `${level} ${path}: ${text}`;
 }
 
-describe("p4 plugin check", () => {
+describe("pi-roam plugin check", () => {
 	it("finds nothing in the scaffold's output, nor in the plain repository", async (t) => {
 		const dir = await realpath(await mkdtemp(join(tmpdir(), "p4-check-")));
 		t.after(() => rm(dir, { recursive: true, force: true }));
@@ -93,7 +95,7 @@ describe("p4 plugin check", () => {
 				withPackage(plugin(), (pkg) => {
 					pkg.peerDependencies = { "@earendil-works/p4": "^2.0.0" };
 				}),
-				/^error package\.json: the @earendil-works\/p4 peer range \^2\.0\.0 doesn't admit p4 1\.12\.0/,
+				/^error package\.json: the @earendil-works\/p4 peer range \^2\.0\.0 doesn't admit Pi Roam 1\.12\.0/,
 			],
 			[
 				withPackage(plugin(), (pkg) => {
@@ -182,6 +184,33 @@ describe("p4 plugin check", () => {
 			["error package.json: exports expose own.ts: own files are the plugin's alone, export its contracts only"],
 			"a browser build's conditions count too",
 		);
+		// A pattern key's fixed target, and Node 26's default `module-sync` condition (Astra's recheck): each reaches
+		// own.ts as Node resolves `acme-polls/alias/x`.
+		// A wildcard target a fallback array selects first is never mistaken for the fixed target after it: no nonempty
+		// capture spells own.ts, and Node and esbuild never try the fallback (Astra's recheck r4).
+		assert.deepEqual(
+			await check(t, {
+				...exportsOf({
+					"./contract": "./contract.ts",
+					"./alias/*.js": ["./own*.ts", "./own.ts"],
+					"./alias/.js": null,
+				}),
+				...own,
+				"owner.ts": "export {};\n",
+			}),
+			[],
+		);
+		// A narrower exclusion takes only some of the pattern's subpaths, and a server or worker build (esbuild, platform
+		// node: no module-sync) takes `node` where Node at run time takes `module-sync` (Astra's recheck r3).
+		for (const alias of [
+			{ "./alias/*": "./own.ts" },
+			{ "./alias/*": "./own.ts", "./alias/*-check": null },
+			{ "./alias/x": { "module-sync": "./own.ts", default: "./contract.ts" } },
+			{ "./alias/x": { "module-sync": "./contract.ts", node: "./own.ts", default: "./contract.ts" } },
+		])
+			assert.deepEqual(await check(t, { ...exportsOf({ "./contract": "./contract.ts", ...alias }), ...own }), [
+				"error package.json: exports expose own.ts: own files are the plugin's alone, export its contracts only",
+			]);
 		assert.deepEqual(await check(t, exportsOf({ "./lib/": "./lib/" })), [
 			"warning contract.ts: not in package.json's exports: other plugins can't import it (\"./contract.ts\")",
 			'warning package.json: exports ./lib/: "./lib/" can\'t be resolved by the check',
@@ -190,7 +219,7 @@ describe("p4 plugin check", () => {
 
 	it("the manifest, the maker, the name's dashes", async (t) => {
 		assert.deepEqual(await check(t, plugin("pi.polls")), [
-			"error plugin.json: pi.polls: pi and earendil names are Pi's shipped plugins' own: name it yours (acme.polls)",
+			"error plugin.json: pi.polls: pi and earendil names are reserved for Pi Roam's shipped plugins: name it yours (acme.polls)",
 		]);
 		assert.match(
 			(await check(t, { ...plugin(), "plugin.json": '{ "name": "acme.polls" }' })).join("\n"),
@@ -266,6 +295,37 @@ describe("p4 plugin check", () => {
 		]);
 	});
 
+	// The two consumers the check counts as Node and the facets' builds resolve them (Astra's recheck r3): what it judges.
+	it("own.ts reached as Node and as a server facet's build resolve these exports, which the check reports", async (t) => {
+		const dir = await realpath(await mkdtemp(join(tmpdir(), "p4-check-")));
+		t.after(() => rm(dir, { recursive: true, force: true }));
+		const files = withPackage({ ...plugin(), "own.ts": 'export const own = "own";\n' }, (pkg) => {
+			pkg.exports = {
+				"./contract": "./contract.ts",
+				"./alias/*": "./own.ts",
+				"./alias/*-check": null,
+				"./built": { "module-sync": "./contract.ts", node: "./own.ts", default: "./contract.ts" },
+			};
+		});
+		for (const [path, text] of Object.entries(files)) await writeFile(join(dir, path), text);
+		const resolve = createRequire(join(dir, "server.ts")).resolve;
+		assert.equal(resolve("acme-polls/alias/x"), join(dir, "own.ts"), "Node resolves the pattern's fixed target");
+		const bundled = await build({
+			absWorkingDir: dir,
+			stdin: { contents: 'export { own } from "acme-polls/built";', resolveDir: dir, loader: "ts" },
+			write: false,
+			bundle: true,
+			platform: "node",
+			format: "cjs",
+			tsconfigRaw: "{}",
+			metafile: true,
+		});
+		assert.ok(Object.hasOwn(bundled.metafile.inputs, "own.ts"), "a node build bundles own.ts for ./built");
+		assert.deepEqual((await checkPluginRepository(dir, VERSION, context)).map(shown), [
+			"error package.json: exports expose own.ts: own files are the plugin's alone, export its contracts only",
+		]);
+	});
+
 	it("an unreadable folder of the package outside every export's folder is never read", async (t) => {
 		const files = { ...plugin(), "cache/data": "x" };
 		const dir = await realpath(await mkdtemp(join(tmpdir(), "p4-check-")));
@@ -303,7 +363,7 @@ describe("p4 plugin check", () => {
 		]);
 		assert.deepEqual(await check(t, { ...plugin(), "CHANGELOG.md": "## [1.0.0]\n\n- First.\n" }), []);
 		assert.deepEqual(await check(t, { ...plugin(), "tsconfig.json": "{}" }), [
-			"warning tsconfig.json: extend \"@earendil-works/p4/tsconfig.plugin.json\": p4's compiler options, which other plugins' contracts are checked with",
+			"warning tsconfig.json: extend \"@earendil-works/p4/tsconfig.plugin.json\": Pi Roam's compiler options, which other plugins' contracts are checked with",
 		]);
 	});
 
@@ -343,7 +403,7 @@ describe("p4 plugin check", () => {
 		const { "package.json": __, ...bare } = plugin();
 		assert.ok(
 			(await check(t, bare)).includes(
-				'error .: no package.json at or above the plugin: add one ("type": "module", p4 as a peer)',
+				'error .: no package.json at or above the plugin: add one ("type": "module", @earendil-works/p4 as a peer)',
 			),
 		);
 	});

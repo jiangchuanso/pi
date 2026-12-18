@@ -4,14 +4,21 @@
 // the kind no longer knows read without it; a Viewer may only read them); a name the kind doesn't know refused (so two
 // lists naming the same tools are one spelling); the row gone with its thing once its delete ran, and removing again is
 // safe. Pi's switches from the files (`policy.value`): read as stored, a file's list converted to the kind's order
-// (each once), one that failed the compile's check left out with its reason, a write answered per field.
+// (each once), one that failed the compile's check left out with its reason, a write answered per field; a lock from
+// the Pi's own pi.json bound to the converted list before the push, which the store's checked write takes, in force
+// (server code's divergent switch then refused); a reload of the plugin while an Editor holds Pi's coding tools gates
+// the new registration and puts it in force again, the holder reading the locked list without Edit, the checked write
+// still refusing.
 
 import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, withTicks } from "@earendil-works/p4/v1";
-import { ids, refused } from "@earendil-works/p4/v1/testing";
-import { valueHooksOf } from "../../../test/things/kind-server.ts";
+import { BACKGROUND_CONTEXT as context, until, withTicks } from "@earendil-works/p4/v1";
+import { ids, PolicySnapshots, refused, within } from "@earendil-works/p4/v1/testing";
+import { lockedOn, valueHooksOf } from "../../../test/things/kind-server.ts";
 import { eventually } from "../../../test/until.ts";
 import { CodingToolsKind } from "../contract.ts";
 import { CodingToolsStore } from "../server.ts";
@@ -161,5 +168,62 @@ describe("Pi's coding tools from the files", () => {
 		assert.deepEqual(await hooks.convert(tools, {}), {});
 		assert.deepEqual(await hooks.apply(tools, { disabled: ["write", "bash"] }), { disabled: { kind: "written" } });
 		assert.deepEqual(await hooks.read(tools), { disabled: ["write", "bash"] });
+	});
+});
+
+describe("Pi's coding tools locked from the files", () => {
+	let admin: string;
+	let locked: ToolsWorld;
+	beforeEach(async () => {
+		admin = await realpath(await mkdtemp(join(tmpdir(), "p4-tools-admin-")));
+		locked = await toolsWorld(admin);
+	});
+	afterEach(async () => {
+		await locked.close();
+		await rm(admin, { recursive: true, force: true });
+	});
+
+	it("bind the lock to the file's list in the kind's order before the push, which the store's checked write takes", async () => {
+		const tools = await seeded(locked);
+		const kinds = { [CodingToolsKind.name]: { value: { disabled: ["bash", "write", "bash"] }, lock: true } };
+		await writeFile(join(locked.world.configDir, "pi.json"), JSON.stringify({ kinds }), { mode: 0o600 });
+		await lockedOn(locked.host, CodingToolsKind.name, "the lock in force");
+		const snapshot = await locked.host.registry(PolicySnapshots, context);
+		assert.deepEqual(
+			snapshot.value?.locked.get(CodingToolsKind.name)?.fields.get("disabled"),
+			{ kind: "value", value: ["write", "bash"] },
+			"the converted list bound, each once",
+		);
+		assert.deepEqual(await stored(locked, tools), ["write", "bash"]);
+		const store = await locked.host.get(CodingToolsStore, {}, context);
+		await refused(store.switchTool({ codingTools: tools, tool: "write", on: true }, context));
+	});
+
+	it("stay locked across a reload of the plugin while an Editor holds Pi's coding tools", async () => {
+		const tools = await seeded(locked);
+		const kinds = { [CodingToolsKind.name]: { value: { disabled: ["bash"] }, lock: true } };
+		await writeFile(join(locked.world.configDir, "pi.json"), JSON.stringify({ kinds }), { mode: 0o600 });
+		await lockedOn(locked.host, CodingToolsKind.name, "the lock in force");
+		const snapshot = await locked.host.registry(PolicySnapshots, context);
+		const before = snapshot.value!.locked.get(CodingToolsKind.name)!.registration;
+		const kim = await locked.person("Kim");
+		await locked.holding(kim, locked.pi, tools, async (ref, ctx) => {
+			assert.equal(withTicks(ref, "edit"), undefined, "Edit withheld in force");
+			await locked.reload();
+			await until(
+				snapshot,
+				(now) => {
+					const entry = now?.locked.get(CodingToolsKind.name);
+					return entry !== undefined && entry.registration !== before;
+				},
+				within("the new registration in force", ctx),
+			);
+			await until(ref.disabled!, (disabled) => disabled.join() === "bash", within("the holder reads the list", ctx));
+			assert.equal(withTicks(ref, "edit"), undefined, "Edit still withheld");
+		});
+		const store = await locked.host.get(CodingToolsStore, {}, context);
+		await refused(store.switchTool({ codingTools: tools, tool: "bash", on: true }, context));
+		assert.deepEqual(await stored(locked, tools), ["bash"]);
+		assert.deepEqual(locked.world.errors, []);
 	});
 });

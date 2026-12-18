@@ -54,6 +54,7 @@ export {
 	Connection,
 	type ConnectionFetch,
 	connectionFetch,
+	DaemonCommandsExecutionEnv,
 	envPathsOn,
 	LocalExecutionEnv,
 	openProcess,
@@ -101,6 +102,7 @@ export { type PiEnvDaemons, piEnvDaemons } from "../../daemons.ts";
 // The one placing of a typed folder by its machine's environment (the server's too: one mint), for a worker's make
 // whose input takes a placed folder (session defaults' location, through the agents' environment there).
 export { placedFolder } from "../../placed-folder.ts";
+export { AskRole, RoleRequestWhy } from "../../things/request-builtins.ts";
 export { ThingRequest } from "../../things/request-thing-input.ts";
 export { loadProvider } from "./shared/providers.ts";
 export { admitBySessionAccess } from "./worker/admit-by-session-access.ts";

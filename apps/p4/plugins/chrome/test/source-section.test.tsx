@@ -56,7 +56,7 @@ describe("the Plugins page's plugin sources", () => {
 
 	/** The Source section of `plugin`'s view, opened from its row's ⋯ (the row's press turns its switch). */
 	const sectionOf = async (plugin: string) => {
-		await page.user.click(await found(`[data-chrome-plugin-more="${plugin}"]`));
+		await page.user.click((await found(`[data-chrome-plugin="${plugin}"]`)).closest("li")!.querySelector("a")!);
 		return found("[data-chrome-source]");
 	};
 
@@ -69,7 +69,9 @@ describe("the Plugins page's plugin sources", () => {
 					?.textContent?.includes("Update available: 1.3.0"),
 			),
 		);
-		await page.user.click(await found('[data-chrome-plugin-more="npm-acmepolls-aaaaaaaaaaaaa/polls"]'));
+		await page.user.click(
+			(await found('[data-chrome-plugin="npm-acmepolls-aaaaaaaaaaaaa/polls"]')).closest("li")!.querySelector("a")!,
+		);
 		const section = await found("[data-chrome-source]");
 		const text = section.textContent ?? "";
 		for (const said of [
@@ -163,15 +165,21 @@ describe("the Plugins page's plugin sources", () => {
 		assert.ok(document.querySelector('[data-chrome-source-act="remove"]') === null, "the device policy's");
 	});
 
-	it("shows a source with no plugin in a row of its own, its sheet offering Retry; Back closes it", async () => {
+	it("shows a source with no plugin in a row of its own atop its group, its sheet offering Retry; Back closes it", async () => {
 		stand.sources.set([
 			sourceRow("npm:@acme/tools", [], {
 				running: null,
 				state: { kind: "failed", why: "offline", at: ids.epochMs(1_000) },
 			}),
+			sourceRow("dir:/home/ana/mine", [], { running: null, state: { kind: "missing" } }),
 		]);
 		const row = await found('[data-chrome-source-row="npm:@acme/tools"]');
 		assert.ok(row.textContent?.includes("Couldn't install: offline"));
+		// npm and git in Installed, an owner's folder in Yours: the groups their plugins will have.
+		const groupOf = (element: Element) =>
+			element.closest("[data-chrome-plugins-group]")?.getAttribute("data-chrome-plugins-group");
+		assert.equal(groupOf(row), "installed");
+		assert.equal(groupOf(await found('[data-chrome-source-row="dir:/home/ana/mine"]')), "yours");
 		const at = page.history.index;
 		await page.user.click(row);
 		await found('[data-chrome-source="npm:@acme/tools"]');

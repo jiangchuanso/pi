@@ -730,7 +730,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: "src/server.ts",
 		find: ") === null) {`,",
 		replace: ") === null || true) {`,",
-		tests: ["test/signed-out-page-scripts.test.ts"],
+		tests: ["test/page-head-scripts.test.ts"],
 		fails: "none ran with a sign-in",
 	},
 	{
@@ -738,7 +738,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: "src/server.ts",
 		find: 'JSON.stringify(source).replaceAll("<", "\\\\u003c")',
 		replace: "JSON.stringify(source)",
-		tests: ["test/signed-out-page-scripts.test.ts"],
+		tests: ["test/page-head-scripts.test.ts"],
 		fails: "no tag of a source reaches the HTML",
 	},
 	{
@@ -754,7 +754,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: "src/web/page.tsx",
 		find: "const signedOut = document.documentElement.hasAttribute(HEAD_SIGNED_OUT);",
 		replace: "const signedOut = localStorage.getItem(SIGN_IN_STORAGE) === null;",
-		tests: ["test/signed-out-page-scripts.test.ts"],
+		tests: ["test/page-head-scripts.test.ts"],
 		fails: "signed out, as the head read",
 	},
 	{
@@ -768,26 +768,25 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1474: a page asked for while the server starts waits for the plugins' signed-out scripts",
 		file: "src/server.ts",
-		find: "(await signedOutPageScripts.promise).value",
-		replace: '(await Promise.race([signedOutPageScripts.promise, { value: "" }])).value',
-		tests: ["test/signed-out-page-scripts.test.ts"],
+		find: "(await pageHeadScripts.promise).value",
+		replace: '(await Promise.race([pageHeadScripts.promise, { value: "" }])).value',
+		tests: ["test/page-head-scripts.test.ts"],
 		fails: "the page waited for the plugins' scripts",
 	},
 	{
 		rule: "ERNDL-1474: no page goes out from a start that fails after reading the signed-out scripts",
 		file: "src/server.ts",
-		find: "const signedOut = await host.registry(SignedOutPageScripts, context);",
-		replace:
-			"const signedOut = await host.registry(SignedOutPageScripts, context);\n\t\tsignedOutPageScripts.resolve(signedOut);",
-		tests: ["test/signed-out-page-scripts.test.ts"],
+		find: "const head = await host.registry(PageHeadScripts, context);",
+		replace: "const head = await host.registry(PageHeadScripts, context);\n\t\tpageHeadScripts.resolve(head);",
+		tests: ["test/page-head-scripts.test.ts"],
 		fails: "the page ends with the failed start",
 	},
 	{
 		rule: "ERNDL-1474: a page waiting for the signed-out scripts ends with a start that fails",
 		file: "src/server.ts",
-		find: "signedOutPageScripts.reject(error);",
+		find: "pageHeadScripts.reject(error);",
 		replace: "",
-		tests: ["test/signed-out-page-scripts.test.ts"],
+		tests: ["test/page-head-scripts.test.ts"],
 		fails: "the page ends with the failed start",
 	},
 	{
@@ -795,7 +794,7 @@ const MUTATIONS: readonly Mutation[] = [
 		file: "src/server.ts",
 		find: '"document.head.append(script);",',
 		replace: '"(window.__last ?? document.currentScript).after(script);",\n\t\t"window.__last = script;",',
-		tests: ["test/signed-out-page-scripts.test.ts"],
+		tests: ["test/page-head-scripts.test.ts"],
 		fails: "b ran after a removed itself and threw",
 	},
 	{
@@ -896,7 +895,7 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: `document.querySelector("[data-placed]")?.textContent === "placed z"`,
 	},
 	{
-		rule: "a set P4_PI_ENV_DAEMONS is the only place a daemon is looked for",
+		rule: "a set PI_ROAM_PI_ENV_DAEMONS is the only place a daemon is looked for",
 		file: "src/daemons.ts",
 		find: "if (directory !== undefined) return [inDirectory(directory, wanted)].find(isRegularFile);",
 		replace:
@@ -913,9 +912,9 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "the release build before the debug build",
 	},
 	{
-		rule: "a P4_PI_ENV_DAEMONS naming no directory throws",
+		rule: "a PI_ROAM_PI_ENV_DAEMONS naming no directory throws",
 		file: "src/daemons.ts",
-		find: "throw new Error(`p4: P4_PI_ENV_DAEMONS names no directory",
+		find: "throw new Error(`pi-roam: PI_ROAM_PI_ENV_DAEMONS names no directory",
 		replace: "return named;\n\t\tvoid new Error(`",
 		tests: ["test/daemons.test.ts"],
 		fails: "a variable naming no directory throws",
@@ -1038,7 +1037,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1598: the server's runtime is version 2 (home replaced workRoot)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 1 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 1 reader waiting",
@@ -1046,7 +1045,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1538: the server's runtime is version 3 (stateDir and cacheDir)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 2 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 2 reader waiting",
@@ -1054,7 +1053,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the server's runtime is version 4 (modelCatalogOrigin)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 3 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 3 reader waiting",
@@ -1062,7 +1061,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1893: the server's runtime is version 5 (startCheck, failedStarts, log)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 4 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 4 reader waiting",
@@ -1070,7 +1069,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the server's runtime is version 6 (config)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 5 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 5 reader waiting",
@@ -1078,7 +1077,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1666: the server's runtime is version 7 (plugins.change, plugins.owed)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 6 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 6 reader waiting",
@@ -1086,7 +1085,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the server's runtime is version 8 (the plugins' rows and applied identity)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 7 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 7 reader waiting",
@@ -1094,7 +1093,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1737: the server's runtime is version 9 (plugins.sources)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 8 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 8 reader waiting",
@@ -1102,7 +1101,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1840: the server's runtime is version 10 (configDir removed)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 9 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 9 reader waiting",
@@ -1131,6 +1130,22 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "if (holder === undefined) {",
 		tests: ["test/required-plugins.test.ts"],
 		fails: "an owner's copy of an admin's required name counts as missing",
+	},
+	{
+		rule: "ERNDL-1843: in the start's candidate check an owner's source the device policy doesn't admit satisfies no requirement",
+		file: "src/server.ts",
+		find: 'const judged = requiredVerdict(required, admittedSources(snapshot, rootSet, policy), policy, { kind: "all" });',
+		replace: 'const judged = requiredVerdict(required, snapshot, policy, { kind: "all" });',
+		tests: ["test/admin-plugins.test.ts"],
+		fails: "requires ana.helper, which is refused",
+	},
+	{
+		rule: "ERNDL-1843: in a publication's candidate check an owner's source the device policy doesn't admit satisfies no requirement",
+		file: "src/server.ts",
+		find: "const admitted = admittedVerdicts(verdicts, rootSet, policy, links);",
+		replace: "const admitted = verdicts;",
+		tests: ["test/admin-plugins.test.ts"],
+		fails: "the publication's check refuses the update before its commit",
 	},
 	{
 		rule: "ERNDL-1843: ownFolder: false leaves out the owner's plugin roots",
@@ -1183,7 +1198,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1843: the server's runtime is version 11 (plugins.policy)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 10 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 10 reader waiting",
@@ -1191,7 +1206,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1666: the server's runtime is version 12 (excluded)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 11 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 11 reader waiting",
@@ -1199,7 +1214,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1666: the server's runtime is version 13 (plugins.projection)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 12 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 12 reader waiting",
@@ -1207,7 +1222,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1838: the server's runtime is version 14 (plugins.recheck)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 13 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 13 reader waiting",
@@ -1215,7 +1230,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1667: the server's runtime is version 15 (newPlugin)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 14 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 14 reader waiting",
@@ -1223,7 +1238,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1843: the server's runtime is version 16 (startCheck answers policy)",
 		file: "src/api/v1/server.ts",
-		find: '("pi.server-runtime", { version: 16 })',
+		find: '("pi.server-runtime", { version: 17 })',
 		replace: '("pi.server-runtime", { version: 15 })',
 		tests: ["test/server-home.test.ts"],
 		fails: "the version 15 reader waiting",
@@ -1364,7 +1379,7 @@ const MUTATIONS: readonly Mutation[] = [
 		find: "/^\\/(?:-(?:\\/.*)?|w\\/+[^/].*|at\\/+w\\/+[^/].*)?$/",
 		replace: "/^\\/.*$/",
 		tests: ["test/service-worker.test.ts"],
-		fails: "/_p4/sign-in/owner/ is the network's",
+		fails: "/_pi-roam/sign-in/owner/ is the network's",
 	},
 	{
 		rule: "ERNDL-1599: a bare /w names no workspace",
@@ -1778,8 +1793,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a picked port that is no port number is refused",
 		file: "src/files.ts",
-		find: 'if (!(typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535)) {\n\t\tthrow new Error(`p4: ',
-		replace: "if (false) {\n\t\tthrow new Error(`p4: ",
+		find: 'if (!(typeof port === "number" && Number.isInteger(port) && port > 0 && port <= 65535)) {\n\t\tthrow new Error(`pi-roam: ',
+		replace: "if (false) {\n\t\tthrow new Error(`pi-roam: ",
 		tests: ["test/files.test.ts"],
 		fails: "a picked port of 0 is refused",
 	},
@@ -1930,15 +1945,15 @@ const MUTATIONS: readonly Mutation[] = [
 		fails: "kept before the supervisor ended",
 	},
 	{
-		rule: "p4 start says why a start failed, from the failure the supervisor kept",
+		rule: "pi-roam start says why a start failed, from the failure the supervisor kept",
 		file: "src/bin.ts",
-		find: "if (kept === undefined) return `p4: the server did not start: it exited; see ",
-		replace: "if (true) return `p4: the server did not start: it exited; see ",
+		find: "if (kept === undefined) return `pi-roam: the server did not start: it exited; see ",
+		replace: "if (true) return `pi-roam: the server did not start: it exited; see ",
 		tests: ["test/command.test.ts"],
 		fails: "the start says why it failed",
 	},
 	{
-		rule: "p4 config check exits 1 on a problem, an entry not applied or held, or an owner not heard",
+		rule: "pi-roam config check exits 1 on a problem, an entry not applied or held, or an owner not heard",
 		file: "src/bin.ts",
 		find: "if (check && !clean(output)) process.exitCode = 1;",
 		replace: "if (false) process.exitCode = 1;",
@@ -2321,7 +2336,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a sourced server whose move was skipped while its thing wasn't live follows its source once it is",
 		file: "plugins/mcp/sign-ins.ts",
-		find: 'if (result === "gone") untilLive(server);',
+		find: 'if (result === "gone") untilLive(server, stored.life);',
 		replace: "",
 		tests: ["plugins/mcp/test/source.test.ts"],
 		fails: "moved once restored, with no connection",
@@ -3014,7 +3029,7 @@ const MUTATIONS: readonly Mutation[] = [
 		find: "\tif (contending === undefined)\n\t\treturn refusedFor(",
 		replace: "\tif (false)\n\t\treturn refusedFor(",
 		tests: ["test/plugin-selection.test.ts"],
-		fails: "is reserved for Pi's shipped plugins: name it after yourself (acme.notes)",
+		fails: "is reserved for Pi Roam's shipped plugins: name it after yourself (acme.notes)",
 	},
 	{
 		rule: "the Pi's own copy of a name shadows the shared one before duplicates are grouped",
@@ -3339,7 +3354,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a start whose plugins could not be read says so",
 		file: "src/observed-plugins.ts",
-		find: "`p4: the plugins could not be read: ",
+		find: "`pi-roam: the plugins could not be read: ",
 		replace: "`",
 		tests: ["test/plugins-judgement.test.ts"],
 		fails: "the start says the plugins could not be read, and why",

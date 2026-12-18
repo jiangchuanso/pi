@@ -29,7 +29,7 @@ import { messages } from "./messages.ts";
 import styles from "./settings.module.css";
 import { RadiusSignIn } from "./sign-in-parts.tsx";
 
-/** The Radius thing as Manage gives it (its Settings parts' and Home's card's). */
+/** The Radius thing as Manage gives it (its Settings parts'). */
 export type Managed = Access<typeof RadiusAccount.contract, "manage">;
 
 /** The Settings part: see the file's head. */
@@ -64,13 +64,16 @@ export function RadiusAccountSettings({ held, readOnly, thing }: ThingSettingsPr
 				<RowList>
 					<ValueRow
 						label={t(account.status === "signedIn" ? "signedInAs" : "lastSignedInAs")}
-						value={<span data-radius-signed-in="">{t("userIn", account.user, account.organization)}</span>}
+						value={
+							<span data-radius-signed-in="">
+								{account.user === null ? account.organization : t("userIn", account.user, account.organization)}
+							</span>
+						}
 					/>
-					<ValueRow label={t("gateway")} value={account.gateway} />
 				</RowList>
 			)}
 			{account.status === "signedIn" || readOnly ? null : owner ? (
-				<RadiusSignIn manage={manage} press="row" />
+				<RadiusSignIn manage={manage} />
 			) : (
 				<RowNote data={{ "data-radius-owner-only": "" }}>{t("ownerOnly")}</RowNote>
 			)}

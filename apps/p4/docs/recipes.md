@@ -1,4 +1,4 @@
-# Recipes: doing things with p4
+# Recipes: doing things with Pi Roam
 
 Each recipe is a task: how, the code, the rules that bite, a test, and where to read more. Read them by heading;
 [`plugins.md`](plugins.md), [`things.md`](things.md) and the other area docs keep the rules, and
@@ -13,8 +13,8 @@ They aren't installed: copy one into a plugin root (its own repository: one plug
 without dependencies), or into `apps/p4/plugins/<name>/` (fixing its relative test imports), and rename. Every name they
 declare is their plugin name's (`acme.counter`, `acme.tally`, `acme.team`, `acme.gauge`, `acme.ops`), made by their
 maker in `plugin.ts` (`counterPlugin`, `tallyPlugin`, `teamPlugin`, `gaugePlugin`; [target-api.md](target-api.md)
-§2 "Names"): when you copy one, rename it in `plugin(...)` and in `plugin.json`'s `name` alike (`p4 plugin check`
-refuses a maker naming another plugin than its manifest). Or start from `p4 plugin new`, which writes
+§2 "Names"): when you copy one, rename it in `plugin(...)` and in `plugin.json`'s `name` alike (`pi-roam plugin check`
+refuses a maker naming another plugin than its manifest). Or start from `pi-roam plugin new`, which writes
 `rc-counter` renamed for your plugin into a repository of its own ([writing-plugins.md](writing-plugins.md)).
 
 ---
@@ -715,7 +715,7 @@ thingServer(host, CodingToolsKind, {
   declared in the store's factory. A document write moves to `self.tx` + `tx.draft` to read `from`.
 - **`apply` never waits on an effect the same lock gates** (a pass, an upload): it writes the switch and answers.
 - **Reasons of your own** (a `leftOut` or `failed` with your plugin's message): hand over your `messages` in
-  `policy.value` (`messages,`), so `p4 config` and agents read them in words, not as keys.
+  `policy.value` (`messages,`), so `pi-roam config` and agents read them in words, not as keys.
 - **Effects follow the lock:** an effect acting on the stored values runs only while `effectsOpen(self, Kind.name)` is
   open and stops when it closes (backup's uploads, Radius's sync and link).
 - **The page:** a field a lock fixes is read only on the kind's Settings part, `useLockedFields(Kind.name, thing)`,
@@ -1455,9 +1455,9 @@ export async function setUpHome(
 ```
 
 - The make runs the kind's `making` and checks the input against the kind's schema, as any make. `Project` is the
-  coding plugin's workspace kind (`/v1/coding`; its `making` adds the project's fixed "Session defaults"): p4 has no
-  generic one, so a place to hold things is some plugin's kind, yours ([a workspace kind](#i-want-a-workspace-kind)) or
-  a built-in's through its `/v1/<plugin>` contract. Another repository's kind comes through its package
+  coding plugin's workspace kind (`/v1/coding`; its `making` adds the project's fixed "Session defaults"): Pi Roam has
+  no generic one, so a place to hold things is some plugin's kind, yours ([a workspace kind](#i-want-a-workspace-kind))
+  or a built-in's through its `/v1/<plugin>` contract. Another repository's kind comes through its package
   (`@acme/team/contract`, [`plugins.md`](plugins.md) §1), never a path into its folder.
 - Server code has no "current workspace": the parent's id is your plugin's (a setting, a hook's argument).
 - Server code is no party: it makes and reads (`answerOf`, `archivedOf`), and deletes, renames and names a thing it
@@ -3277,8 +3277,15 @@ import { messages } from "./messages.ts";
   the tool's text answer, which the model reads. The transcript draws `result` and `detail` only when the call's
   activity row is open; keep them cheap.
 - An object names what the reader knows: never an id from the arguments.
-- A call people should see without opening anything: `standalone: true`. A script's call of the tool is then also a
-  row of its own right after the script's, drawn by `callDetail`; a top-level call is a card row outside the activity.
+- A call people should see without opening anything: `standalone: true`. Its calls are then rows of their own, all
+  one look: the call's line as the steps view shows it (its words, how it failed, › to its step), and below it the
+  card's `item`, an item card (Elanor's `FileCard`): what the call made or acted on (the thing shown, the terminal, the
+  forward, the plugin, the server) and its Open. A script's call is that row right after the script's; a top-level call
+  outside the activity. Its output stays its step's. A thing's item is the transcript's `ThingItem { session, thing,
+  said, unseen }` (`/v1/web/transcript`): its kind's icon, its name as the reader sees it, `said` ("Made") and Open, or
+  `unseen` ("Made something") and "Not available" for a reader not let in on it; a script's call finds the thing in its
+  `subject` (the tool's `subject(args, outcome)`: a make's from its answer), as the board tools' `make` does
+  (`apps/p4/plugins/canvas/tool-cards.tsx`).
 - To react when a call ends while someone watches (not on a reload): `arrived(call, { side })`, once per call
   that ends without error, in each transcript of the call's conversation that watched it; no built-in card uses it now.
   (What must reach every page
@@ -3467,8 +3474,9 @@ its ids kept), `apps/p4/plugins/mentions/test/worker.test.ts` (budgets, failures
 
 ### I want a composer button
 
-A button beside Send (`slot: "controls"`: voice) or in the row below the field (`slot: "footer"`: attach) in every
-composer that takes the slot, in plugin order; it gets where the composer writes and can insert at the caret.
+A button beside Send (`slot: "controls"`: voice), in the row below the field (`slot: "footer"`: attach) or a chip in
+the row under the composer's frame (`slot: "below"`: a new session's Show me around and its ideas, centred and wrapping)
+in every composer that takes the slot, in plugin order; it gets where the composer writes and can insert at the caret.
 
 ```tsx
 // rc-tally/web.tsx
@@ -3575,7 +3583,7 @@ See: [`testing.md`](testing.md).
 Page stand-ins (`/v1/testing/page`) render your page code, unchanged, in jsdom on a real page host against a server
 you seed: milliseconds a case. Test files are `*.test.tsx`, run with the register loaded first:
 `node --conditions=source --import @earendil-works/p4/v1/testing/page --test ./test/counter-view.test.tsx` (a plugin
-outside p4 installs `jsdom`, `@testing-library/dom` and `@testing-library/user-event`, p4's optional peers).
+outside Pi Roam installs `jsdom`, `@testing-library/dom` and `@testing-library/user-event`, Pi Roam's optional peers).
 
 ```tsx
 // rc-counter/test/counter-view.test.tsx
@@ -3755,7 +3763,7 @@ See: [`testing.md`](testing.md) "The rules"; target
 
 ### I want to test against a real server, with a model
 
-`testServer({ plugins })` (`/v1/testing`) starts p4's real server in the test's process on a fresh data directory,
+`testServer({ plugins })` (`/v1/testing`) starts Pi Roam's real server in the test's process on a fresh data directory,
 the built-in plugins and yours loaded, session workers forked as real processes. `host.root(fn)` runs code as the
 server; `client(principal)` is a link signed in as a person, as their page is. `person` makes a person (put into the
 workspaces `in` names) and `owner` names the machine's owner: the principals to sign in as. `testModelProvider` makes a

@@ -5,10 +5,12 @@
 // also when only an owner's copy has it; a required plugin's requirement is turned on (its row says by whom), and
 // denied it refuses the start with the chain; a denied name no plugin has is reported, and reported again once a plugin
 // has it. An admin's one-repository folder, and a git source into a copy, are installed and linked by the plugin
-// sources' start before discovery, required and recorded as the device policy's (a changed request it can't install
+// sources' start before discovery, required and recorded as the device policy's, also under `ownFolder: false` or
+// `allowSources: []`, which gate only the owner's sources (a changed request it can't install
 // keeps the earlier copy serving); one the start can't install, with nothing earlier serving, refuses the start; its
 // folder gone, the next apply is refused by name while the set that runs stays, and the folder back, accepted. An owner's
-// source the device policy no longer admits keeps its link and record but runs nowhere, after a restart and an Apply; a
+// source the device policy no longer admits keeps its link and record but runs nowhere, after a restart and an Apply,
+// and satisfies no requirement: an admin's update needing it is put back at the start and refused live; a
 // bad folder in an admin's folder of repositories refuses the start naming the source and file; a restart is refused
 // when the device policy goes bad during its checks. The Pi's own keys and a section that can't apply refuse the start,
 // as does a test's own folder that is no plugin; the last device policy file removed is reported as running until a
@@ -16,7 +18,7 @@
 // own, on its own files.
 
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readlink, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readlink, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, type TestContext } from "node:test";
@@ -150,7 +152,7 @@ describe("deny", () => {
 	});
 });
 
-describe("p4 config check", () => {
+describe("pi-roam config check", () => {
 	// Astra, final review: a pending edit of deny hid a denied name in force that matches no plugin; the check passed.
 	it("still reports a denied name that matches no plugin when another name is added", async (t) => {
 		const at = await pi(t);
@@ -268,6 +270,18 @@ describe("the admin's installed sources", () => {
 		assert.ok((await rowOf(server, "acme.locked")) !== undefined);
 	});
 
+	// Final review (Opus 1): `ownFolder: false` gates the owner's folder sources, never the device policy's own.
+	it("installs the device policy's own folder source under ownFolder: false, which gates only the owner's", async (t) => {
+		const at = await pi(t);
+		const one = await folder(t, "p4-acme-one-");
+		await plugin(one, "acme.one");
+		await policy(at.admin, { sources: [one], ownFolder: false });
+		const server = await started(t, at);
+		const [source] = (await readyListing(server)).sources;
+		assert.deepEqual([source?.layer, source?.case], ["admin", "current"]);
+		assert.equal((await rowOf(server, "acme.one"))?.switch?.kind, "required");
+	});
+
 	it("puts back the earlier copy of a changed request whose plugins would break the set, before anything loads", async (t) => {
 		const at = await pi(t);
 		const { temp, clean } = folders();
@@ -378,6 +392,104 @@ describe("the admin's installed sources", () => {
 			const [last] = (await readyListing(third)).sources;
 			assert.deepEqual([last?.running, last?.pending?.kind], [view?.running, "install"]);
 		});
+
+	// Final review, round 3 (Astra): a Retry linking the pending update kept its failedRequest, so a lost copy of it
+	// refused every start.
+	it("recovers a pending update that failed to load once and went through on Retry, once its copy is lost", async (t) => {
+		const at = await pi(t);
+		const { temp, clean } = folders();
+		t.after(clean);
+		const repository = await gitRepository("retried-pending", sourcePlugin("acme.retried"), temp);
+		await policy(at.admin, { sources: [repository.source] });
+		const first = await started(t, at);
+		const [view] = (await readyListing(first)).sources;
+		// The next commit's server facet fails while the flag is set (a transient failure).
+		await repository.commit({
+			"server.ts":
+				'import { defineFacet } from "@earendil-works/p4/v1";\nexport default defineFacet(() => { if (process.env.P4_TEST_TRANSIENT === "1") throw new Error("transient"); });\n',
+		});
+		const sources = (await runtimeOf(first)).plugins.sources;
+		const next = staged(await sources.stage(view!.request, undefined, context));
+		// Something else holds the link's name: the flip fails, the update stays pending with its copy.
+		const link = join(sourceDirs(at.dataDir).sources, view!.repository);
+		await unlink(link);
+		await writeFile(link, "occupied");
+		assert.equal(
+			(await sources.submit([{ kind: "update", staged: next }], context)).changes[0]?.outcome.kind,
+			"pending",
+		);
+		await first.stop(context);
+		await unlink(link);
+		process.env.P4_TEST_TRANSIENT = "1";
+		t.after(() => delete process.env.P4_TEST_TRANSIENT);
+		await assert.rejects(started(t, at));
+		delete process.env.P4_TEST_TRANSIENT;
+		const second = await started(t, at);
+		const [listed] = (await readyListing(second)).sources;
+		assert.deepEqual([listed?.state.kind, listed?.pending?.kind], ["failed", "install"]);
+		const retried = await (await runtimeOf(second)).plugins.sources.submit(
+			[{ kind: "follow", source: listed!.source, revision: listed!.revision, staged: undefined }],
+			context,
+		);
+		assert.deepEqual([retried.changes[0]?.outcome.kind, retried.rollout.kind], ["retried", "applied"]);
+		await second.stop(context);
+		await rm(sourceDirs(at.dataDir).copies, { recursive: true, force: true });
+		const third = await started(t, at);
+		assert.deepEqual((await readyListing(third)).sources[0]?.running, next.artifact, "recovered exactly");
+	});
+
+	// Final review, round 4 (Astra): clearing the copy's mark failed after the link changed, so the flip counted as
+	// failed and no Retry rolled the changed link out. (Run as a user a read-only folder binds: not root.)
+	it("rolls out a Retry whose copy's mark can't be cleared: the link changed, the new version runs", async (t) => {
+		const at = await pi(t);
+		const { temp, clean } = folders();
+		t.after(clean);
+		const repository = await gitRepository("unmarked", sourcePlugin("acme.unmarked"), temp);
+		await policy(at.admin, { sources: [repository.source] });
+		const first = await started(t, at);
+		const [view] = (await readyListing(first)).sources;
+		await repository.commit({
+			...sourcePlugin("acme.unmarked", "2.0.0"),
+			"server.ts":
+				'import { defineFacet } from "@earendil-works/p4/v1";\nexport default defineFacet(() => { if (process.env.P4_TEST_TRANSIENT === "1") throw new Error("transient"); });\n',
+		});
+		const sources = (await runtimeOf(first)).plugins.sources;
+		const next = staged(await sources.stage(view!.request, undefined, context));
+		const link = join(sourceDirs(at.dataDir).sources, view!.repository);
+		await unlink(link);
+		await writeFile(link, "occupied");
+		assert.equal(
+			(await sources.submit([{ kind: "update", staged: next }], context)).changes[0]?.outcome.kind,
+			"pending",
+		);
+		await first.stop(context);
+		await unlink(link);
+		process.env.P4_TEST_TRANSIENT = "1";
+		t.after(() => delete process.env.P4_TEST_TRANSIENT);
+		await assert.rejects(started(t, at));
+		delete process.env.P4_TEST_TRANSIENT;
+		const second = await started(t, at);
+		const runtime = await runtimeOf(second);
+		const version = () => runtime.plugins.rows().byName("acme.unmarked" as PluginName)?.manifest?.version;
+		assert.equal(version(), "1.0.0");
+		const [listed] = (await readyListing(second)).sources;
+		// The copy's record can't be written: its mark stays.
+		const copy = join(sourceDirs(at.dataDir).copies, next.copy!);
+		await chmod(copy, 0o500);
+		let retried: Awaited<ReturnType<typeof runtime.plugins.sources.submit>>;
+		try {
+			retried = await runtime.plugins.sources.submit(
+				[{ kind: "follow", source: listed!.source, revision: listed!.revision, staged: undefined }],
+				context,
+			);
+		} finally {
+			await chmod(copy, 0o700);
+		}
+		assert.deepEqual([retried.changes[0]?.outcome.kind, retried.rollout.kind], ["retried", "applied"]);
+		assert.equal(version(), "2.0.0");
+		const [after] = (await readyListing(second)).sources;
+		assert.deepEqual([after?.case, after?.running], ["current", next.artifact]);
+	});
 
 	// Final review (Astra 3): the startup commit wrote the plan's change of a pending update and skipped the install
 	// the start made, so the record said 1 while the link served what was installed.
@@ -611,6 +723,64 @@ describe("the owner's sources", () => {
 			assert.deepEqual(await running(again), [], "not after a restart, nor after Apply");
 		});
 	}
+});
+
+describe("an owner's source the device policy doesn't admit", () => {
+	/**
+	 * A Pi running the admin's git source `acme.only` (v1, repository `name`: one per case, the addresses being the
+	 * process's) beside the owner's folder source `ana.helper`, then
+	 * `allowSources: []` with the admin's source at `request` (its head is v2, requiring `ana.helper`), restarted: the
+	 * server and v1's running copy.
+	 */
+	async function requiringRefused(t: TestContext, name: string, request: (source: string, head: string) => string) {
+		const at = await pi(t);
+		const { temp, clean } = folders();
+		t.after(clean);
+		const admin = await gitRepository(name, sourcePlugin("acme.only"), temp);
+		await policy(at.admin, { sources: [admin.source] });
+		const first = await started(t, at);
+		const [v1] = (await readyListing(first)).sources;
+		const helper = await folder(t, "p4-ana-helper-");
+		await write(helper, sourcePlugin("ana.helper"));
+		const sources = await sourcesOf(first);
+		const added = staged(await sources.stage(helper, undefined, context));
+		await sources.submit([{ kind: "add", staged: added, turnOn: [] }], context);
+		await admin.commit({
+			"plugin.json": JSON.stringify({
+				name: "acme.only",
+				version: "2.0.0",
+				title: "Only",
+				description: "Only.",
+				requires: ["ana.helper"],
+			}),
+		});
+		await policy(at.admin, { sources: [request(admin.source, admin.head())], allowSources: [] });
+		const server = await first.restart(context);
+		t.after(() => server.close(context));
+		const [only, owner] = (await readyListing(server)).sources;
+		assert.equal(owner?.admitted, false, "the owner's source is listed, not admitted");
+		assert.deepEqual(only?.running, v1?.running, "the start puts back v1");
+		return { server, running: v1?.running };
+	}
+
+	// Astra, final recheck: the start's check counted the refused owner's plugin as there, and the start then failed.
+	it("satisfies no requirement in the start's check: a pinned update needing it is put back", async (t) => {
+		const { server } = await requiringRefused(t, "only-pinned", (source, head) => `${source}@${head}`);
+		assert.ok((await rowOf(server, "acme.only")) !== undefined, "v1 loads");
+	});
+
+	// Astra, final recheck: a publication's check counted it too; the next start then failed.
+	it("satisfies no requirement in a publication's check: an update needing it is refused", async (t) => {
+		const { server, running } = await requiringRefused(t, "only-tracking", (source) => source);
+		const sources = await sourcesOf(server);
+		const [only] = (await listing(sources)).sources;
+		const next = staged(await sources.stage(only!.request, undefined, context));
+		const { changes } = await sources.submit([{ kind: "update", staged: next }], context);
+		assert.equal(changes[0]?.outcome.kind, "refused", "the publication's check refuses the update before its commit");
+		const again = await server.restart(context);
+		t.after(() => again.close(context));
+		assert.deepEqual((await readyListing(again)).sources[0]?.running, running, "v1 still serves at the next start");
+	});
 });
 
 describe("a bad folder in an admin's folder of repositories", () => {

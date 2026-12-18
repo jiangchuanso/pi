@@ -39,6 +39,11 @@ export const pluginTexts: PluginTextsEntry = {
 			description:
 				"Die Sicht des Eigentümers auf die Plugins: ihr Zustand, Anwenden und Neustart, für Menschen und Agenten.",
 		},
+		"pi.context": {
+			title: "Kontextwerkzeuge",
+			description:
+				"Die Werkzeuge der Agenten über ihren eigenen Kontext: frühere Nachrichten ihres Gesprächs durchsuchen und lesen, und an einen frischen Kontext übergeben.",
+		},
 		"pi.debug": {
 			title: "Sitzungsinfo",
 			description:
@@ -100,6 +105,11 @@ export const pluginTexts: PluginTextsEntry = {
 		"pi.model-tools": {
 			title: "Modellwerkzeuge",
 			description: "Die Bild- und Klassifikationswerkzeuge der Agenten, über die Modelle ihrer Modellanbieter.",
+		},
+		"pi.onboarding": {
+			title: "Bau dein Pi",
+			description:
+				"Ein Gang durch dein echtes Pi für seine Eigentümer: die Dinge in Global, eine Sitzung und ihr Agent, ein Projekt, Plugins. „Zeig mir alles“ öffnet ihn aus Programmieren oder aus „App bauen“.",
 		},
 		"pi.ports": {
 			title: "Portweiterleitungen",

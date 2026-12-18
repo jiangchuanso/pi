@@ -72,5 +72,14 @@ export const catalog = {
 		tooLong: "Diese Kommentare sind zu lang, um sie auf einmal zu senden: Sende weniger.",
 		notPresent: "Du bist nicht in dieser Sitzung.",
 		unreachable: "Der Rechner ist gerade nicht erreichbar.",
+		toolsTitle: "Review-Werkzeuge",
+		toolsNote:
+			"Agenten lesen die Kommentare, die Personen im Bereich Änderungen hinterlassen, kommentieren selbst Zeilen, antworten und schließen Diskussionen ab.",
+		toolsHidden: "Hier deaktiviert: Agenten hier und darunter erhalten keine Review-Werkzeuge.",
+		toolComments: "Kommentare lesen",
+		toolComment: "Zeilen kommentieren",
+		toolReply: "Auf Kommentare antworten",
+		toolResolve: "Diskussionen abschließen",
+		toolResolveLine: "Öffnet sie auch wieder.",
 	} satisfies Partial<MessagesOf<typeof messages>>,
 } satisfies Translation;
