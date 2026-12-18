@@ -36,8 +36,9 @@ with Pi Roam's `direct?` and `scope?`), `answered`, `getThing`, `getThingWith`, 
 
 ### Acting or shaping
 
-- **Acting kinds** (what the agent works on: documents, session defaults, the session (its own settings too), plain and
-  project workspace kinds, coding tools' make/read/switch) give tools with `thingTools(self, Kind, declaration)` or
+- **Acting kinds** (what the agent works on: documents, session defaults, the session (its own settings, and another
+  session's), plain and project workspace kinds, coding tools' make/read/switch) give tools with
+  `thingTools(self, Kind, declaration)` or
   `workspaceTools(self, WorkspaceKind, declaration)`. Nothing is held for them; each tool opens what it acts on for
   its call.
 - **Shaping kinds** (what the agent is: coding tools' Durable tools, machines, model providers) give a part with
@@ -170,6 +171,7 @@ function edit() {
   | a thing's id (`document`, `defaults`, `codingTools`, `tally`) | `pi__things__workspace__things` (a row's `thing`) or a make's answer |
   | `machine` (a project's) | a row's `thing` from `pi__things__workspace__things({ kind: "pi__environments__machine" })` |
   | `under` (`workspaces`) | a row's `workspace` |
+  | `to` (`move`, `preview-move`) | `pi__things__workspace__workspaces` (a row's `workspace`) |
 
 ### A part (shaping)
 
@@ -471,7 +473,9 @@ own tools are always `make`, `config` (read its switches and values), `switch` (
 values, `configure` (the values given); made and switched by people at Editor and agents at Admin, so a session's own
 agents use the tools but don't switch them. One more switch, `manage` ("Agents pick their own tools"), gives or withholds the
 kind's own tools where its thing is in effect (a call checks again); with nothing held they are given, so an agent may
-make the first. With every switch off, the namespace's line goes too. A kind with values of its own (coding tools' output limits, code mode's
+make the first. With every switch off, the namespace's line goes too. A kind's namespace instructions (`api()`'s) hold only
+what every tool of it needs (docs' ids); a tool's own rules go in its description, so they go with its switch and no
+text depends on which tools are on. A kind with values of its own (coding tools' output limits, code mode's
 budget, context tools' search hits) declares them beside `disabled` and serves its own part (`plugins/tools`,
 `plugins/context`). Off, a tool is gone with no trace for the agents but the kind's own tools. A switch applies from the
 next request: a script already running keeps its tools until it ends.
@@ -756,7 +760,7 @@ From Durable's spec §12 (read it once before writing hooks or tasks):
 Paths under `apps/p4/plugins/`.
 
 - An acting kind's tools: `markdown-documents/worker.ts` (the whole file), `sessions/tools.ts` (an Override here make, a partial
-  `edit`) and `sessions/session-tools.ts` (a workspace make, the session's own read and edit, and its archive,
+  `edit`) and `sessions/session-tools.ts` (a workspace make, the session's own config and configure, another session's too, and its archive,
   `sessions/archive-own.ts`).
 - A part reading a registry from an object, following a thing's state with `againWhen` and checking it again at the
   call: `tools/worker.ts` (its facet's `contribute`, `codingTool`).
