@@ -174,7 +174,7 @@ function edit() {
   | Parameter | Source |
   |---|---|
   | `workspace` (a make's place, `things`' place) | `pi__things__workspace__workspaces` (a row's `workspace`) |
-  | a thing's id (`document`, `defaults`, `codingTools`, `tally`) | `pi__things__workspace__things` (a row's `thing`) or a make's answer |
+  | a thing's id (`document`, `defaults`, `tally`; an agent tools kind's own tools: `thing`) | `pi__things__workspace__things` (a row's `thing`) or a make's answer |
   | `machine` (a project's) | a row's `thing` from `pi__things__workspace__things({ kind: "pi__environments__machine" })` |
   | `under` (`workspaces`) | a row's `workspace` |
   | `to` (`move`, `preview-move`) | `pi__things__workspace__workspaces` (a row's `workspace`) |
@@ -633,7 +633,7 @@ const document = await chord((ctx) => makeAsAgents(here, workspace, DocumentKind
 
 A make that changes the agent's own tools (coding tools on the session's path) reads everything it needs before the
 write (a failure there fails the call with nothing written) and waits on `given` after it. Its answer is
-`{ codingTools, applies }`: `elsewhere` off the session's path at once; on it, `in-effect` (the give has it last),
+`{ thing, applies }`: `elsewhere` off the session's path at once; on it, `in-effect` (the give has it last),
 `overridden` (a nearer one comes after it) or `not-yet` (no give within the bound, a withdrawal). The one case
 without an answer: a Stop while it waits ends the call with the thing made. The make is not retried: a second make
 there is refused ("one lives there already").
@@ -642,14 +642,16 @@ there is refused ("one lives there already").
 
 A subagent's tools allowlist (`SessionSettings.conversations[key].tools`, the main agent's choice on A) becomes the
 conversation's Durable tools filter (`tool-allowlist.ts`), made from the tools installed now and again when they change
-(code mode with its section only when the allowlist names `codemode` or a code-mode namespace; a namespace's tools
-only by its name, whole: an exact name selects only a tool the model calls, never a namespace's member);
+(a namespace's tools only by its name, whole: an exact name selects only a tool the model calls, never a namespace's
+member; the subagent tools a subagent may call, `pi__subagents__tools__send`, `__answer` and `__list`, always, with
+code mode and its section, so every subagent can message the main agent and its siblings; else code mode only when the allowlist names `codemode` or a
+code-mode namespace);
 a one-shot subagent's reply schema (`reply`) becomes a direct `reply` tool in an extension only its conversation selects
 (`reply.ts`: the harness's base selection leaves every reply extension out), installed once and uninstalled when the
 subagent is archived; its `afterTools` hook ends the run after a round in which a `reply` call passed (the
 always-installed `pi.harness.replies` extension's task). A subagent's model cleared (`model: null`) takes its owner
 conversation's agent's model again. Settings that ended before any were known (`known: false`) want nothing anywhere.
-The subagents plugin (`plugins/subagents/`) owns the rest: the `subagent` tool, its anchor and carrier tasks, the
+The subagents plugin (`plugins/subagents/`) owns the rest: the subagent tools (behind code mode), their anchor and carrier tasks, the
 archive follower ([target-api.md](target-api.md) §9, "Subagents").
 
 ## Rules

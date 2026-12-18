@@ -1,11 +1,11 @@
-// The subagent tools kind's tools for the agents (`agent-tools.ts`) and the harness part that offers the `subagent` tool
+// The subagent tools kind's tools for the agents (`agent-tools.ts`) and the harness part that offers the subagent tools
 // (`worker.ts`), run by a real session's agents on a faux model (`testHarness`, with the subagents plugin's worker
 // facet). Each case starts from the same place (`fresh`): the session right below Pi, showing things, without subagent
 // tools of its own, Pi's switched on with `manage` on, its agents at the role the case names there. A session's own
 // agents (Editor of their session) read the subagent tools in effect (Pi's seeded ones, `config`) but may neither
 // switch them nor make their own (both need Admin for agents), each refused with its fix. Pi's switched off takes the
-// `subagent` tool away and on gives it back; Pi's `manage` off takes the kind's own tools away and refuses a call of
-// one, on gives them back. Agents Admin of their session make their own there switched off: `in-effect`, the tool gone
+// subagent tools away and on gives them back; Pi's `manage` off takes the kind's own tools away and refuses a call of
+// one, on gives them back. Agents Admin of their session make their own there switched off: `in-effect`, the tools gone
 // at once; `switch` turns it back on, and switches `manage` alone; a make at a place off the session's path is
 // `elsewhere`, and starts from what is in effect there (left out: kept; given: its own).
 
@@ -40,6 +40,7 @@ import {
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/p4/v1/worker";
 import { eventually } from "../../../test/until.ts";
 import { SubagentToolsKind } from "../contract.ts";
+import { SUBAGENT_ACTIONS, subagentTool } from "../names.ts";
 
 /** The subagents plugin's folder: its worker facet is the session's. */
 const SUBAGENTS = fileURLToPath(new URL("../", import.meta.url));
@@ -95,27 +96,29 @@ async function managing(): Promise<string[]> {
 		.sort();
 }
 
-/** Whether the agent is offered the `subagent` tool now. */
-async function offered(): Promise<boolean> {
+/** The subagent tools (spawn, send, ...), each behind code mode in the kind's namespace. */
+const SUBAGENT_TOOLS = SUBAGENT_ACTIONS.map(subagentTool);
+
+/** Whether the agent is offered the subagent tools now: all of them (`true`), none (`false`), else some (`"some"`). */
+async function offered(): Promise<boolean | "some"> {
 	const harness = await h.harness(context);
 	const agent = await (await harness.durable.root(context)).agent(context);
-	return agent.tools.some(({ name }) => name === "subagent");
+	const callable = new Set(agent.callable.map(({ name }) => name));
+	const given = SUBAGENT_TOOLS.filter((name) => callable.has(name)).length;
+	return given === SUBAGENT_TOOLS.length ? true : given === 0 ? false : "some";
 }
 
 describe("the subagent tools' tools", () => {
 	it("let a session's own agents read the subagent tools in effect, never switch or make them", async () => {
 		await fresh("editor");
 		const thing = await seeded();
-		assert.deepEqual(
-			await script(`return await tools.pi__subagents__tools__config({ subagentTools: "${thing}" });`),
-			{
-				enabled: true,
-				disabled: [],
-			},
-		);
+		assert.deepEqual(await script(`return await tools.pi__subagents__tools__config({ thing: "${thing}" });`), {
+			enabled: true,
+			disabled: [],
+		});
 		assert.deepEqual(
 			[
-				await script(`return await tools.pi__subagents__tools__switch({ subagentTools: "${thing}", on: false });`),
+				await script(`return await tools.pi__subagents__tools__switch({ thing: "${thing}", on: false });`),
 				await script("return await tools.pi__subagents__tools__make({ enabled: false });"),
 			],
 			[
@@ -130,13 +133,13 @@ describe("the subagent tools' tools", () => {
 		);
 	});
 
-	it("take the subagent tool away while Pi's is switched off, and give it back once on", async () => {
+	it("take the subagent tools away while Pi's is switched off, and give them back once on", async () => {
 		await fresh("editor");
-		await eventually(offered, (on) => on);
+		await eventually(offered, (on) => on === true);
 		await switchPi(false);
-		await eventually(offered, (on) => !on);
+		await eventually(offered, (on) => on === false);
 		await switchPi(true);
-		await eventually(offered, (on) => on);
+		await eventually(offered, (on) => on === true);
 	});
 
 	it("lack the kind's own tools while Pi's `manage` is off, and refuse a call of them; on gives them back", async () => {
@@ -146,8 +149,8 @@ describe("the subagent tools' tools", () => {
 		assert.deepEqual(await eventually(managing, (tools) => tools.length === 3), all);
 		await managePi(false);
 		assert.deepEqual(await eventually(managing, (tools) => tools.length === 0), []);
-		assert.equal(await offered(), true, "the subagent tool stays");
-		const refused = await script(`return await tools.pi__subagents__tools__config({ subagentTools: "${thing}" });`);
+		assert.equal(await offered(), true, "the subagent tools stay");
+		const refused = await script(`return await tools.pi__subagents__tools__config({ thing: "${thing}" });`);
 		assert.match(JSON.stringify(refused), /^\{"error":"Error: /);
 		await managePi(true);
 		assert.deepEqual(await eventually(managing, (tools) => tools.length === 3), all);
@@ -156,28 +159,26 @@ describe("the subagent tools' tools", () => {
 	it("make their own as Admins switched off: in effect at once, switched back on; elsewhere off the path", async () => {
 		await fresh("admin");
 		const made = (await script("return await tools.pi__subagents__tools__make({ enabled: false });")) as {
-			subagentTools: string;
+			thing: string;
 			applies: string;
 		};
 		assert.equal(made.applies, "in-effect");
-		assert.equal(await offered(), false, "the subagent tool gone at once");
+		assert.equal(await offered(), false, "the subagent tools gone at once");
 		assert.deepEqual(
-			await script(
-				`return await tools.pi__subagents__tools__switch({ subagentTools: "${made.subagentTools}", on: true });`,
-			),
+			await script(`return await tools.pi__subagents__tools__switch({ thing: "${made.thing}", on: true });`),
 			{ enabled: true, disabled: [] },
 		);
-		await eventually(offered, (on) => on);
+		await eventually(offered, (on) => on === true);
 		// `manage` off and back on through the agents' own switch: the subagent switch left alone. Off, the kind's own
 		// tools leave with it, so a person switches it back here.
 		assert.deepEqual(
 			await script(
-				`return await tools.pi__subagents__tools__switch({ subagentTools: "${made.subagentTools}", tool: "manage", on: false });`,
+				`return await tools.pi__subagents__tools__switch({ thing: "${made.thing}", tool: "manage", on: false });`,
 			),
 			{ enabled: true, disabled: ["manage"] },
 		);
 		await eventually(managing, (tools) => tools.length === 0);
-		await manage(made.subagentTools as ThingId, h.workspace, true);
+		await manage(made.thing as ThingId, h.workspace, true);
 		await eventually(managing, (tools) => tools.length === 3);
 		// Off the session's path: no wait.
 		const off = await placeBelow(pi, "Off");
@@ -209,8 +210,8 @@ describe("the subagent tools' tools", () => {
 			const a = await tools.pi__subagents__tools__make({ workspace: "${kept}" });
 			const b = await tools.pi__subagents__tools__make({ workspace: "${given}", enabled: true });
 			return {
-				kept: await tools.pi__subagents__tools__config({ subagentTools: a.subagentTools }),
-				given: await tools.pi__subagents__tools__config({ subagentTools: b.subagentTools }),
+				kept: await tools.pi__subagents__tools__config({ thing: a.thing }),
+				given: await tools.pi__subagents__tools__config({ thing: b.thing }),
 			};
 		`);
 		assert.deepEqual(read, { kept: { enabled: false, disabled: [] }, given: { enabled: true, disabled: [] } });

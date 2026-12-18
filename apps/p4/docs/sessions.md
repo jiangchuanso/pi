@@ -18,8 +18,10 @@ The plugin's API is its contract files: `SessionWorkspace`, `AgentKind`, `ReadAt
 `conversationKey` is the harness plugin's (`/v1/harness`).
 
 **The main conversation** is a choice on the agent thing (target §9, "Who is main"): A's `main`, written by the
-server (`setMain`), followed by the worker in `SessionSettings.main`, read by pages with `useMainConversation(session)`
-(`undefined` until A answers: draw the loading rows, never another conversation). Never compare a key with the root's
+server (`setMain`, which publishes the session's summary with it), followed by the worker in `SessionSettings.main`,
+read by pages with `useMainConversation(session)` from the session's summary (`SessionSummary`'s `main`, version 2:
+the session's own hold, never a list and A; loading until it answers: draw the loading rows, never another
+conversation). Never compare a key with the root's
 to ask "is it main"; a "main only" check is the calling conversation's record (`topLevel`, `/v1/worker/harness`).
 
 ### The session workspace
@@ -137,7 +139,7 @@ and `forked`, written with it; `archived`, written by `archiveAgent` alone): A's
 (`subagents`, `archivedSubagents`) read those rows by `subagent` and `archived`, so no page joins them with the
 registry, and the worker follows the archived ones' keys through `OwnAgent.archived`. A report updates a listed conversation's observed columns, never `archived`, and never removes the
 main conversation's row or a registered subagent's (a whole report built before a registration or a move of main
-included); the reporter sends nothing before the worker's settings are known. `setMain` refuses a subagent. The tool and its
+included); the reporter sends nothing before the worker's settings are known. `setMain` refuses a subagent. The tools (behind code mode) and their
 tasks are the subagents plugin's (target §9, "Subagents"), and so is their page: the summary chip and its list (`SubagentsBar`,
 read from A's list as the page holds it, `useSessionAgent(session, ["subagents"])`: nothing once every subagent is
 archived) and a subagent's tab (`SubagentPane`, its name and composer from its own `ConversationChoice`: its name,
@@ -402,7 +404,10 @@ gesture (a finger or the mouse down, a fling's, wheel's or key's scroll still go
 rows, written to the position once the scroll settles, or at once near the edge it would push the rows past: Safari
 scrolls on its own thread, and a position written meanwhile is undone by the scroll's next step. The first row (the edge)
 is never the anchor: it stays first as an earlier page arrives below it, and a reader kept by it at the top would be
-carried page by page to the conversation's start.
+carried page by page to the conversation's start. The rows kept are known by their `data-scroll-anchor` (a message by
+its entry, a run's row by its last step), never by their element alone: a run's row is keyed after the row before it, so
+once an earlier page arrives above the run right below the edge, the run before it takes its key and its element. The
+first visible row's next two rows are kept as fallbacks, for a row that leaves (a gap filled).
 
 **Components** (the transcript's tokens, `/v1/web/transcript`, swappable one by one):
 - `Transcript { session, conversation, revealEntry?, onShown?, onQuote? }`: the rows only. No Read: it says so. The reader's own
@@ -414,6 +419,10 @@ carried page by page to the conversation's start.
 - `SessionComposer { session, conversation, ref? }`: the field wired to `submit` and `abort`, `ModelPicker` over its
   conversation's choice (`ConversationChoice`) in its footer (the ghost look; plain text without Configure on A), and
   `check` over the mentions plugin's `Mentions` (held beside the feed: the same worker, never a start of its own).
+  It mounts once the feed's Send is known, so what it reads first (the choice, the models offered: both on the server)
+  is held ahead by whatever knows the conversation sooner (`preHoldSessionComposer(preHold, session, conversation)`,
+  `/v1/web/transcript`): the session screens once they know the main conversation, a session row's press in the coding
+  rail.
   For a reader with Configure on the feed, a send whose said text is `/compact [instructions]` compacts the context
   instead (`compact-command.ts`; pi's built-in command: never a message, and a prompt template named `compact` is left
   out, `COMPACT_COMMAND`); the `/` list offers it as a command (`compact-completion.tsx`), and the command menu's
@@ -429,12 +438,14 @@ carried page by page to the conversation's start.
   takes the focus out of the text first (the keyboard goes down, the footer and its picker come back), the picker
   opening as a tap opens it, its search not focused. So is an archived subagent's "Sending restores this subagent" to a
   reader with Archive (whose send calls `archiveAgent` first; without Archive, no composer there), and the models' hold
-  refused or failed, its words. At the footer's end the conversation's figures (`ConversationFigures`, `figures.tsx`),
-  always there, in tertiary text with tabular figures, 16px apart (8px in a narrow composer): how full the context is
+  refused or failed, its words. At the footer's end the machine icon, when shown, sits immediately before the
+  conversation's figures (`ConversationFigures`, `figures.tsx`). The figures are always there, in tertiary text with
+  tabular figures, 16px apart (8px in a narrow composer): how full the context is
   (Elanor's `Meter`, 48px, 32px narrow, grey until it warns, and "9.3K/128K" against the chosen model's `contextWindow`;
-  a narrow composer leaves "/128K" out), the newest request's cache hit rate ("CH 99%") and what the conversation cost
-  in whole dollars ("$0", "<$1", "$12"); empty before the first answer ("0/128K", "CH –", "$0"), a skeleton while one
-  loads (and while the view isn't current: a failed one, which the transcript says). Each opens an Elanor `Popover` with
+  a narrow composer leaves "/128K" out), the newest request's cache hit rate ("CH 99%") and what the conversation cost:
+  cents through $99.99 ("<$0.01", "$12.40"), whole dollars once the cents round to $100, compact from $1,000 ("$1.2K"
+  in English). Empty before the first answer ("0/128K", "CH –", "$0.00"), a skeleton while one loads (and while the
+  view isn't current: a failed one, which the transcript says). Each opens an Elanor `Popover` with
   the figure in detail (a bar of its parts, a row per part). They are derived on the page from committed state only
   (`conversation-figures.ts`), so they render once per commit, never per token: the context's size as Durable's
   `estimateContext` measures it (the newest answer's `usage` after the newest compaction, plus pi-ai's estimate of what

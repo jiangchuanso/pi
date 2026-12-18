@@ -65,8 +65,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "the switches are written in the kind's order, each once",
 		file: `${T}/server.ts`,
-		find: "put(tx, codingTools, stored.disabled, inKindOrder(disabled), {",
-		replace: "put(tx, codingTools, stored.disabled, disabled, {",
+		find: "\t\t\t\t\t\tinKindOrder(disabled),\n\t\t\t\t\t\t{ maxLines",
+		replace: "\t\t\t\t\t\tdisabled,\n\t\t\t\t\t\t{ maxLines",
 		tests: SERVER,
 		fails: "the row as written",
 	},
@@ -219,7 +219,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1547: a coding tools make on the session's path answers where it applies from the harness's give",
 		file: "plugins/tools/agent-tools.ts",
-		find: 'const applies = made.onPath ? APPLIES[await given(CodingToolsKind, made.codingTools, context)] : "elsewhere";',
+		find: 'const applies = made.onPath ? APPLIES[await given(CodingToolsKind, made.thing, context)] : "elsewhere";',
 		replace: 'const applies = made.onPath ? "in-effect" : "in-effect";',
 		tests: ["plugins/tools/test/agent-tools.test.ts"],
 	},
@@ -233,9 +233,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1547: a coding tools switch flips only its own tool, in the store's commit",
 		file: "plugins/tools/agent-tools.ts",
-		find: '(await getThingWith(CodingToolsKind, codingTools, "edit", ctx)).switchTool({ tool, on }, ctx),',
+		find: '(await getThingWith(CodingToolsKind, thing, "edit", ctx)).switchTool({ tool, on }, ctx),',
 		replace:
-			'(async (edit) => { const off = on ? edit.disabled.value.filter((name) => name !== tool) : [...edit.disabled.value, tool]; for (const name of ["read", "write", "edit", "bash"] as const) await edit.switchTool({ tool: name, on: !off.includes(name) }, ctx); return off; })(await getThingWith(CodingToolsKind, codingTools, "edit", ctx)),',
+			'(async (edit) => { const off = on ? edit.disabled.value.filter((name) => name !== tool) : [...edit.disabled.value, tool]; for (const name of ["read", "write", "edit", "bash"] as const) await edit.switchTool({ tool: name, on: !off.includes(name) }, ctx); return off; })(await getThingWith(CodingToolsKind, thing, "edit", ctx)),',
 		tests: ["plugins/tools/test/agent-tools.test.ts"],
 	},
 	{
@@ -307,6 +307,15 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: 'describe: (call) => fileLabel(targetOf(call), "read", "cardRead"),',
 		tests: [`${T}/test/coding-words.test.ts`],
 		fails: "a read by its arguments",
+	},
+	{
+		rule: "a switch whose call was cancelled by its commit doesn't commit (checkLocks takes the call's context)",
+		file: `${T}/server.ts`,
+		find: 'checkLocks(policy, CodingToolsKind.name, codingTools, [{ field: "disabled", from, to: disabled }], ctx),',
+		replace:
+			'checkLocks(policy, CodingToolsKind.name, codingTools, [{ field: "disabled", from, to: disabled }], {}),',
+		tests: [`${T}/test/server.test.ts`],
+		fails: "a cancelled person's queued switch never lands",
 	},
 ];
 

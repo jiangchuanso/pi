@@ -8,8 +8,8 @@
 // list`'s answer) or uses one (the command a cover offers to copy): it holds nothing a shell reads. A Pi of the Radius
 // account the default Pi is signed in to (RadiusSource.swift) is named by where Radius keeps it: its gateway, its
 // organization and its Radius server id. A Pi of this Mac that registered with Radius says its server id
-// (`radiusServer`), so the directory makes one Pi of the two, this Mac's; while it runs, it is named by the name an
-// owner gave it at Radius, if any (ThisMacSource.swift).
+// (`radiusServer`), so the directory makes one Pi of it and the account's own Pi of that id, this Mac's; while it runs,
+// it is named by the name an owner gave it at Radius, if any (ThisMacSource.swift).
 
 import Foundation
 
@@ -61,7 +61,7 @@ public struct Pi: Identifiable, Hashable, Sendable {
 
 	/// Its identity.
 	public let id: ID
-	/// Its name, as the app shows it: for a Pi of this Mac p4's name, or the name an owner gave it at Radius.
+	/// Its name, as the app shows it: for a Pi of this Mac, its local name, or the name an owner gave it at Radius.
 	let name: String
 	/// Its state, as its source last saw it.
 	let state: State
@@ -123,8 +123,8 @@ extension Pi.ID {
 	}
 
 	/// How a window reaches it where no source says: a Pi of this Mac in its data directory in the Pis folder of the
-	/// home folder `home` (the app's), as p4 keeps it; a Radius Pi through Radius, opened by the default Pi there as
-	/// the account's own (a Pi shared with the account in another organization opens once the account lists it).
+	/// home folder `home` (the app's), as Pi Roam keeps it; a Radius Pi through Radius, opened by the default Pi there
+	/// as the account's own (a Pi shared with the account in another organization opens once the account lists it).
 	func presumedRoute(home: URL = .homeDirectory) -> Pi.Route {
 		switch self {
 		case .local(let name):

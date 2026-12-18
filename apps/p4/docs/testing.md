@@ -78,13 +78,44 @@ file except for slow cases and grouped stand-ins. What it does:
   facets.
 - **A temporary folder of the run's own:** every process the runner starts gets `TMPDIR` (and `TEMP`, `TMP`) set to a
   new folder under the user's cache folder (`~/.cache/p4-tests/`, `~/Library/Caches/p4-tests/`,
-  `%LOCALAPPDATA%\p4-tests\`), removed when the runner exits; leftovers of a run killed hard go after a day. A system
+  `%LOCALAPPDATA%\p4-tests\`), removed when the runner exits; a run killed hard leaves it for the next run's start
+  (below). A system
   temporary folder holds whatever every program left in it (35,000 entries on one machine), and esbuild lists every
   ancestor folder of a file it bundles in full, once per build: a test server building a copy of the plugins under it
   took a second or more per plugin, against 30 to 100 ms elsewhere (the vanilla files: 18 minutes and 20,500 CPU-s
   before, 4.4 minutes and 3,900 CPU-s after). So run test files through the runner (`npm test -- <files>`), not
   `node --test <file>`. The mutation runner (`test/mutate.ts`, rule 12) uses the same helper (`scripts/test-temp.ts`):
   its copy of Pi Roam and the tests it launches use one temporary folder per run, removed at exit.
+- **No process outlives its run:** a launched copy's supervisor (`src/supervisor.ts`) detaches into a session of its
+  own, out of reach of the job's process group, and would outlive a job that timed out or a run that was stopped,
+  with its server and workers. So before a run's folder goes, every process the run launched ends
+  (`scripts/test-temp.ts` `endRun`), chosen by evidence of the launch only:
+  - on Linux, its environment: `TMPDIR`, `TEMP` or `TMP` (everything a run starts inherits them) equal to or under
+    the run's folder, or `P4_TEST_JOB` naming one of the run's jobs (`<folder>/job-<n>`); no other variable
+    (`OLDPWD`, `PWD`);
+  - a launched copy's supervisor, by its whole command line as `src/bin.ts` `startedOn` launches it: Node, its flags,
+    `src/supervisor.ts` (`dist/supervisor.js`), a data and a state folder under the run's folder, then the same
+    install's `src/bin.ts` (or `dist/pi-roam.js`) with `server` and maybe `--port <n>`; the only evidence on macOS
+    (`ps`, no environments);
+  - the descendants of those (a supervisor's server and workers), reached only through processes that still have
+    the start the scan saw.
+
+  Never a process that only names the folder (its working directory or arguments: a person's shell, editor, `diff`
+  or `tail -f`), never one with a controlling terminal (a run's are all detached). Each gets SIGTERM once (a job's
+  process group once too, whether its limit or the runner's stop came first), SIGKILL 5 s after its SIGTERM (also
+  one sent before the run's end), and each signal only while the pid still has the start the scan saw, checked
+  right before it: that narrows a reuse of the pid, it can't rule one out. A scan whose starts can't be read
+  signals no one new; `ps` counts only when it says nothing on stderr. The run's end sweeps until two scans in a row
+  find nothing; a folder whose processes did not all end, or that it couldn't list or check, stays, named on stderr.
+  On Linux a timed-out job's leftovers (its `P4_TEST_JOB`) get their SIGTERM at the job's end and their SIGKILL 5 s
+  later, also those its group's SIGTERM already reached; one found only then gets its SIGTERM and a grace of its own. A run killed hard (SIGKILL) leaves its folder with an
+  `owner` file naming its runner (pid and start as the system says it): the next run's start ends the run's
+  processes and removes the folder once that pid no longer runs or has another start (on Windows, which says no
+  start, once the pid no longer runs); an owner file it can't read or parse, or an owner it can't check, keeps the
+  folder; a folder without the file (an older runner's) goes a day after its last change; a link named like a run
+  is never followed. Not reaped: on macOS a launched copy's server whose supervisor is gone, and anything else that
+  left its job's group; on Windows nothing. The mutation runner (`test/mutate.ts`) gets the same through
+  `setTestTemp`, SIGINT and SIGTERM included.
 - **Node's compile cache** for the test processes (`NODE_COMPILE_CACHE`, else `node_modules/.cache/node-compile`
   at the repository's root): a test process loads about 5,000 source files and starts in about half the time warm.
   A session worker uses its Pi's own `cacheDir/node`. `warmWorkers` ("Fast tests") links just `node` to a compile
@@ -224,7 +255,8 @@ the store itself.
 **Switching plugins in a test**: a test turns a plugin off or on as the owner's surfaces do, through the server's one
 change queue: `(await t.host.registry(ServerRuntime, ctx)).value.plugins.change({ kind: "switch", request: { plugins:
 ["acme.x"], on: false } }, ctx)` answers `refused`, `delivered` or `owed` (`test/plugin-changes.test.ts`, "switches on
-p4's server"); the owner's `ControlPlugins.switch` adds each plugin's state after (`plugins/control/test/switches.test.ts`).
+Pi Roam's server"); the owner's `ControlPlugins.switch` adds each plugin's state after
+(`plugins/control/test/switches.test.ts`).
 A plugin off from the start goes into the Pi's `pi.json` before the server starts (`{ "plugins": { "off": ["acme.x"] }
 }` in `t.dataDir`), or `leaveOut` drops a built-in's folder altogether. `test/optional-off.test.ts` keeps every optional
 built-in removable: each left out, and each switched off with `others: "leave"`, the owner's page still draws the shell,
@@ -510,7 +542,7 @@ function opened(viewport: Viewport, ticks: StandInPlace["ticks"] = undefined): P
   that doesn't clean up show in the case, and a case that fails under it has its bug in the component, fixed there;
   under the page's host, its Markdown engines and the code colors' Shiki, one Shiki as the page's, and its page holds: a
   page test drawing a tool step's code or a transcript loads Shiki and its grammars in jsdom; `rendered` counts commits,
-  so a render counts once), `screen` (Testing Library's queries over the page), `user` (`user-event`), `behavior` (the setters:
+  so a render counts once), `screen` (Testing Library's queries over the page), `user` (`user-event`; each action waits for a check phase first, so React's effects of a commit its scheduler deferred under load have run: a just-drawn element has its listeners), `behavior` (the setters:
   `setFacts`, `setMark`, `setTicks` (a place's: a tick list, `"inert"` or `"none"`, denied; a thing's `[]`: not let in,
   out of the things list, bare in the management listing), `setMakes` (what the person may make at a place; it and a seed's `makes` sorted as the server sorts them), `rename`,
   `addChild`, `removeChild`, `setThings` (marks given

@@ -5,12 +5,14 @@
 // owner's Plugins chip while something changed, the connection only while not connected, the account) and of the app
 // only ☰ on a phone, a touch target opening the drawer, whose head holds the command menu's button alone; a desktop's bar
 // holds no item of the app; in an app's window that row lies in the titlebar area, beside the window's controls, and
-// the phone's drawer starts its content below them.
+// the phone's drawer starts its content below them. A desktop browser or Radius shell shares the window's top row
+// (`extendIntoTitleBar`): the bar lies over the app, and a browser's sidebar uses the row when free. The grid's
+// placement is covered in `title-row.test.ts`. Native windows keep a separate bar.
 // The desktop's sidebar collapses to a rail and opens again by one control in the rail's foot that keeps the focus;
-// the choice is kept per person on the device; the collapsed rail keeps Pi's ⚙ over its expand control, the control
-// staying where it was, ⚙ named in a tooltip (the things switch left out), the list hidden with its scroll position and folds kept, the start screen's
-// composer in place; the phone keeps its drawer. No history step as it collapses and opens, the control's place in the
-// foot, and the owner's Plugins chip at the bar's end, are page stand-ins' (`app-frame.stand-ins.test.tsx`, ERNDL-1768).
+// the choice is kept per person on the device; the collapsed rail keeps its expand control between Settings and the Pi
+// mark, Settings named in a tooltip, the things switch left out, the list hidden with its scroll position and folds
+// kept, the start screen's composer in place; the phone keeps its drawer. Page stand-ins cover the history, the foot's
+// button order and the owner's Plugins chip at the bar's end (`app-frame.stand-ins.test.tsx`).
 
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -20,7 +22,7 @@ import { BROWSER_SKIP, type Browser, DESKTOP, PHONE } from "@earendil-works/p4/v
 import { type CodingWorld, codingWorld } from "../../../test/coding-world.ts";
 import { pathTo } from "../../../test/page-tools.ts";
 import { pluginFile } from "../../../test/support.ts";
-import { setTitlebarArea, titlebarAreas } from "../../../test/titlebar-area.ts";
+import { setTitlebarArea, titlebarAreas, token } from "../../../test/titlebar-area.ts";
 import { frames } from "../../../test/transcript-page.ts";
 
 /** A page expression: whether `selector` matches an element that is drawn and visible. */
@@ -42,9 +44,14 @@ const LOCATION = `${BAR} [data-sessions-location]`;
 /** The sidebar, its collapse control (in the rail's foot), its list and the list's scroller; the main area beside it. */
 const SIDEBAR = "[data-coding-sidebar]";
 const COLLAPSE = `${SIDEBAR} [data-coding-rail-foot] [data-coding-rail-collapse]`;
+const MARK = "[data-coding-rail-foot] [data-coding-pi-mark]";
+const MARK_SHOWN = shown(`${MARK} svg`);
 const RAIL = `${SIDEBAR} [data-coding-rail]`;
 const SCROLL = `${SIDEBAR} [data-coding-rail-scroll]`;
 const MAIN = "[data-coding-app] > main";
+
+/** The bar's usual height: the row's where the titlebar area has none. */
+const TOP_NAVIGATION = "--semantic-dimension-size-top-navigation";
 
 /** A page expression: the collapse control's action name and disclosure state, not a pressed toggle. */
 const CONTROL = `["aria-label", "aria-expanded", "aria-pressed"].map(name => document.querySelector(${JSON.stringify(COLLAPSE)}).getAttribute(name))`;
@@ -104,6 +111,40 @@ describe("the app's frame", { skip: BROWSER_SKIP }, () => {
 			);
 			const box = await browser.box("[data-coding-drawer]");
 			assert.ok(Math.abs(box.x) < 2, `the drawer at x ${box.x}`);
+			assert.equal(await browser.evaluate(MARK_SHOWN), true, "the Pi mark is visible in the drawer");
+			const add = "[data-coding-drawer] [data-coding-new] svg";
+			await browser.wait(shown(add));
+			const plus = await browser.box(add);
+			const mark = await browser.box(MARK);
+			assert.equal(plus.x + plus.width / 2, mark.x + mark.width / 2, "New's plus lines up with the Pi mark");
+			const toggle = await browser.box("[data-coding-drawer] [data-coding-things-switch]");
+			assert.ok(mark.x + mark.width < box.x + box.width / 2, "the Pi mark at the drawer's start");
+			assert.ok(toggle.x > box.x + box.width / 2, "the controls at the drawer's end");
+			assert.ok(toggle.width >= 48 && toggle.height >= 48, "the switch keeps its touch target");
+		} finally {
+			await w.close();
+		}
+	});
+
+	it("keeps New, Search and More in the drawer at double text size (narrow phone)", async () => {
+		const w = await codingWorld({ ...PHONE, width: 280 });
+		try {
+			const { browser } = w.page;
+			await w.page.open(w.at([w.pi, w.p3]));
+			await browser.wait(shown("[data-coding-rail-open]"));
+			await browser.evaluate('document.documentElement.style.fontSize = "200%"');
+			await browser.click("[data-coding-rail-open]");
+			await browser.settled("[data-coding-drawer]");
+			await browser.wait(shown("[data-coding-new-more]"));
+			const rail = await browser.box("[data-coding-rail-scroll]");
+			for (const control of ["[data-coding-new]", "[data-coding-search-toggle]", "[data-coding-new-more]"]) {
+				const box = await browser.box(control);
+				assert.ok(box.width >= 48 && box.height >= 48, `${control} keeps its touch target`);
+				assert.ok(box.x >= rail.x && box.x + box.width <= rail.x + rail.width, `${control} fits without scrolling`);
+			}
+			await browser.click("[data-coding-new-more]");
+			await browser.wait(shown("[data-coding-new-menu]"));
+			assert.deepEqual(browser.errors, []);
 		} finally {
 			await w.close();
 		}
@@ -236,9 +277,18 @@ describe("the sidebar's collapse", { skip: BROWSER_SKIP }, () => {
 				const open = await browser.box(SIDEBAR);
 				const main = await browser.box(MAIN);
 				assert.deepEqual(await browser.evaluate(CONTROL), ["Collapse sidebar", "true", null]);
+				assert.equal(await browser.evaluate(MARK_SHOWN), true, "the Pi mark is visible in the sidebar");
+				const monochrome = await browser.evaluate(`(() => {
+					const mark = document.querySelector("${MARK}");
+					const color = getComputedStyle(mark).color;
+					const cells = [...mark.querySelectorAll("svg > *")];
+					return cells.length > 0 && cells.every(cell => getComputedStyle(cell).fill === color);
+				})()`);
+				assert.equal(monochrome, true, "the Pi mark follows the rail's icon colour");
 				await collapse(browser);
 				assert.deepEqual(await browser.evaluate(CONTROL), ["Expand sidebar", "false", null]);
 				assert.equal(await browser.evaluate(shown(RAIL)), false, "the collapsed rail shows no list");
+				assert.equal(await browser.evaluate(MARK_SHOWN), true, "the Pi mark is visible in the compact rail");
 				const rail = await browser.box(SIDEBAR);
 				assert.ok(rail.width < 80, `the collapsed rail ${rail.width} px wide`);
 				const wider = await browser.box(MAIN);
@@ -277,7 +327,7 @@ describe("the sidebar's collapse", { skip: BROWSER_SKIP }, () => {
 		}
 	});
 
-	it("keeps Pi's ⚙ over its expand control in the collapsed rail, the control where it was, ⚙ named in a tooltip, no things switch, no account (desktop)", async () => {
+	it("places Collapse after the Pi mark and Expand between Settings and the mark (desktop)", async () => {
 		const w = await codingWorld(DESKTOP);
 		try {
 			const { browser } = w.page;
@@ -285,13 +335,18 @@ describe("the sidebar's collapse", { skip: BROWSER_SKIP }, () => {
 			const gear = await browser.evaluate<string>(
 				`document.querySelector("${SIDEBAR} [data-coding-pi-settings]").getAttribute("aria-label")`,
 			);
+			const mark = await browser.box(MARK);
+			const glyph = await browser.box(`${MARK} svg`);
 			const open = await browser.box(COLLAPSE);
+			assert.ok(mark.x + mark.width < open.x, "Collapse to the right of the Pi mark");
 			await collapse(browser);
-			const [control, settings] = [
-				await browser.box(COLLAPSE),
-				await browser.box(`${SIDEBAR} [data-coding-pi-settings]`),
-			];
-			assert.deepEqual([control.x, control.y], [open.x, open.y], "the control where it was");
+			const control = await browser.box(COLLAPSE);
+			const settings = await browser.box(`${SIDEBAR} [data-coding-pi-settings]`);
+			const compactMark = await browser.box(MARK);
+			const compactGlyph = await browser.box(`${MARK} svg`);
+			assert.deepEqual([compactMark.x, compactMark.y], [mark.x, mark.y], "the mark's box stays in the corner");
+			assert.deepEqual([compactGlyph.x, compactGlyph.y], [glyph.x, glyph.y], "the glyph stays in place");
+			assert.ok(control.y + control.height <= compactMark.y, "Expand above the Pi mark");
 			assert.ok(settings.y + settings.height <= control.y, "⚙ over the expand control");
 			assert.equal(
 				await browser.evaluate(none(`${SIDEBAR} [data-coding-things-switch]`)),
@@ -322,7 +377,7 @@ describe("the sidebar's collapse", { skip: BROWSER_SKIP }, () => {
 			await browser.evaluate('void (document.documentElement.style.fontSize = "200%")');
 			const width = (await browser.box(SIDEBAR)).width;
 			await collapse(browser);
-			// Up to the gear above it in the compact foot, then back down to the control at the foot's bottom.
+			// Up to the gear above it in the compact foot, then back down to Expand.
 			await backTab(browser);
 			assert.equal(await browser.evaluate(FOCUSED), "data-coding-pi-settings");
 			await tab(browser);
@@ -346,8 +401,8 @@ describe("the sidebar's collapse", { skip: BROWSER_SKIP }, () => {
 	});
 
 	it("keeps the rail's scroll position and folds while collapsed (desktop)", async () => {
-		// Short enough for the rail to scroll once its Archive is open.
-		const w = await codingWorld({ ...DESKTOP, height: 300 });
+		// Short enough to scroll even with the browser's sidebar starting at the top of the window.
+		const w = await codingWorld({ ...DESKTOP, height: 220 });
 		try {
 			const { browser } = w.page;
 			await openSession(w);
@@ -541,7 +596,7 @@ describe("the title bar and the app's items", { skip: BROWSER_SKIP }, () => {
 	});
 
 	for (const colorScheme of ["light", "dark"] as const) {
-		it(`holds no item of the app in a desktop's bar, the sidebar and the main area right below it (desktop, ${colorScheme})`, async () => {
+		it(`shares the browser row with the sidebar and tabs, with no app item in the bar (desktop, ${colorScheme})`, async () => {
 			const w = await codingWorld(DESKTOP, colorScheme);
 			try {
 				const { browser } = w.page;
@@ -560,9 +615,20 @@ describe("the title bar and the app's items", { skip: BROWSER_SKIP }, () => {
 				// Views are added from the area's "+", after its tabs, not from the bar.
 				await browser.wait(shown("[data-coding-area] [data-pane-tabs] [data-coding-add]"));
 				assert.equal(await browser.evaluate(none(`${BAR} [data-coding-add]`)), true, "no + in the bar");
-				// The sidebar and the main area start right below the bar.
 				const bar = await browser.box(BAR);
-				for (const below of [SIDEBAR, MAIN]) assert.equal((await browser.box(below)).y, bar.y + bar.height, below);
+				assert.equal(bar.height, 40, "the compact browser row");
+				for (const under of [SIDEBAR, MAIN, "[data-coding-splitter]"])
+					assert.equal((await browser.box(under)).y, bar.y, under);
+				const room = await browser.box(`${SIDEBAR} [data-coding-title-row]`);
+				assert.equal(room.height, 0, "the row is free above the sidebar");
+				const add = await browser.box(`${SIDEBAR} [data-coding-new]`);
+				const tab = await browser.box("[data-coding-area] [data-pane-tab='transcript']");
+				assert.equal(add.y + add.height / 2, tab.y + tab.height / 2, "New centred on the tab");
+				assert.equal(
+					(await browser.box("[data-coding-area] [data-pane-group]")).y,
+					bar.y + bar.height,
+					"the composition below the row",
+				);
 				// Where the session works is the composer footer's, not the bar's.
 				await browser.wait(shown("[data-composer-footer] [data-sessions-location]"));
 				assert.equal(await browser.evaluate(none(LOCATION)), true, "no location in the bar");
@@ -640,12 +706,30 @@ describe("the title bar and the app's items", { skip: BROWSER_SKIP }, () => {
 					await setTitlebarArea(browser, area);
 					const bar = await browser.box(BAR);
 					assert.ok((await browser.box(first)).x >= area.x, `its first control after the window's: ${where}`);
-					const items = await browser.box(ITEMS);
-					assert.ok(
-						items.x + items.width <= area.x + area.width,
-						`its last control before the window's: ${where}`,
+					const end = await browser.box(END);
+					assert.ok(end.x + end.width <= area.x + area.width, `its last control before the window's: ${where}`);
+					if (viewport.phone) {
+						assert.equal(
+							(await browser.box("[data-coding-app]")).y,
+							bar.y + bar.height,
+							`the app below: ${where}`,
+						);
+						continue;
+					}
+					// A desktop shares the row: the bar across the area's span at its top, the area's height where it has
+					// one, else the bar's own; the app under it from its top.
+					const height = area.height > 0 ? area.height : Math.max(await token(browser, TOP_NAVIGATION), 44);
+					assert.deepEqual(
+						[bar.x, bar.y, bar.width, bar.height],
+						[area.x, area.y, area.width, height],
+						`the row: ${where}`,
 					);
-					assert.equal((await browser.box("[data-coding-app]")).y, bar.y + bar.height, `the app below: ${where}`);
+					assert.equal((await browser.box("[data-coding-app]")).y, bar.y, `the app under it: ${where}`);
+					assert.equal(
+						(await browser.box(`${SIDEBAR} [data-coding-title-row]`)).height,
+						bar.height,
+						`the shell reserves the row over the sidebar: ${where}`,
+					);
 				}
 				assert.deepEqual(browser.errors, []);
 			} finally {

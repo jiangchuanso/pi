@@ -425,10 +425,10 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "a phone's view tabs keep a readable width, however many there are",
 		file: `${C}/coding.module.css`,
-		find: "\tflex: none;\n\tmin-inline-size: 6.5rem;",
-		replace: "\tflex: 1 1 0;\n\tmin-inline-size: 0;",
+		find: ".stripViews .stripTab {\n\tflex: none;",
+		replace: ".stripViews .stripTab {\n\tflex: 1 1 0;",
 		tests: STRIP,
-		fails: "tabs keep their min width",
+		fails: "tabs fit their labels",
 	},
 	{
 		rule: "the shown tab scrolls into view when it changes",
@@ -539,7 +539,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b a menu holds the levels its row needs while it is open",
 		file: `${C}/rail-menu.tsx`,
-		find: "const own = menus.source.useFacts(state.held ? levels.own : undefined);",
+		find: "const own = menus.source.useFacts(state.held || checking ? levels.own : undefined);",
 		replace: "const own = menus.source.useFacts(undefined);",
 		tests: [`${C}/test/rail-view.stand-ins.test.tsx`],
 	},
@@ -694,8 +694,8 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "4b a thing the reader isn't let in on is never moved",
 		file: `${C}/rail-model.ts`,
-		find: "if (here && move !== undefined && !row.fixed && !row.kept && row.letIn)",
-		replace: "if (here && move !== undefined && !row.fixed && !row.kept)",
+		find: "if (here && move !== undefined && !row.fixed && !row.kept && row.letIn && row.shares)",
+		replace: "if (here && move !== undefined && !row.fixed && !row.kept && row.shares)",
 		tests: MODEL,
 	},
 
@@ -1122,6 +1122,20 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: `row?.presence.kind === "present" ? document.querySelector('[data-coding-pinned-item="' + session + '"]') !== null : undefined`,
 		tests: [`${C}/test/commands.stand-ins.test.tsx`],
 		fails: "Unpin follows the mark behind a fold",
+	},
+	{
+		rule: "the security review: a place's Move only with its own Share",
+		file: `${C}/rail-model.ts`,
+		find: "need only Move above.\n\tif (own.may.share)",
+		replace: "need only Move above.\n\tif (true)",
+		tests: MODEL,
+	},
+	{
+		rule: "the security review: a thing's Move only where the reader may share it",
+		file: `${C}/rail-model.ts`,
+		find: "&& row.letIn && row.shares)",
+		replace: "&& row.letIn)",
+		tests: MODEL,
 	},
 ];
 

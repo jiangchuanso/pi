@@ -56,6 +56,7 @@ import type {
 	HeldLevel,
 	LevelAnswer,
 	LevelThings,
+	Opening,
 	RailDialog,
 	RailModel,
 	RowMenu,
@@ -63,13 +64,22 @@ import type {
 	ThingRow,
 } from "./rail-model.ts";
 
-/** The Places section: the tree from the rail's root. */
-export function PlacesSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
-	// One element while the root stays: the memoized `LevelView` draws it, and a new one would draw the level again.
+/** The tree from the rail's root. The default rail puts its Inbox just before Archive. */
+export function PlacesSection({
+	root,
+	model,
+	beforeArchive,
+}: {
+	readonly root: WorkspaceId;
+	readonly model: RailModel;
+	readonly beforeArchive?: ReactNode;
+}) {
+	// Toggling Things changes the rail model but shouldn't redraw every loaded Archive row.
 	const archive = useMemo(() => <ArchiveFold root={root} />, [root]);
 	return (
 		<nav data-coding-places={root}>
 			<OwnLevel model={model} path={model.rootPath} workspace={root}>
+				{beforeArchive}
 				{archive}
 			</OwnLevel>
 		</nav>
@@ -289,7 +299,7 @@ function ArchivedItem({ row, root }: { readonly row: ArchivedRow; readonly root:
 
 /**
  * An open level no row holds (the root, an inert level): it holds its `Workspace` with its children. `children`: what
- * follows its places (the root's Archive).
+ * follows its places (Inbox and Archive at the root).
  */
 function OwnLevel({
 	workspace,
@@ -309,25 +319,27 @@ function OwnLevel({
 	);
 }
 
-/** An open present place the person opened: its row holds its `Workspace` already; this watches its children. */
-function RowLevel({
-	row,
-	model,
-}: {
+type PlaceLevelProps = {
 	readonly row: RailRow & { readonly kind: "workspace" };
 	readonly model: RailModel;
-}) {
+};
+
+/**
+ * Keep the reader that opened the level until it folds. If the address reaches a manually expanded place, switching
+ * readers would remount its rows and lose the rename started by the same double click.
+ */
+function OpenLevel({ opening, row, model }: PlaceLevelProps & { readonly opening: Exclude<Opening, "folded"> }) {
+	const [openedBy] = useState(opening);
+	return openedBy === "path" ? <PathLevel model={model} row={row} /> : <RowLevel model={model} row={row} />;
+}
+
+/** An open present place the person opened: its row holds its `Workspace` already; this watches its children. */
+function RowLevel({ row, model }: PlaceLevelProps) {
 	return <LevelOf answer={model.source.useRowLevel(row.workspace, row.path)} model={model} />;
 }
 
 /** An open present place the address's path opened: its children read, so its first answer carries them. */
-function PathLevel({
-	row,
-	model,
-}: {
-	readonly row: RailRow & { readonly kind: "workspace" };
-	readonly model: RailModel;
-}) {
+function PathLevel({ row, model }: PlaceLevelProps) {
 	return <LevelOf answer={model.source.usePathLevel(row.workspace, row.path)} model={model} />;
 }
 
@@ -345,31 +357,24 @@ function LevelOf({
 	readonly children?: ReactNode;
 }) {
 	const { t } = useMessages(messages);
-	// `children` (the root's Archive) read their own: they show whatever the level answers.
-	switch (answer.kind) {
-		case "loading":
-			return children;
-		case "unavailable":
-			return (
-				<>
-					<Text className={styles.quiet}>{answer.why ?? t("notAvailable")}</Text>
-					{children}
-				</>
-			);
-		case "failed":
-			return (
-				<>
-					<ErrorLine text={answer.error} />
-					{children}
-				</>
-			);
-		case "ready":
-			return (
-				<TreeLevel level={answer.value} model={model}>
-					{children}
-				</TreeLevel>
-			);
-	}
+	const notice =
+		answer.kind === "unavailable" ? (
+			<Text className={styles.quiet}>{answer.why ?? t("notAvailable")}</Text>
+		) : answer.kind === "failed" ? (
+			<ErrorLine text={answer.error} />
+		) : null;
+	if (answer.kind !== "ready" && children === undefined) return notice;
+	// Only the root has trailing children. Keep their parent mounted so Inbox and Archive keep focus as
+	// the answer changes. Until ready, draw an empty list without holding the root's things.
+	const level = answer.kind === "ready" ? answer.value : { path: model.rootPath, present: false, children: undefined };
+	return (
+		<>
+			{notice}
+			<TreeLevel level={level} model={model}>
+				{children}
+			</TreeLevel>
+		</>
+	);
 }
 
 /**
@@ -407,8 +412,8 @@ function TreeLevel({
 }
 
 /**
- * The rows of a held level (see the file's head): its sessions, its places, `children` (the root's Archive, which
- * belongs with them), then its things; an open place below the root with nothing to show its `EmptyNote`. Rendered
+ * The rows of a held level (see the file's head): its sessions, its places, `children` (Inbox and Archive at the
+ * root), then its things; an open place below the root with nothing to show its `EmptyNote`. Rendered
  * again only for its own level's change.
  */
 const LevelView = memo(function LevelView({
@@ -512,7 +517,7 @@ const WorkspaceItem = memo(function WorkspaceItem({
 });
 
 /** What shows below a workspace's row: its level while open (see `WorkspaceItem`), nothing while folded. */
-function Below({ row, model }: { readonly row: RailRow & { readonly kind: "workspace" }; readonly model: RailModel }) {
+function Below({ row, model }: PlaceLevelProps) {
 	const opening = model.state.useOpening(row.workspace);
 	if (row.presence.kind === "inert")
 		return (
@@ -523,7 +528,7 @@ function Below({ row, model }: { readonly row: RailRow & { readonly kind: "works
 	if (!model.folds(row) || opening === "folded") return null;
 	return (
 		<Nested>
-			{opening === "path" ? <PathLevel model={model} row={row} /> : <RowLevel model={model} row={row} />}
+			<OpenLevel model={model} opening={opening} row={row} />
 		</Nested>
 	);
 }

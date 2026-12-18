@@ -1,17 +1,18 @@
 // The chrome's web contract (`@earendil-works/p4/v1/web/chrome`, target §18): the components it offers others, its
 // Plugins app (its id, so another plugin links to it), the person's own modal route (its id and its piece's shape, so
-// another plugin links to one of its sections), and whether the page's host keeps its sign-in (`HostKeepsSignIn`). The
-// components are tokens; their implementations come with the chrome's web facet (`Components`), as the modal route's
-// does (`modalRouteView`).
+// another plugin links to one of its sections), the host's sign-in and title bar policies, and the window's top row
+// an app shares (`useTitleRow`: its free space, the regions taken in it). The components are tokens; their
+// implementations come with the chrome's web facet (`Components`), as the modal route's does (`modalRouteView`).
 
 import { plugin, type RouteShape } from "@earendil-works/p4/v1/web";
 import { type ReactNode, useContext, useLayoutEffect } from "react";
-import { ChromeChoice } from "./chrome-choice.ts";
+import { ChromeChoice, SharedPhoneBar } from "./chrome-choice.ts";
 
 // The plugin's message catalog, for translations (`translations-de`).
 export { messages } from "./messages.ts";
 export { Theme } from "./preferences.ts";
 export { rememberedTheme } from "./remembered-theme.ts";
+export { freeWithin, type RowSpan, type TitleRow, useTitleRow, useTitleRowRegion, widestFree } from "./title-row.ts";
 
 /** The plugin's names on the page: its component tokens, its modal route. */
 const chromeWeb = plugin("pi.chrome");
@@ -28,6 +29,37 @@ export const MeModalRoute = chromeWeb.modalRoute("me");
  * chrome offers no Sign out of this page. True once any contribution is; none: a browser tab, Sign out offered.
  */
 export const HostKeepsSignIn = chromeWeb.registry<boolean, boolean>("host-keeps-sign-in", { version: 1 });
+
+/** The physical left edge in CSS pixels of the host's separate phone rail slot, or null without one. */
+export const HostPhoneRail = chromeWeb.registry<number | null, number | null>("host-phone-rail", { version: 1 });
+
+/** An app's controls in the shared phone bar: its rail button and an optional row in the menu on the right. */
+export type PhoneNavigation = {
+	readonly rail: ReactNode;
+	readonly row: ReactNode;
+	/** The menu announces this label and shows a dot while the row needs attention. */
+	readonly notice: string | undefined;
+};
+
+/** Whether the shared phone bar can show the app's navigation in place of its usual controls. */
+export function useSharedPhoneBar(): boolean {
+	return useContext(SharedPhoneBar) !== undefined;
+}
+
+/** Give the shared phone bar the drawing app's controls until unmount. No effect outside a shared bar. */
+export function usePhoneNavigation({ rail, row, notice }: PhoneNavigation): void {
+	const show = useContext(SharedPhoneBar);
+	useLayoutEffect(() => {
+		show?.({ rail, row, notice });
+	}, [show, rail, row, notice]);
+	useLayoutEffect(() => () => show?.(undefined), [show]);
+}
+
+/**
+ * Whether the host requires the desktop title bar above the app even when the app asks to share its row. The host
+ * bridge contributes `true` for macOS and Windows, not the Radius shell. True once any contribution is.
+ */
+export const HostNeedsSeparateBar = chromeWeb.registry<boolean, boolean>("host-needs-separate-bar", { version: 1 });
 
 /**
  * A section of the person's own modal route: their profile (their name, role and groups), their preferences (every
@@ -81,11 +113,12 @@ export const TitleBarItem = chromeWeb.component<{ readonly children: ReactNode }
 
 /**
  * What the page shows, named in the title bar after its items: its `icon`, its `title` (a heading) on the bar's text
- * baseline, centred on the bar as the host's controls are, whatever the subtitle, and a `subtitle` under it in a
- * smaller type and the secondary colour, within the bar; any content (a link to another place, a control). It takes
- * only the room the items and the chrome's end items leave, never making an item fold: truncated, without its icon
- * below 8rem of that room, gone below 4rem. The latest mounted shows; with none mounted the bar has no title. Not
- * inside a hosted view, as `TitleBarItem`.
+ * baseline and a `subtitle` under it in a smaller type and the secondary colour; any content (a link to another place,
+ * a control). A shared desktop row lifts the title to fit the subtitle, omitting the subtitle below 2.5rem of
+ * height. The shared phone bar omits the title. The title never makes an item fold. In a separate bar it drops its icon
+ * below 8rem of that room and disappears below 4rem. In a shared row it takes its content's width up to eight
+ * large control heights (20rem) and truncates without either cutoff. The latest mounted shows; with none mounted
+ * the bar has no title. Not inside a hosted view, as `TitleBarItem`.
  */
 export const TitleBarTitle = chromeWeb.component<{
 	readonly title: ReactNode;

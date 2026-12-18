@@ -19,8 +19,8 @@ their tools; an owner sees, opens, makes public and closes forwards in Settings.
 tool only while its switch is on (a call of one switched off since is refused). Each tool acts on the machine the
 calling conversation works on (a conversation working on no machine is refused) and needs the agents' Work on it.
 - `list()`: the machine's forwards and whether it can forward now: `{ status, forwards }`, `status.kind` being
-  `ready`, `unavailable` (with `problem`, the reason: signed out, remote access off, the machine offline) or `none` (its
-  kind carries no forwards).
+  `ready` or `unavailable` (with `problem`, the reason: signed out, remote access off, the machine offline). On a
+  machine whose kind can't forward (an SSH host) every tool is refused.
 - `open({ port, name?, public? })`: forwards `port` and answers the forward. One forward per port: a port already
   forwarded gets the name and `public` given. `name` is at most 40 characters; `public` is false by default.
 - `close({ port })`: closes the port's forward, its addresses stop working; answers `{ closed }`, `null` when the
@@ -39,8 +39,9 @@ While `manage` is on, the kind's own tools are there too: `make({ workspace?, di
 with the switches given), `config({ thing })` (the switches off) and `switch({ thing, tool, on })` (one switch, `manage`
 too; Edit only). With `manage` off where the thing is in effect they are withheld and a call of one is refused.
 
-The transcript shows each call as a card; an open's and a list's show the forwards' addresses (Open, Copy link), and
-an open's forward closed since shows as Closed.
+The transcript shows a forward the agents opened as a card. Its title and **Open in new tab** icon open the owner's
+address. The copy icon copies that address. When the forward is public, **Copy public link** copies the address anyone
+can use. A closed forward shows **Closed** without links.
 
 ## For people
 - **Settings → Things → Port forwards** (at Global, or wherever a nearer one lives): every machine the reader sees

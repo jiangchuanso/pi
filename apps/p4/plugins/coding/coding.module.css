@@ -1,13 +1,21 @@
 /* The coding app's frame and screens (coding-app.tsx, app-frame.tsx, the start, the session frame and its area):
  * the rail beside the main area on a desktop (Elanor's `Sidebar`, its look p4's own: these rules sit outside Elanor's
  * layer, so they win), the main area alone on a phone (the rail behind ☰, or the main area itself at the app's start).
- * The app fills the page's main area, which the chrome leaves at the window's edges below the title bar, so the app
- * insets the sidebar and ordinary screens (`.inset`). Session tabs run to the edges. The conversation's column
+ * The app fills the page's main area to the window's edges, so the app insets the sidebar and ordinary screens
+ * (`.inset`). Session tabs run to the edges. The conversation's column
  * sets the side padding of both the start composer and the session's transcript and dock.
- * A session's transcript scrolls inside the app. The rail's and the settings sheet's own looks are rail.module.css and
- * settings.module.css. Elanor's tokens only. */
+ * Where the chrome shares the window's title row (`extendIntoTitleBar: true`), the main area starts at the
+ * row's top, the chrome lays its items over the row's end and publishes the row's height (`--title-row-block-size`); a
+ * session's top bands of tabs go up into the row where it has room. Other screens keep the row empty (`.titleRow`),
+ * as does the rail except where the row above it is free in a browser. On phones and in native apps the chrome
+ * draws its own bar and publishes no row. A session's transcript scrolls inside the app. The rail and settings styles
+ * are rail.module.css and settings.module.css. Elanor's tokens only. */
 
 .app {
+	/* Keep the whole shared row when the shell supplies a height (even 0px). Only in a browser
+	 * is the height absent, making this variable invalid so the free rail below falls back to zero. */
+	--host-title-row: calc(var(--title-row-block-size) + 0 * var(--titlebar-area-height));
+
 	display: flex;
 	flex: 1;
 	min-block-size: 0;
@@ -24,9 +32,9 @@
 .sidebar {
 	inline-size: var(--rail-width, calc(18rem + var(--semantic-dimension-space-padding-x-large)));
 	gap: 0;
-	/* Its first row (the search field, in a row padded for its focus halo) as far below the sidebar's top as the rail's
-	 * gap (small) puts "+ New" below it: the field sits midway between the top and the first row. */
-	padding-block: var(--semantic-dimension-space-gap-small) var(--semantic-dimension-space-padding-x-large);
+	/* Its background reaches the main area's top, its title row's room (`.titleRow`) first, then the list's own step
+	 * (`.railContent`). */
+	padding-block: 0 var(--semantic-dimension-space-padding-x-large);
 	padding-inline: 0;
 	border-inline-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
 }
@@ -36,14 +44,19 @@
 	inline-size: auto;
 	/* In a short window, reaching the footer must scroll the rail, not the main area beside it. */
 	overflow-y: auto;
+	/* A control the focus or a script scrolls into view stops below the title row's room, which stays over the rail's
+	 * top (`.titleRow`), never under it. */
+	scroll-padding-block-start: var(--title-row-block-size, 0px);
 	scrollbar-width: none;
 }
 
-/* The sidebar's border: a hairline, the strip taking the pointer wider than the line (as the pane splits' dividers). */
+/* The sidebar's border: a hairline, the strip taking the pointer wider than the line (as the pane splits' dividers).
+ * The grip starts below any space the rail leaves for the title row. */
 .splitter {
 	position: relative;
 	/* Lay the grip on the sidebar border, so expanding changes neither its edge nor the main area's inset. */
 	margin-inline-start: calc(-1 * var(--semantic-dimension-border-width-small));
+	margin-block-start: var(--title-row-block-size, 0px);
 	flex: none;
 	inline-size: var(--semantic-dimension-border-width-small);
 	background: var(--semantic-color-border-secondary);
@@ -75,6 +88,23 @@
 	}
 }
 
+/* Only the rail's spacer, scroll padding and grip lose the row, never the main area beside them. */
+.sidebar[data-row-free],
+.sidebar[data-row-free] + .splitter {
+	--title-row-block-size: var(--host-title-row, 0px);
+}
+
+/* The usual gap above the first row, except where the browser's rail starts beside the tabs. Centre the
+ * 32 px toolbar on the 36 px tabs there. A shell always supplies a height, even in full screen. */
+:where(.sidebar) .railContent {
+	padding-block-start: var(--semantic-dimension-space-gap-small);
+}
+
+.sidebar[data-row-free] .railContent {
+	--host-gap: calc(var(--semantic-dimension-space-gap-small) + 0 * var(--titlebar-area-height));
+	padding-block-start: var(--host-gap, var(--semantic-dimension-space-padding-small));
+}
+
 /* The list's place, above the foot. Collapsed, the list is hidden but kept with its rendering state
  * (where its scroller was scrolled, which `display: none` and hiding the scroller itself both lose); out of the tab
  * order and the accessibility tree, adding nothing to the rail's width. */
@@ -89,15 +119,41 @@
 	content-visibility: hidden;
 }
 
-/* Keep the collapse target as large as the icon buttons beside it in the foot, independent of the glyph inside.
- * Expanded, it starts the foot, the switch and ⚙ at its end. */
+/* The mark and collapse control get the same box as the foot's icon buttons. */
+.footMark,
 .collapse {
 	inline-size: var(--semantic-dimension-size-small);
 	block-size: var(--semantic-dimension-size-small);
+}
+
+.footMark {
+	display: grid;
+	place-items: center;
+	flex: none;
+	color: var(--semantic-color-icon-primary);
+}
+
+.footMark > svg {
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}
+
+/* Only the rail uses PiMark in monochrome. */
+.footMark [fill] {
+	fill: currentColor;
+}
+
+.drawer .footMark {
+	margin-inline-end: auto;
+}
+
+.collapse {
 	margin: 0;
 }
 
+/* Leave a large gap after the mark and push the switch and Settings to the end. */
 .sidebar:not([data-collapsed]) .collapse {
+	margin-inline-start: calc(var(--semantic-dimension-space-gap-large) - var(--semantic-dimension-space-gap-small));
 	margin-inline-end: auto;
 }
 
@@ -149,7 +205,11 @@
 	padding-inline-start: var(--foot-start);
 }
 
-/* Centre the compact column without moving the toggle when the sidebar collapses. */
+/* Only the decorative mark changes order, so the controls stay in tab order. */
+.sidebar[data-collapsed] .footMark {
+	order: 1;
+}
+
 .sidebar[data-collapsed] .railFoot {
 	flex-direction: column;
 	padding-inline-end: var(--foot-start);
@@ -200,13 +260,36 @@
 	gap: var(--semantic-dimension-space-gap-medium);
 }
 
-/* A screen of the main area, inset from its edges as the chrome insets a view under its bar. */
+/* What the main area shows below the title row (`BelowTitleRow`): the row's room, then the screen or state. */
+.belowTitleRow,
 .inset {
 	flex: 1;
 	display: flex;
 	flex-direction: column;
 	min-block-size: 0;
+}
+
+/* A screen of the main area, inset from its edges as the chrome insets a view under its bar. */
+.inset {
 	padding: var(--semantic-dimension-space-padding-x-large);
+}
+
+/* The window's title row's room at the top of a screen or the rail, as tall as the row the chrome publishes (none
+ * where it draws its own bar): empty, and the window drags from it (`--app-region`, the host bridge's stand-in for CSS
+ * `app-region`, inherited: on this element alone, never on the screen around its content). */
+.titleRow {
+	--app-region: drag;
+	flex: none;
+	block-size: var(--title-row-block-size, 0px);
+}
+
+/* The compact rail scrolls (above) below its room, never through it: the room stays at the rail's top on the rail's
+ * background, over what scrolls under it, so no control of the rail moves under the host's. */
+.sidebar[data-collapsed] > .titleRow {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 1;
+	background: inherit;
 }
 
 /* The rail's swipe (rail-swipe.ts): a mostly horizontal drag is the drawer's even when it cannot cancel the touch (one
@@ -394,6 +477,8 @@
  * window's own buttons never cover its head (as the chrome's sheets: things/sheet-frame.module.css). Its rows' fills
  * stand as the sidebar's do, a row's icon 16 px from its edge. */
 .drawer {
+	--rail-row-start: var(--rail-row-end);
+
 	display: flex;
 	flex-direction: column;
 	gap: var(--semantic-dimension-space-gap-small);
@@ -407,6 +492,18 @@
 	inline-size: min(20rem, 85vw);
 	block-size: 100dvh;
 	border-radius: 0;
+}
+
+.belowBar {
+	inset-block-start: var(--safe-area-inset-top);
+	min-block-size: 0;
+}
+
+.belowBar .drawer {
+	block-size: 100%;
+	padding-block-start: 0;
+	padding-left: var(--safe-area-inset-left, 0px);
+	padding-block-end: max(var(--semantic-dimension-space-padding-medium), var(--safe-area-inset-bottom, 0px));
 }
 
 /* Closed, the drawer stays mounted (`keepMounted`) and Base UI marks it `hidden`: the flex above would draw it anyway. */
@@ -547,7 +644,7 @@
 	padding: 0;
 }
 
-/* A phone's session: the same flat band as layout's tab bar, with Chat pinned and full touch targets. */
+/* A phone's session: the same flat band as layout's tab bar, with Chat pinned and compact icon buttons. */
 .stripForm {
 	flex: 1;
 	display: flex;
@@ -564,6 +661,7 @@
 	--line: var(--semantic-dimension-border-width-default);
 	--edge: var(--semantic-color-border-secondary);
 	display: flex;
+	align-items: center;
 	flex: none;
 	background: var(--semantic-color-background-surface);
 	position: relative;
@@ -633,7 +731,8 @@
 .stripTab {
 	display: flex;
 	position: relative;
-	block-size: var(--semantic-dimension-size-x-large);
+	/* Match the desktop tabs (layout/tab-bar.module.css). */
+	block-size: calc(var(--semantic-dimension-size-large) - var(--semantic-dimension-space-padding-x-small));
 	color: var(--semantic-color-text-secondary);
 }
 
@@ -648,7 +747,7 @@
 
 .stripViews .stripTab {
 	flex: none;
-	min-inline-size: 6.5rem;
+	min-inline-size: 0;
 	max-inline-size: min(12rem, 100% - 2 * var(--fade));
 }
 
@@ -674,17 +773,18 @@
 	flex: 1 1 auto;
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-small);
-	min-inline-size: var(--semantic-dimension-size-x-large);
 	margin-inline: 0;
 	padding: 0 var(--semantic-dimension-space-padding-medium);
 	font: var(--semantic-typography-ui-secondary);
 	color: inherit;
 	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
 }
 
 /* Reserve × even on inactive tabs, so switching tabs doesn't move the next one under a second tap. */
 .stripViews .tabButton {
-	padding-inline-end: var(--semantic-dimension-size-x-large);
+	min-inline-size: 0;
+	padding-inline-end: var(--semantic-dimension-size-small);
 }
 
 .stripViews .tabButton:not(:last-child) {
@@ -713,8 +813,7 @@
 }
 
 .tabClose {
-	inline-size: var(--semantic-dimension-size-x-large);
-	block-size: var(--semantic-dimension-size-x-large);
+	align-self: center;
 }
 
 .stripTab[data-clipped] .tabClose {
@@ -955,7 +1054,25 @@
 	white-space: nowrap;
 }
 
-/* Things · N's popover in a session's header (session-things.tsx). */
+/* Things · N in a session's header (session-things.tsx). */
+.thingsButton {
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+	min-block-size: var(--semantic-dimension-size-small);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.thingsButton[data-popup-open] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+@media (width < 48rem) {
+	.thingsButton {
+		min-block-size: var(--semantic-dimension-size-large);
+	}
+}
+
 .thingsPopup {
 	inline-size: min(22rem, 90vw);
 	max-block-size: min(28rem, 70vh);
@@ -963,102 +1080,166 @@
 	padding: var(--semantic-dimension-space-padding-x-small);
 }
 
-/*
- * The dock's line above the composer (session-frame.tsx): the subagents' summary at its start, who else is here at its
- * end. It hangs out of the dock with the composer's field (`--transcript-composer-hang-inset`), so both chips line up
- * with the field's edges; the subagents' bar hangs itself, so only the end is pulled out here. Gone while it holds
- * neither chip, so the dock's gap above the composer doesn't stand empty.
- */
+/* Keep both controls on one line when they fit. In a narrow split the summary gets its own line: its bar is
+ * also the width of the popover. Leave enough room for a lock, a short name and the German suffix beside it. */
 .dockLine {
+	--dock-control-room: 11rem;
+
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
+	justify-content: flex-end;
 	gap: var(--semantic-dimension-space-gap-small);
 	min-inline-size: 0;
 }
 
-.dockLine:not(:has([data-coding-here], [data-subagents-bar])) {
+.dockLine:not(:has([data-coding-here], [data-subagents-bar])),
+.dockStart:not(:has([data-subagents-bar])) {
 	display: none;
 }
 
 .dockStart {
-	flex: 1 1 0;
+	flex: 1 1 var(--dock-control-room);
 	min-inline-size: 0;
+	/* The bar hangs over both edges of its slot in wide views. */
+	margin-inline-end: var(--transcript-composer-hang-inset, 0px);
 }
 
-/*
- * Who is in the session (session-here.tsx): Elanor's soft chip with the composer's corners, as the subagents' summary
- * has it; a lock while Private, then its parts after each other: Share's live dot and the names here ("Ann, Kim +2
- * more"), a people icon and "3 with access", a middle dot between them.
- */
+/* A long name alone must not push the summary onto a separate line on a phone. */
+.dockStart:has([data-subagents-bar]) + .here:has(.herePart) {
+	max-inline-size: min(100%, max(50%, var(--dock-control-room)));
+}
+
+/* Share: Elanor's chip with a ghost control's fills and the model picker's type. */
 .here {
-	margin-inline-end: calc(-1 * var(--transcript-composer-hang-inset, 0px));
-	border-radius: var(--semantic-dimension-radius-small);
-	color: var(--semantic-color-text-primary);
+	--chip-fill: transparent;
+	--chip-edge: transparent;
+	--share-height: calc(1.075 * var(--semantic-dimension-size-x-small));
+	--share-padding: var(--semantic-dimension-space-padding-medium);
+	/* The cost ends on the column's edge when the composer hangs, 2px inside otherwise (composer.module.css).
+	 * The painted shoulder ends 30.5 units inside the glyph's 897-unit-high box (share-glyph.tsx). */
+	--cost-inset: calc((1 - var(--transcript-composer-hang, 0)) * var(--semantic-dimension-space-padding-xx-small));
+	--share-overhang: calc(var(--share-padding) + var(--share-height) * 30.5 / 897);
+
+	flex: none;
+	margin-inline-end: calc(var(--cost-inset) - var(--share-overhang));
+	min-block-size: var(--semantic-dimension-size-small);
+	padding-inline: var(--share-padding);
+	border-radius: calc(1.3 * var(--semantic-dimension-radius-small));
 	font: var(--semantic-typography-ui-secondary);
+	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing);
 	font-variant-numeric: tabular-nums;
 }
 
+/* The invitation alone has a square hover fill. Keep the same glyph and painted edge in every state. */
+.here:has(.hereGlyph:only-child) {
+	--share-padding: var(--semantic-dimension-space-padding-x-small);
+	min-inline-size: var(--semantic-dimension-size-small);
+	justify-content: flex-end;
+}
+
+@media (hover: hover) {
+	.here:hover {
+		--chip-fill: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.here:active {
+	--chip-fill: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+@media (width < 48rem) {
+	/* At 320px the summary can yield to a lock, name and suffix without forcing a second line. */
+	.dockStart {
+		flex-basis: 7rem;
+	}
+
+	/* In this row both buttons take taps only inside their own edges. */
+	.dockStart [data-subagents-summary]::after {
+		content: none;
+	}
+
+	.here:has(.hereGlyph:only-child) {
+		--share-padding: calc(1.3 * var(--semantic-dimension-space-padding-xx-small));
+		min-inline-size: 0;
+		min-block-size: 0;
+		padding-block: var(--share-padding);
+	}
+}
+
+/* Keep the 48px touch targets inside the dock and its two 8px gaps. Reserve the invitation's extra width
+ * on the inside, clear of the pane's edge and the subagents' summary. Only the invisible target grows. */
+@media (width >= 48rem) and (pointer: coarse) {
+	.dockLine {
+		row-gap: var(--semantic-dimension-space-gap-large);
+		padding-block: var(--semantic-dimension-space-padding-x-small);
+	}
+
+	.here:has(.hereGlyph:only-child) {
+		margin-inline-start: calc(var(--semantic-dimension-size-x-large) - var(--semantic-dimension-size-small));
+	}
+
+	.here::after {
+		content: "";
+		position: absolute;
+		inset-block: calc((var(--semantic-dimension-size-x-large) - 100%) / -2);
+		inset-inline-end: 0;
+		inline-size: max(100%, var(--semantic-dimension-size-x-large));
+	}
+}
+
+.hereGlyph {
+	inline-size: calc(var(--share-height) * 834 / 897);
+	block-size: var(--share-height);
+	color: var(--semantic-color-icon-information);
+}
+
+.here[data-coding-here-share] .hereGlyph {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* Only the names shrink. Keep the dot, "+ 2 others", lock and Share glyph on the same line. */
 .herePart {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-x-small);
-}
-
-/* The chip takes the line's room it needs, giving way only to the subagents' summary; then its names give way (an
- * ellipsis), "+2 more", the dot and the count never. */
-.here {
-	flex: 0 1 auto;
-	min-inline-size: 0;
-}
-
-.herePart {
 	min-inline-size: 0;
 }
 
 .hereNames {
+	min-inline-size: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.hereRest,
-.herePart[data-coding-here-part="access"] {
+.hereRest {
 	flex: none;
 }
 
-.herePart + .herePart::before {
-	content: "·" / "";
-	color: var(--semantic-color-text-secondary);
-}
-
-.hereGlyph {
-	display: inline-flex;
-	inline-size: var(--semantic-dimension-size-icon-small);
-	block-size: var(--semantic-dimension-size-icon-small);
-	color: var(--semantic-color-icon-secondary);
-}
-
-.hereGlyph > svg {
-	inline-size: 100%;
-	block-size: 100%;
-}
-
-/* The share stand-in: its glyph alone, in a square (the chip's own padding is wider than tall). */
-.here[data-coding-here-share] {
-	flex: none;
-	justify-content: center;
-	padding: 0;
-	inline-size: calc(var(--semantic-dimension-size-icon-small) + 2 * var(--semantic-dimension-space-padding-xx-small));
-	block-size: calc(var(--semantic-dimension-size-icon-small) + 2 * var(--semantic-dimension-space-padding-xx-small));
-}
-
-/* Live: the dot Share's rows mark the people here now with. */
 .hereLive {
+	/* At 14px the capitals are centred 1px above the middle of the line box. */
+	position: relative;
+	inset-block-end: calc(1em / 14);
 	flex: none;
-	inline-size: var(--semantic-dimension-size-xx-small);
-	block-size: var(--semantic-dimension-size-xx-small);
+	inline-size: calc(0.8125 * var(--semantic-dimension-size-xx-small));
+	aspect-ratio: 1;
+	margin-inline-end: var(--semantic-dimension-space-gap-x-small);
 	border-radius: 50%;
-	background: var(--semantic-color-icon-positive);
+	background: var(--semantic-color-icon-information);
+}
+
+/* Keep the dot visible throughout the pulse, and steady with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+	.hereLive {
+		animation: here-pulse 2.4s ease-in-out infinite;
+	}
+}
+
+@keyframes here-pulse {
+	50% {
+		opacity: 0.1;
+	}
 }
 
 /* A session frame's notice (a refused read mark): its words select. */

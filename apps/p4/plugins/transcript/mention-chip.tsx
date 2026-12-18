@@ -6,12 +6,20 @@
 // chip whose type has a quick look for it (`MentionTypePage.look`: a picture's file) shows that on a press instead of
 // opening it; the look is mounted beside the rows by the list's `ChipsProvider`, so a row the list lets go meanwhile
 // takes no look with it. A chip with a `check` (a path's, placed from its form alone) asks what it names when pressed
-// and opens that.
+// and opens that. A sent chip keeps what a copy of it gives (`data-mention-copy`, `keepChip`).
 
-import { Chip, Tooltip, type TooltipHandle } from "@earendil-works/elanor-react";
+import { Button, Chip, Text, Tooltip, type TooltipHandle } from "@earendil-works/elanor-react";
 import { checkValue, type JsonValue, type TableItem } from "@earendil-works/p4/v1";
 import { type MentionTypeName, type MentionWhere, mentionPart } from "@earendil-works/p4/v1/mentions";
-import { useLinks, useMessages, useMessageText, usePublicHref, useRegistry } from "@earendil-works/p4/v1/web";
+import {
+	Popover,
+	useLinks,
+	useMessages,
+	useMessageText,
+	usePopup,
+	usePublicHref,
+	useRegistry,
+} from "@earendil-works/p4/v1/web";
 import {
 	type ChipProps,
 	dragMentions,
@@ -38,6 +46,7 @@ import {
 } from "react";
 import { type MessageMentionProps, useSessionSide } from "./contract.web.ts";
 import styles from "./mention-chip.module.css";
+import { keepChip } from "./mention-copy.ts";
 import { messages } from "./messages.ts";
 import { TranscriptContext } from "./transcript-context.ts";
 
@@ -51,10 +60,28 @@ export type MentionChipViewProps = {
 	readonly outcome?: MentionOutcome | undefined;
 	/**
 	 * Asked when the chip is pressed, before it opens: what it names now (a path's chip, placed from its form alone),
-	 * opened instead of `subject`; `undefined`: it names nothing, and the chip opens nothing.
+	 * opened instead of `subject`; several to choose from, or none, said in a popover at the chip.
 	 */
-	readonly check?: (() => Promise<{ readonly subject: JsonValue; readonly label: string } | undefined>) | undefined;
+	readonly check?: (() => Promise<ChipCheck>) | undefined;
 };
+
+/**
+ * What a press on a checked chip found: one to open; several to choose from (each `shown` as its path, `partial`: the
+ * search was cut short); or none (`written` as the chip says it, `searched`: where it was looked for).
+ */
+export type ChipCheck =
+	| { readonly kind: "open"; readonly subject: JsonValue; readonly label: string }
+	| {
+			readonly kind: "pick";
+			readonly choices: readonly { readonly subject: JsonValue; readonly label: string; readonly shown: string }[];
+			readonly partial: boolean;
+	  }
+	| {
+			readonly kind: "none";
+			readonly written: string;
+			readonly searched: string | undefined;
+			readonly partial: boolean;
+	  };
 
 /**
  * What the chips of one list share: the mention types, read once, the one tooltip every chip opens, where a chip
@@ -172,13 +199,18 @@ function Known(
 	// The composer's chips are Elanor's to drag and open nothing.
 	if (place === "composer") return drawn;
 	const at = entry.page.open?.(subject, label, where);
+	const typed = entry.page.dragText?.(subject, label);
+	const part = mentionPart(entry.type, subject, label);
+	// What a copy of the chip gives (`mention-copy.ts`), kept by its element: the type's text for other targets, else
+	// the said text; and its mention, which a composer pastes as the chip again.
+	const copied = { copy: typed ?? `@${label}`, mention: part };
+	const kept = (element: Element | null) => keepChip(element, copied);
 	const drag = (event: DragEvent) => {
 		// `Known` draws only inside a `ChipsProvider` (`MentionChipView`), which gives `address`.
 		const href = at?.kind === "target" ? links.href(at.target, at.to) : undefined;
 		const address = href === undefined ? undefined : shared?.address(href);
-		const words = entry.page.dragText?.(subject, label) ?? address ?? `@${label}`;
-		const mentions = [mentionPart(entry.type, subject, label)];
-		dragMentions(event.dataTransfer, { from: where.workspace, mentions }, words);
+		const words = typed ?? address ?? `@${label}`;
+		dragMentions(event.dataTransfer, { from: where.workspace, mentions: [part] }, words);
 	};
 	// A side entry opens only where the session shows with a side pane.
 	const openAt = (to: OpenAt | undefined) =>
@@ -196,7 +228,14 @@ function Known(
 	if (open === undefined && look === undefined)
 		return (
 			// biome-ignore lint/a11y/noStaticElementInteractions: a drag source for the pointer; `@` is the keyboard's way to mention.
-			<span className={styles.drag} data-mention-drag="" draggable onDragStart={drag}>
+			<span
+				className={styles.drag}
+				data-mention-copy=""
+				data-mention-drag=""
+				draggable
+				onDragStart={drag}
+				ref={kept}
+			>
 				{drawn}
 			</span>
 		);
@@ -228,27 +267,17 @@ function Known(
 				: t("mentionOpensAfterWarned", what, warning);
 	if (check !== undefined)
 		return (
-			<button
-				aria-label={name}
-				className={styles.open}
-				data-mention-after={after}
-				data-mention-open={entry.type.name}
-				draggable
-				onClick={(event) => {
-					const origin = event.currentTarget;
-					void check().then(
-						(found) => {
-							if (found !== undefined) opened(found.subject, found.label, origin);
-						},
-						// It can't be asked now: the next press asks again.
-						() => {},
-					);
-				}}
-				onDragStart={drag}
-				type="button"
+			<CheckedChip
+				check={check}
+				drag={drag}
+				kept={kept}
+				name={name}
+				after={after}
+				type={entry.type.name}
+				opened={opened}
 			>
 				{drawn}
-			</button>
+			</CheckedChip>
 		);
 	if (look === undefined && at?.kind === "target")
 		return (
@@ -256,9 +285,11 @@ function Known(
 				aria-label={name}
 				className={styles.open}
 				data-mention-after={after}
+				data-mention-copy=""
 				data-mention-open={entry.type.name}
 				href={links.href(at.target, at.to)}
 				onDragStart={drag}
+				ref={kept}
 			>
 				{drawn}
 			</a>
@@ -272,15 +303,113 @@ function Known(
 			aria-label={name}
 			className={styles.open}
 			data-mention-after={after}
+			data-mention-copy=""
 			data-mention-look={look === undefined ? undefined : ""}
 			data-mention-open={entry.type.name}
 			draggable
 			onClick={press}
 			onDragStart={drag}
+			ref={kept}
 			type="button"
 		>
 			{drawn}
 		</button>
+	);
+}
+
+/**
+ * A checked chip's button (a path's): a press checks it, then opens what it names, or says in a popover at the chip
+ * what to choose from (each a button opening it) or that nothing was found; the chip itself stays as it is.
+ */
+function CheckedChip(props: {
+	readonly check: () => Promise<ChipCheck>;
+	readonly drag: (event: DragEvent) => void;
+	readonly kept: (element: Element | null) => void;
+	readonly name: string | undefined;
+	readonly after: string | undefined;
+	readonly type: string;
+	readonly opened: (subject: JsonValue, label: string, origin: Element) => void;
+	readonly children: ReactNode;
+}) {
+	const { check, drag, kept, name, after, type, opened, children } = props;
+	const { t } = useMessages(messages);
+	const popup = usePopup();
+	const chip = useRef<HTMLButtonElement>(null);
+	const [found, setFound] = useState<Exclude<ChipCheck, { kind: "open" }> | undefined>(undefined);
+	const { onOpenChange } = popup;
+	const press = (event: MouseEvent<HTMLButtonElement>) => {
+		const origin = event.currentTarget;
+		void check().then(
+			(answer) => {
+				if (answer.kind === "open") {
+					opened(answer.subject, answer.label, origin);
+					return;
+				}
+				setFound(answer);
+				onOpenChange(true);
+			},
+			// It can't be asked now: the next press asks again.
+			() => {},
+		);
+	};
+	return (
+		<>
+			<button
+				aria-label={name}
+				className={styles.open}
+				data-mention-after={after}
+				data-mention-copy=""
+				data-mention-open={type}
+				draggable
+				onClick={press}
+				onDragStart={drag}
+				ref={(element) => {
+					chip.current = element;
+					kept(element);
+				}}
+				type="button"
+			>
+				{children}
+			</button>
+			<Popover.Root popup={popup}>
+				<Popover.Portal>
+					<Popover.Positioner align="start" anchor={chip} side="bottom" sideOffset={4}>
+						<Popover.Popup className={styles.found} data-path-found={found?.kind}>
+							{found?.kind === "pick" ? (
+								<>
+									<Popover.Title className={styles.foundTitle}>{t("pathChoose")}</Popover.Title>
+									<div className={styles.foundList}>
+										{found.choices.map((choice) => (
+											<Button
+												className={styles.foundChoice}
+												data-path-choice={choice.shown}
+												density="compact"
+												hierarchy="tertiary"
+												key={choice.shown}
+												onClick={() => {
+													onOpenChange(false);
+													if (chip.current !== null) opened(choice.subject, choice.label, chip.current);
+												}}
+											>
+												{choice.shown}
+											</Button>
+										))}
+									</div>
+									{found.partial ? <Text className={styles.foundNote}>{t("pathPartial")}</Text> : null}
+								</>
+							) : found?.kind === "none" ? (
+								<Text className={styles.foundNote} data-path-none="">
+									{found.searched === undefined
+										? t("pathNotThere", found.written)
+										: t("pathNotFound", found.written, found.searched)}
+									{found.partial ? ` ${t("pathPartial")}` : ""}
+								</Text>
+							) : null}
+						</Popover.Popup>
+					</Popover.Positioner>
+				</Popover.Portal>
+			</Popover.Root>
+		</>
 	);
 }
 

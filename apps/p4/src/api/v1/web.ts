@@ -39,6 +39,8 @@ export { ChevronRightIcon } from "@earendil-works/elanor-icons-react/chevron-rig
 export { CloseIcon } from "@earendil-works/elanor-icons-react/close";
 export { CloseSmallIcon } from "@earendil-works/elanor-icons-react/close-small";
 export { CloudIcon } from "@earendil-works/elanor-icons-react/cloud";
+export { CloudOffIcon } from "@earendil-works/elanor-icons-react/cloud-off";
+export { CloudSyncIcon } from "@earendil-works/elanor-icons-react/cloud-sync";
 export { CodeIcon } from "@earendil-works/elanor-icons-react/code";
 export { CompressIcon } from "@earendil-works/elanor-icons-react/compress";
 export { ComputerIcon } from "@earendil-works/elanor-icons-react/computer";
@@ -88,7 +90,9 @@ export { PersonIcon } from "@earendil-works/elanor-icons-react/person";
 export { PersonAddIcon } from "@earendil-works/elanor-icons-react/person-add";
 export { PersonRemoveIcon } from "@earendil-works/elanor-icons-react/person-remove";
 export { PlugConnectIcon } from "@earendil-works/elanor-icons-react/plug-connect";
+export { PolicyIcon } from "@earendil-works/elanor-icons-react/policy";
 export { PublicIcon } from "@earendil-works/elanor-icons-react/public";
+export { PublishedWithChangesIcon } from "@earendil-works/elanor-icons-react/published-with-changes";
 export { RedoIcon } from "@earendil-works/elanor-icons-react/redo";
 export { RefreshIcon } from "@earendil-works/elanor-icons-react/refresh";
 export { ReplyIcon } from "@earendil-works/elanor-icons-react/reply";
@@ -222,7 +226,7 @@ export {
 	kindGrouping,
 	useKindGrouping,
 } from "../../things/kind-groups.ts";
-export { type TargetNamesAnswer, useTargetNames } from "../../things/lists-page.ts";
+export { preHoldLocate, type TargetNamesAnswer, useTargetNames } from "../../things/lists-page.ts";
 export { locatedThing } from "../../things/locate.ts";
 export { inEffectOf, overrideStateOf } from "../../things/override-state.ts";
 export { usePerson } from "../../things/people-page.ts";
@@ -241,7 +245,7 @@ export { useCommandKeys, useCommandTakes, useKeyMatch } from "./web/command-hook
 export { CommandScope, useCommand, usePageCommands } from "./web/command-scope.ts";
 export { type Command, type CommandResult, command, type KeyBinding, type KeyPlatform } from "./web/commands.ts";
 export { Components, componentOf, useComponent } from "./web/component-tokens.ts";
-export { type Hold, useHeld, useHeldEach } from "./web/held.ts";
+export { type Hold, type PreHold, useHeld, useHeldEach, usePreHold } from "./web/held.ts";
 export { LinkBase, useLinkHref } from "./web/links.ts";
 export { namedContext } from "./web/named.ts";
 export { ContextMenu, Menu, Popover, type PopupRootProps } from "./web/overlay-wrappers.ts";

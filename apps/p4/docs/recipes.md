@@ -711,8 +711,9 @@ thingServer(host, CodingToolsKind, {
 ```
 
 - **Every store write of a value field checks the lock in its commit**, with the field's value before and after:
-  `tx.check(() => checkLocks(policy, Kind.name, thing, [{ field, from, to }]))`, `policy = policySnapshot(self)`
-  declared in the store's factory. A document write moves to `self.tx` + `tx.draft` to read `from`.
+  `tx.check(() => checkLocks(policy, Kind.name, thing, [{ field, from, to }], ctx))`, `policy = policySnapshot(self)`
+  declared in the store's factory, `ctx` the write's call context (a call cancelled by the commit is refused there). A
+  document write moves to `self.tx` + `tx.draft` to read `from`.
 - **`apply` never waits on an effect the same lock gates** (a pass, an upload): it writes the switch and answers.
 - **Reasons of your own** (a `leftOut` or `failed` with your plugin's message): hand over your `messages` in
   `policy.value` (`messages,`), so `pi-roam config` and agents read them in words, not as keys.
@@ -1595,9 +1596,10 @@ describe("people", () => {
 - Who wins: a party's own nearest row decides over group rows farther up; a nearer group row only raises; its own
   None takes them out here and below; an Admin row from above passes None and Private (target §11).
 - A row for a session's agents outside their session makes that session Private in the same commit.
-- Links expire (7 days by default, at most 90); `uses` is a count or `"unlimited"`; `revokeInvite({ invite,
-  removePeople })` ends one (its people's rows too with `removePeople`). `note` is only for the inviter ("for Bo"); the
-  newcomer types their own name on the link's page, which offers it.
+- Links expire (7 days by default, at most 90); `uses` is a count or `"unlimited"`; `inviteLink({ invite })` answers an
+  open link's address again (`null` for one made before links were kept); `revokeInvite({ invite, removePeople })`
+  ends one (its people's rows too with `removePeople`). `note` names the link for its Admins ("for Bo"); the newcomer
+  types their own name on the link's page, which offers the note for a one-use link.
 
 See: target [§10](target-api.md#10-people-persons-groups-invites), [§11](target-api.md#11-roles-who-may).
 
@@ -1613,9 +1615,9 @@ no second link; a refusal on its `ErrorLine`). Test: `rc-team/test/team-page.tes
 
 - An invite gives a rung (Viewer, Participant, Editor or Admin; an Admin link of more than one use makes everyone who
   opens it an Admin here: share it with care); a guest is a person with a role, nothing more.
-- `Invite { workspace, thing?, onClose }` is the built-in sheet (rung, target, uses, expiry, group, note, a preview
-  per thing of what the newcomer would see); `useInviteLinks(workspace)` lists the open links (for Admins there), as
-  the built-in `Share` does with Revoke.
+- `Invite { workspace, thing?, note?, onClose }` is the built-in sheet (a link to the place or to `thing`: name, rung,
+  and under Options uses, expiry, group); `useInviteLinks(workspace)` lists the open links (for Admins there), as the
+  built-in `Share` does with Show link and Revoke.
 
 See: target [§10](target-api.md#10-people-persons-groups-invites).
 
@@ -1675,8 +1677,8 @@ a time (`action.pending`), a refusal on its `ErrorLine`.
   party would have without its own row (`PartyInherited`) and who Private would stop (`usePrivatePreview`) are objects
   of their own, held only where a sheet shows them.
 - Offer a role on a thing only where its row says `shares` (the reader's per-thing Share, as the write checks).
-- `<Share workspace thing? />` is the built-in one with role menus, Why?, Add access for one recipient, Invite link,
-  the open links, and Private.
+- `<Share workspace thing? />` is the built-in one with role menus, Why?, Add access for one recipient, Share by link
+  (Create link, the open links), and Private.
 
 Test: `rc-team/test/team-page.test.tsx`, "the may write switch".
 
@@ -1802,7 +1804,8 @@ import { callerKey } from "@earendil-works/p4/v1/server";
   });
 ```
 
-- A move needs Move here and at `from`, the caller let in on the thing at `from`, the thing not hidden on the way and
+- A move needs Move here and at `from`, Share's check on the thing at `from` (Share there and Admin on it: a move
+  changes who gets it), the thing not hidden on the way and
   not fixed, and one thing of an `override` kind a place; a fixed thing is never removed or moved (`fixedStays`).
 - What comes from above is hidden here, not removed (`hideThing`, Hide); a thing of an `override` kind is never
   hidden (make one here instead), but in a quiet place (`showsThings: false`) one may be shown again.
@@ -1813,7 +1816,7 @@ See: target [§8](target-api.md#8-workspaces-and-their-workspace-kinds).
 ### I want people to move a workspace
 
 A workspace moves with everything below it in one commit: `moveWorkspace({ workspace, to })` on its parent's
-`Workspace`, with Move there and at `to`; `MovePreview { parent, workspace, to }` (held, live, nothing written) says
+`Workspace`, with Move there and at `to` and Share in the workspace (a move changes who gets it); `MovePreview { parent, workspace, to }` (held, live, nothing written) says
 first what stops coming down. Ids, places, role rows and transcripts stay. On the page, `MoveDialog` picks a destination, shows the report and
 moves; a row's Move to opens it, on a desktop and a phone alike.
 
@@ -2510,8 +2513,8 @@ function textOf(entry: EntryRecord | undefined): string | undefined {
 ```
 
 - Wait on `view`, which follows each commit; `entries` pages back from it.
-- The main conversation is the agent thing's `main` (`useMainConversation(session)` on a page); subagents' keys are in
-  the agent thing's `conversations`.
+- The main conversation is the agent thing's `main`, published in the session's summary (`useMainConversation(session)`
+  on a page reads it there); subagents' keys are in the agent thing's `conversations`.
 - On the page, `<Transcript>` and `SessionComposer` (`/v1/web/transcript`) draw and write it; don't build a transcript
   of your own.
 - The feed sends Durable's shapes as `unknown()`: type them with `ConversationView` and `EntryRecord` from
@@ -3130,15 +3133,28 @@ import { TitleBarItem } from "@earendil-works/p4/v1/web/chrome";
   for one opening a popup of its own (`aria-haspopup`).
 - In a hosted view (a pane's view) an item renders nothing: only the page's top view fills the bar.
 - `TitleBarTitle { title, subtitle?, icon? }` names the screen in the bar after the items: a heading, the icon before
-  it, the title on the bar's text baseline (centred on the bar as the host's controls are, whatever the subtitle), the
-  subtitle under it in Elanor's smallest UI type and the secondary colour, within the bar; any content. It
-  takes only the room the items leave, never making one fold: as that room shrinks it truncates, drops its icon below 8rem, and goes below 4rem (the title's own width, a container query: the bar's room, not the viewport's). The latest mounted shows; with none the bar has no title. Give one only where nothing else on
-  screen names what shows: the coding app's rail selects the session or the focus, so it gives a title only while the
-  rail is out of view (a phone, a collapsed sidebar: `plugins/coding/screen-title.tsx`).
+  it, the title on the bar's text baseline, the subtitle under it in Elanor's smallest UI type and the secondary
+  colour; any content. Only a browser's shared row lifts the title if needed to fit the subtitle within the bar. It
+  takes only the room the items leave, never making one fold. In a separate desktop or phone bar it truncates,
+  drops its icon below 8rem and disappears below 4rem (the title's own width, not the viewport's). In a shared row
+  it takes its content's width up to eight large control heights (20rem) and truncates without either cutoff.
+  The latest mounted title shows; with none the bar has no title. Give one only where nothing else on screen names
+  what shows: the coding app's rail selects the session or the focus, so it gives a title only while the rail is out
+  of view (a phone, a collapsed sidebar: `plugins/coding/screen-title.tsx`).
 - The built-in apps put in the bar only what must stay in reach (the coding app's ☰ on a phone) and, while their rail
   is out of view, the screen's title.
 - A control on every page, not one screen's, is a `TitleBarItem` your page hold renders ([`page.md`](page.md) "Phone
   and desktop"): it shows after the app's and the screen's items and folds first.
+- To draw in the window's top row, set `extendIntoTitleBar: true` in `appView` instead of `chrome: "app"`
+  ([`apps.md`](apps.md) "The chrome around an app"). Use `<PaneLayout extendIntoTitleBar />` for the grid at the
+  top of the app. A control of the app's shell can also go in the row itself, not as an item: use the free space, which
+  `useTitleRow()` gives (`free()`, the spans left by the host's controls and the chrome's slots; `watch(changed)`; `null`
+  under a separate bar, including on phones and in the macOS and Windows apps). Make the control a region while it
+  is mounted, `useTitleRowRegion(element)`, so what else is drawn in the row
+  (a session's tabs) keeps out of it. Mark it `--app-region: no-drag` where it isn't a button or link itself: the row
+  around it drags the window.
+
+  See [the row an app shares](page.md#phone-and-desktop) for a `RowControls` example.
 
 Test your items where they show: `[data-title-bar] <your hook>` (folded ones are under `[data-title-bar-panel]` while
 ⋯ is open; a title under `[data-title-bar-title]`). Where the bar sits in an app's window is the chrome's to test (`plugins/chrome/test/frame.test.ts`).

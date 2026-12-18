@@ -1,10 +1,13 @@
 // The coding frame: keeps the main area mounted across desktop and phone layouts.
 // The rail stays mounted at both widths (collapsed, the sidebar only hides it; closed, the drawer keeps it, hidden and
 // inert), so what it holds, its folds and its scroll position wait for its return and reopening sends nothing. The
-// phone drawer is a sheet, so Back closes it before leaving the screen. The app's one title bar item is ☰ on a phone,
-// where the rail has no room beside the main area; on a desktop the sidebar's collapse control is in its foot. While the
+// phone drawer is a sheet, so Back closes it before leaving the screen. A phone's title bar item opens the rail (in a
+// shared bar, before the host's switcher); on a desktop the sidebar's collapse control is in its foot. While the
 // rail is out of view (a phone, a collapsed sidebar) the main area's screens name themselves in the title bar
 // (`RailHidden`, `screen-title.tsx`); the expanded rail selects what shows, so the bar names nothing then.
+// With `extendIntoTitleBar`, the chrome's items sit at the row's end if it grants the request. A session's
+// tabs go up into the row where they have room. Other screens leave it empty (`TitleRowSpacer`). In a browser the
+// rail starts at the top if the row is free across its width. In a native window the entire app starts below the bar.
 
 import { Drawer, IconButton, Sidebar } from "@earendil-works/elanor-react";
 import { bool } from "@earendil-works/p4/v1";
@@ -16,7 +19,7 @@ import {
 	usePageSlot,
 	useSheet,
 } from "@earendil-works/p4/v1/web";
-import { TitleBarItem } from "@earendil-works/p4/v1/web/chrome";
+import { TitleBarItem, useSharedPhoneBar, useTitleRow } from "@earendil-works/p4/v1/web/chrome";
 import { CommandMenuButton } from "@earendil-works/p4/v1/web/commands";
 import { CommandScopeMark } from "@earendil-works/p4/v1/web/kit";
 import {
@@ -26,12 +29,15 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
+	useMemo,
 	useRef,
 } from "react";
 import styles from "./coding.module.css";
 import { messages } from "./messages.ts";
 import { SidebarCommands } from "./pane-commands.tsx";
 import type { RailFootProps } from "./rail-foot.tsx";
+import { SharedNavigation } from "./rail-inbox.tsx";
 import { useRailSwipe } from "./rail-swipe.ts";
 import { useRailWidth } from "./rail-width.ts";
 import { codingWeb } from "./web-plugin.ts";
@@ -79,7 +85,10 @@ export function AppFrame({
 	useEffect(() => {
 		if (!narrow && drawerOpen) sheet.close();
 	}, [narrow, drawerOpen, sheet]);
-	const openDrawer = useCallback(() => sheet.open("rail"), [sheet]);
+	const { open } = sheet;
+	const openDrawer = useCallback(() => open("rail"), [open]);
+	const shared = useSharedPhoneBar();
+	const belowBar = shared ? styles.belowBar : undefined;
 	const swipe = useRailSwipe({ enabled: narrow, open: drawerOpen, onOpen: openDrawer });
 	// Opening the drawer (☰ or a swipe) takes the focus from the main area: a field there keeping it (the
 	// composer) leaves a phone's text caret handle floating over the drawer. Closing it gives the focus nothing back.
@@ -89,6 +98,23 @@ export function AppFrame({
 		// The page's focused element: the browser's, typed only as an `Element`.
 		if (opening && focused instanceof HTMLElement && swipe.main.current?.contains(focused)) focused.blur();
 	}, [opening, swipe.main]);
+	// DockToRight is the same glyph as on the desktop sidebar: its narrow panel is on the physical left.
+	const button = useMemo(
+		() =>
+			narrow ? (
+				<IconButton
+					aria-label={t("openRail")}
+					className={shared ? undefined : styles.railOpen}
+					data-coding-rail-open=""
+					density={shared ? "default" : "compact"}
+					hierarchy="tertiary"
+					onClick={openDrawer}
+				>
+					{shared ? <DockToRightIcon /> : <MenuIcon />}
+				</IconButton>
+			) : null,
+		[narrow, openDrawer, shared, t],
+	);
 	// One tree for both forms, the main area at the same place in it: a viewport crossing the phone's width keeps what
 	// the main area shows mounted (a session's frame and its side pane's sheet, which moves to the desktop's pane).
 	return (
@@ -101,19 +127,7 @@ export function AppFrame({
 				setCollapsed={setCollapsed}
 			/>
 			{narrow ? null : <DesktopSidebar collapsed={collapsed} setCollapsed={setCollapsed} rail={rail} foot={foot} />}
-			{narrow ? (
-				<TitleBarItem>
-					<IconButton
-						aria-label={t("openRail")}
-						className={styles.railOpen}
-						data-coding-rail-open=""
-						hierarchy="tertiary"
-						onClick={() => sheet.open("rail")}
-					>
-						<MenuIcon />
-					</IconButton>
-				</TitleBarItem>
-			) : null}
+			{shared ? <SharedNavigation rail={button} /> : narrow ? <TitleBarItem>{button}</TitleBarItem> : null}
 			<main className={styles.main} data-narrow={narrow ? "" : undefined} ref={swipe.main}>
 				<RailHidden.Provider value={narrow || collapsed}>{children}</RailHidden.Provider>
 			</main>
@@ -124,8 +138,8 @@ export function AppFrame({
 					swipeDirection="left"
 				>
 					<Drawer.Portal keepMounted>
-						<Drawer.Backdrop ref={swipe.backdrop} />
-						<Drawer.Viewport>
+						<Drawer.Backdrop className={belowBar} ref={swipe.backdrop} />
+						<Drawer.Viewport className={belowBar}>
 							<Drawer.Popup
 								className={styles.drawer}
 								// The drawer while open; kept, hidden while closed (`data-coding-drawer-kept` either way).
@@ -176,6 +190,27 @@ function DesktopSidebar({
 	const sidebar = useRef<HTMLElement>(null);
 	const scroll = useRef<HTMLDivElement>(null);
 	const width = useRailWidth(sidebar);
+	const row = useTitleRow();
+	// The chrome's slots sit on the right even in RTL, and a plugin's items can reach the rail on the left too.
+	// Follow the rail's actual width (text scaling can change it without a render) and the row's regions.
+	useLayoutEffect(() => {
+		const element = sidebar.current;
+		if (element === null || row === null) return;
+		const place = () => {
+			const { left, right } = element.getBoundingClientRect();
+			const free = row.free().some((span) => span.left <= left && right <= span.right);
+			element.toggleAttribute("data-row-free", free);
+		};
+		const observer = new ResizeObserver(place);
+		observer.observe(element, { box: "border-box" });
+		const unwatch = row.watch(place);
+		place();
+		return () => {
+			unwatch();
+			observer.disconnect();
+			element.removeAttribute("data-row-free");
+		};
+	}, [row]);
 	return (
 		<>
 			<Sidebar.Root
@@ -185,6 +220,7 @@ function DesktopSidebar({
 				render={<aside aria-label={t("rail")} data-coding-sidebar="" ref={sidebar} />}
 				style={width.width === undefined ? undefined : ({ "--rail-width": `${width.width}px` } as CSSProperties)}
 			>
+				<TitleRowSpacer />
 				{/* Collapsed, the rail stays mounted and only hidden (`.railContent`), so it keeps its holds, folds and
 					    scroll position for its return. */}
 				<div className={styles.railContent}>
@@ -232,4 +268,34 @@ function DesktopSidebar({
 			)}
 		</>
 	);
+}
+
+/** A screen of the main area: below the window's title row, inset from the frame's edges as the chrome insets a view. */
+export function Inset({ children }: { readonly children: ReactNode }) {
+	return (
+		<BelowTitleRow>
+			<div className={styles.inset}>{children}</div>
+		</BelowTitleRow>
+	);
+}
+
+/**
+ * Keeps the window's title row clear without adding a screen inset. Start, Inbox and loading or error states keep
+ * their own spacing; `Inset` adds the app's padding for other screens.
+ */
+export function BelowTitleRow({ children }: { readonly children: ReactNode }) {
+	return (
+		<div className={styles.belowTitleRow}>
+			<TitleRowSpacer />
+			{children}
+		</div>
+	);
+}
+
+/**
+ * Empty space for dragging the window above a screen or the rail. It needs its own element since `--app-region`
+ * inherits: marking the screen would make its content drag. Under a separate bar the spacer has no height.
+ */
+function TitleRowSpacer() {
+	return <div className={styles.titleRow} data-coding-title-row="" />;
 }

@@ -95,7 +95,7 @@ The checks of the sources, which CI's test job runs too:
   literal split with `+` or a multi-line literal's line continuation), except a string catalog's key, which stays
   whole.
 - **TypeScript:** `scripts/contents.ts`, until it moves to Swift, against `tsconfig.json` (type stripping's rules) and
-  `biome.json` (apps/p4's linter settings), with the checkout's tsc and Biome (`scripts/check-ts.sh`).
+  `biome.json` (the linter settings of `apps/p4`), with the checkout's tsc and Biome (`scripts/check-ts.sh`).
 
 The UI tests also need an awake session (WebKit draws nothing while the Mac is locked) and no other window taking focus;
 they need no Screen Recording. Which process macOS asks Accessibility for is not yet known. The tests that hold a key (a
@@ -153,18 +153,18 @@ Until the page-shown signpost comes, the start test prints one page-shown time f
 ```sh
 scripts/package-app.sh             # build/Pi Roam.app as it ships: build, payload, unsigned app, signed, smoke test
 scripts/dmg.sh "build/Pi Roam.app"  # build/dist/Pi-Roam.dmg of the signed app (volume "Pi Roam"), at most 150 MB
+scripts/nightly-daemons.sh ../../packages/env  # the nightly's pi-env daemons into packages/env/bin, which package-app.sh needs
 ```
 
 It needs the checkout installed (at the root: `npm ci --ignore-scripts`, then `npm run hydrate:model-data`), Node 26 on
 the `PATH`, Xcode, perl, jq, nodejs.org (the official Node archives of the four platforms with a Node piece) and the npm
-registry (esbuild's packages of those platforms and the pinned pi-env release), downloads kept in
-`$TMPDIR/p4-pieces-cache/`. `release:p4:local` refuses to build without every system's daemon in `packages/env/bin/`,
-but those do not ship: they need only be there, as CI puts them there (`npm pack @earendil-works/pi-env@<version>`
-of the pinned release, then the tarball's `package/bin/` into `packages/env/bin/`, each file mode 0755). The app ships
-the pi-env pieces `pieces:p4:local` makes of the release `scripts/pins/pi-env-daemons.txt` pins, every file checked
-against the list, and `sign-app.sh` refuses any other daemon. The pinned release need not be the checkout's pi-env
-version: every release bumps that before its daemons are on npm, and the daemons speak a versioned protocol. The pins
-move by hand, when the app should get newer daemons (the list's header says how).
+registry (esbuild's packages of those platforms), downloads kept in `$TMPDIR/p4-pieces-cache/`, and every system's
+pi-env daemon in `packages/env/bin/` (`pi-env-<system>/pi-env`, mode 0755): `scripts/nightly-daemons.sh
+../../packages/env` puts the latest nightly's there, each piece checked against its manifest. The app ships the pi-env
+pieces `pieces:p4:local` makes of them, and `sign-app.sh` refuses any other daemon than those of the folder it is given
+(here `packages/env`). CI builds them from the commit instead, in the same run (`env-daemons.yml` with `stamp`, their
+version `<version>-build.<build>`), and checks the app's against those artifacts before it signs: no daemon pin moves
+by hand, and no npm release of pi-env is needed for the app or dl's pieces.
 
 Signed ad hoc by default. A release signature (ERNDL-1326) comes from two settings with Xcode's names, the Team ID and
 the kind of certificate, which `p4-mac-release.yml` sets from its `RELEASE_TEAM` and `RELEASE_IDENTITY` (ERNDL-1089)
@@ -205,9 +205,10 @@ test plan ("Starting the Pi", below):
   `Info.plist`: both, or neither for an app with no updater; one alone fails the build. Its version is the commit's
   (`scripts/build-version.sh`): `CFBundleVersion` the committer time in UTC to the minute (`202612100214`), which
   Sparkle orders builds by, the short version that day (`2026.12.10`).
-- `scripts/sign-app.sh <app>` first checks the artifact against the checkout, before anything in it changes, and
-  refuses what no list pins: links, Sparkle's files, the update policy, the bundle id, Node, pi-env's daemons, a Mach-O
-  file of the payload not in `scripts/pins/payload-code.txt`. Then it signs from the innermost code outwards, writing
+- `scripts/sign-app.sh <app> <pi-env folder>` first checks the artifact against the checkout, before anything in it
+  changes, and refuses what no list pins: links, Sparkle's files, the update policy, the bundle id, Node, a Mach-O file
+  of the payload not in `scripts/pins/payload-code.txt`; and pi-env's daemons other than those of the folder's `bin/`
+  (in CI the run's own build of them). Then it signs from the innermost code outwards, writing
   the payload's `MANIFEST` (each file's sha256 and size) before it seals the app. Its header lists every check and step.
 - `scripts/smoke-app.sh <app>` checks that the app runs its own Pi: each signature and its entitlements (with
   `DEVELOPMENT_TEAM`, CI's, that they are that team's Developer ID with the hardened runtime and a secure timestamp),
@@ -375,8 +376,8 @@ The app moves between the jobs as `scripts/app-zip.sh`'s zip, checked by its sha
 `publish-roam` check the same way with `scripts/unpack-build.sh` (only the manifest and its pieces, no link); the
 signing keychain is `scripts/keychain.sh`'s. A build leaves `p4-build.tar` (7 days in Mac CI, 30 in a signed run),
 `Pi-Roam-unsigned.zip` (7 days) and `Pi-contents-build` (90 days); a signed run also `Pi-Roam.zip` (the stapled app)
-and `Pi-Roam.dmg` (30 days), `Pi-contents` (90 days) and p4-release's `pi-env-*` daemons (the repository's default
-retention). The files have no space in their names, unlike the app: dl takes none (earendil-pkg's `src/dl/names.ts`),
+and `Pi-Roam.dmg` (30 days), `Pi-contents` (90 days) and the `daemons` job's `pi-env-*` daemons (the repository's
+default retention), which `p4-build`, the release test and `release` take. The files have no space in their names, unlike the app: dl takes none (earendil-pkg's `src/dl/names.ts`),
 and one name serves the build, CI and dl.
 
 ### The contents report
@@ -499,10 +500,10 @@ Each window shows one Pi and can be switched to another in place:
     command `radius-status`, `RadiusCommands.swift`), the answer kept per data directory in the user defaults
     (`radiusServers`) for the Pi once it stopped; a Pi that says it has none is forgotten, one that cannot say keeps
     what was kept. This source keeps them as it alone knows each Pi's data directory and state. A running Pi is named
-    by the name an owner gave it at Radius (Settings → Radius), from the same answer, else by p4's name: never by the
-    device's host name Radius has while none is given, nor by Radius's copy of the name, which can't tell the two
-    apart. The name is kept in memory while the Pi runs and cannot say, dropped once it stops (a stopped Pi is named
-    by p4's name: it can't be asked whether it was renamed); an older Pi that does not say has none.
+    by the name an owner gave it at Radius (Settings → Radius), from the same answer, else by its local name: never
+    by the device's host name Radius has while none is given, nor by Radius's copy of the name, which can't tell the
+    two apart. The name is kept in memory while the Pi runs and cannot say, dropped once it stops (a stopped Pi is named
+    by its local name: it can't be asked whether it was renamed); an older Pi that does not say has none.
   - Radius (`RadiusSource.swift`): the own Pis of the Radius account the default Pi is signed in to, asked of the
     default Pi (`radius-pis`): the app holds no Radius token. Titled by the account's organization, each Pi named by its
     gateway, organization and server id (`Pi.ID.radius`); online running, offline stopped (Radius drops a Pi after 30
@@ -520,15 +521,24 @@ Each window shows one Pi and can be switched to another in place:
   not answering) and another saw it run: then it runs (This Mac could not ask a Pi Radius sees online). A Pi This Mac
   lists stopped stays stopped while Radius says online: one Pi can't be both, so the link is stale, and This Mac's word
   holds; Radius offline tells nothing (a Pi runs offline while its remote access is off). A Pi known both on This Mac
-  and to Radius is the local Pi: a Radius Pi whose server id a This Mac Pi has merges into it, which keeps its name and
-  its switch, its socket its first route and Radius its next, so the Radius section holds only Pis of other machines (a
-  stale id at worst shows a Pi twice until it runs again); `pi(id)` of its Radius identity finds the local Pi. A window
-  on that identity (restored, say) takes the local one, its value rewritten, so it opens through the socket and its
-  switcher, start, cover and routes are those of the local Pi. When the directory refreshes is an explicit table
-  (`PiDirectoryState.swift`): nothing before the launch's steps ended (the move to Applications), then every source at
-  once; after, the app becoming active, any menu opening (AppKit tells no more than that a menu began tracking), the
-  Dock's menu, the end of the app's own start and an ask (`RefreshPisAction` in the environment: a window whose Pi
-  stopped answering asks once per wait). One run per source at a time, a request meanwhile one more after it; no timer.
+  and to Radius is the local Pi: one of the account's own Pis (in its organization, not shared with it) whose server id
+  a This Mac Pi has merges into it, which keeps its name and its switch, its socket its first route and Radius its next,
+  so the Radius section holds only Pis of other machines (a stale id at worst shows a Pi twice until it runs again);
+  `pi(id)` of its Radius identity finds the local Pi. The server id alone is not enough: Radius keeps one unique only
+  within an organization, so a Pi shared with the account from another organization may have the id a This Mac Pi
+  registered as in the account's; a Pi makes a new id for any other gateway, organization or account (the Radius
+  plugin's `remote.ts`), so the account's own Pi with that id is the same registration. This Mac's listing does not
+  know the organization a Pi registered in (`radius-status` names the server id alone), so the link is made from
+  Radius's listing: a Pi shared with the account is never This Mac's own, also a This Mac Pi signed in to another
+  account that shares it with this one, which stays a Pi of its own, reached through that account. A window on the
+  local Pi's Radius identity (restored, say) takes the local one, its value rewritten, so it opens through the socket
+  and its switcher, start, cover and routes are those of the local Pi; until Radius lists that identity as the
+  account's own (a first restore before Radius answered), it waits as a Radius Pi. When the directory refreshes is an
+  explicit table (`PiDirectoryState.swift`): nothing before the launch's steps ended (the move to Applications), then
+  every source at once; after, the app becoming active, any menu opening (AppKit tells no more than that a menu began
+  tracking), the Dock's menu, the end of the app's own start and an ask (`RefreshPisAction` in the environment: a
+  window whose Pi stopped answering asks once per wait). One run per source at a time, a request meanwhile one more
+  after it; no timer.
 - **The window** (`PiWindow.swift`): its value, the window's UUID and its Pi's identity, which SwiftUI restores at
   relaunch; the page of its Pi (`PiPage.swift`) made anew for each Pi it switches to, the page before dropped; the route
   it last showed of each Pi kept in memory, loaded when it comes back; its title the Pi's name, hidden in the bar. A
