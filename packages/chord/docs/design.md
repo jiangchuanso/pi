@@ -4114,7 +4114,9 @@ Order: the server, then every running worker by the same rules, then the clients
   kind is defined once, `kinds: { <kind>: { platform: "node" | "browser", hostPackages } }` (slice 11); evaluated with
   `vm.Script` under a stable filename per (plugin, kind, digest); no module map: old generations are reclaimed by the GC
   once nothing holds a closure of theirs (a page's: "UI on client hosts", §21); V8's compilation cache turned off when
-  the component is created. `pluginFile(path)` resolves a file of the calling facet's own plugin, so a facet is bound to
+  the component is created; with the app's code cache (`codeCache`, a `CodeCache` over a directory), a facet compiles
+  from its compiled code kept there by the plugin, the kind and the digest (decision "A facet's compiled code kept on
+  disk"). `pluginFile(path)` resolves a file of the calling facet's own plugin, so a facet is bound to
   its plugin's directory: the runtime that loads shipped scripts on a host (`createPluginRuntime`, a worker's) keeps a
   loaded facet at a reload only when the plugin's script has the same digest and comes from the same directory
   (`plugin.dir`; decision "A facet is bound to its plugin's directory"): the same script shipped from another root (the
@@ -4998,7 +5000,10 @@ Decision "Slice 11's points", "Slice 11, P3" to "P9", and "Tutorial gaps" (1) (p
   local object follows the build's state (`self.follow`), so nothing is pushed and a client holding it during the build
   gets the first set when it lands; a page reloads when it sees another base (after the server's restart). A client starts without its
   server (a page renders offline, a service worker's kept page): it follows the scripts object in the background and
-  applies the set shown when following begins as well as later ones.
+  applies the set shown when following begins as well as later ones. The web surface answers where a position a page's
+  stack names in a published file of its last few sets is in its plugin's sources (`pagePosition`, read only: a
+  plugin's own script through its inline map, the combined file through the part holding the line; decision "Page
+  positions in published scripts"), so an app reports a page's errors at its plugins' files and lines.
 - **The connection loop** (`surfaces/connection.ts`, decision "Slice 11, P6"; the same loop in a page and a terminal's
   sandbox, its clock, timers and wakes given): after a drop it reconnects after 250 ms doubling to 5 s (reset by a
   connection open 10 s; the longest pause while the device is offline), at once on a wake (visible again, back online,
@@ -5128,11 +5133,13 @@ draft.notice = messages.message("saved", note.title, note.at);   // { namespace:
   list first and so evict first whatever its age (`"42"`). Picks stored before (under the bare canonical JSON) are never
   read again, so every app's picks reset once with this change, and age out under the bound. A client's
   `followActiveLanguage(host, preferred, changed, report, ctx)` resolves the locale: the pick when a catalog offers it
-  (or a base or another region of its language), else the first of the device's languages offered (`navigator.languages`
+  (or a base, or another region of its language written in the same script: `zh-Hant` for `zh-TW`, never `zh-Hans`),
+  else the first of the device's languages offered (`navigator.languages`
   on a page, followed on `languagechange`; the system locale in the terminal: the launcher's `locales`, by default
   `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, then `Intl`'s, passed in the bridge's start), else English (the source of
-  truth), else the first offered. The result, a `Language` (`{ locale, dir, chain, translations, report }`; `dir` from
-  the locale's likely script), is the host's page state under `chord.language`, which `useMessages` and `scope.messages`
+  truth), else the first offered. The result, a `Language` (`{ locale, formats, dir, chain, translations, report }`;
+  `formats` the device's own tag of the locale's language and script, in which dates and numbers are formatted (`en-IN`
+  for English texts on an Indian device), else the locale; `dir` from the locale's likely script), is the host's page state under `chord.language`, which `useMessages` and `scope.messages`
   follow; it changes only when the locale or the index does, nothing reloads. The follower keeps no index of its own:
   when `Translations` loses its value (its provider went, or a reload retired its composition and the next one throws)
   the language falls back to no translations until the registry has one again (§17). A page writes `lang` and `dir`
