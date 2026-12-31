@@ -1728,13 +1728,15 @@ switch:
   transcript's normal one: "Renamed to “Release plan”".
 - **`pi__things__workspace__remove({ thing?, workspace? })`**: deletes for good, as the agents (`archive` keeps a
   workspace to restore): a thing living at a place (`thing`; `workspace` where it lives, the session by default) through that
-  place's `Workspace.removeThing`, or a workspace with everything in it (`workspace` alone) through its parent's
-  `Workspace.removeWorkspace`. Their role decides (the Move tick, as a person's Delete), so a thing a person made goes
-  where their role allows it. A tool set or a setting asks Admin of them there (`placeAtLeast`: what making it asks). Never the agents'
+  place's `Workspace.removeThing`, or a workspace with everything in it (`workspace` alone), live or archived, through
+  its parent's `Workspace.removeWorkspace`. An archived one is deleted as it is, never restored on the way: its parent is
+  found by its id alone, as `__restore` finds it (below), so only where an archive list would show it to the agents; one
+  inside an archived workspace goes only with that one. Their role decides (the Move tick, as a person's Delete), so a
+  thing a person made goes where their role allows it. A tool set or a setting asks Admin of them there (`placeAtLeast`: what making it asks). Never the agents'
   own session or a place on its path ("you can't remove your own
   session or a place above it"); a thing not living at the place or not reachable there (one coming down from above
-  included) is one refusal, a workspace they aren't present at another, each naming no place beyond the id given; a
-  place where their role gives no Move is refused as such; a call naming nothing is invalid. Answers
+  included) is one refusal, a workspace they aren't present at (and can't find archived) another, each naming no place
+  beyond the id given; a place where their role gives no Move is refused as such; a call naming nothing is invalid. Answers
   `{ removed: true }`; the name, read before the remove, is the call's details (`{ name, removed: "thing" |
   "workspace" }`). Its card is the transcript's normal one: "Deleted a thing" or "Deleted a place".
 - **`pi__things__workspace__archive({ workspace })`** and **`__restore({ workspace })`**: archive a workspace with
@@ -1769,8 +1771,8 @@ switch:
   anything, tell the person and ask before moving. The kinds' move options (`moveOption`, the dialog's) are not run: a
   moved session keeps its location and model. The name, read before the move, is the call's details (`{ name, moved:
   "thing" | "workspace" }`). Its card is the transcript's normal one: "Moved a thing" or "Moved a place".
-- **`pi__things__workspace__archived({ workspace, after? })`**: what a restore brings back below a place where the
-  agents are present (one on the way to theirs, which the list admits, is refused as every things tool refuses a place
+- **`pi__things__workspace__archived({ workspace, after? })`**: what `__restore` brings back and `__remove` deletes for
+  good below a place where the agents are present (one on the way to theirs, which the list admits, is refused as every things tool refuses a place
   they have no role in): `ArchivedList`'s rows (section 14) as the agents see them, `{ workspace, kind (its agent
   form), name, parent, archivedAt }`, the newest first, 50 a page, the list's window grown with its `more` (a screen of
   the call's own) until it holds the page; `next` while more follow, to pass as `after`.
@@ -1923,7 +1925,8 @@ if (applied.kind === "applied" && applied.record.restartNeeded.length > 0)
   `pi__control__plugins__check_updates({})` answer `{ sources: SourceRow[] }` (the check reads registries and remotes
   only; both replay safe); `pi__control__plugins__install({ source, turnOn? })` looks up and installs in one call (no
   confirm: the call shows in the transcript; its description says what the install screen says: its server code runs
-  on the server's machine with access to all of this Pi's data) and answers an `InstallAnswer`;
+  on the server's machine with access to all of this Pi's data) and answers an `InstallAnswer`, `with` naming each
+  source it brought along for a required plugin;
   `pi__control__plugins__remove({ source })`, `update({ source? })` and `retry({ source })` answer `SourcesChanged`
   (`retry` installs and rolls out code). Their text is `sourceAnswer`'s lines (as `pi-roam plugin` prints them); a
   refusal, a failure, a pending outcome, an owed rollout, a failing host or an install's switch turning its requirements
@@ -5584,7 +5587,7 @@ code asks only the few questions it has (a caller's things of a kind or interfac
 | where one target sits, by id (a deep link) | | `useLocate(target)` (a `Target`) | |
 | where one thing lives, for a caller let in on it there | `ThingPlace { thing }` | | `getThing`'s second step (section 6) |
 | what placing a thing of a kind at a workspace asks of the caller (a move's destination) | `PlaceNeeds { workspace, kind }` | | |
-| where one archived workspace would come back, for a caller an archive list shows it to | `ArchivedPlace { workspace }` | | `pi__things__workspace__restore` (section 6) |
+| where one archived workspace would come back, for a caller an archive list shows it to | `ArchivedPlace { workspace }` | | `pi__things__workspace__restore` and `__remove` (section 6) |
 | the workspaces where the caller has a role, each with its role and path | `RolePlaces { under, kind, containers, makes, activity }` | `useRolePlaces(under, { containers?, makes? })` | `pi__things__workspace__workspaces` (section 6) |
 | the workspaces and things of ids a page keeps in its own rows, named (a backup's sessions, a sidebar's places) | | `useTargetNames({ workspaces?, things?, at? })` (`TargetNames`, a chunk of up to 50 ids each, stable membership) | |
 | the nearest of a kind at or above, the one here | `ThingsList`'s last row not hidden (below) | `useThings(workspace, { kind })`'s last row not hidden (below) | the held list, nearest last |
@@ -5607,8 +5610,8 @@ other page hooks above are `/v1/web`'s.
 - **`PlaceNeeds { workspace, kind }`** answers the rung the caller lacks at `workspace` to hide or show, move or
   remove a thing of `kind` there (its `placeAtLeast`, section 3, by the commit's rule), `null` when none, for a caller
   present there, live: keyed by the kind, it reads no thing. The move dialog asks it of the destination chosen.
-- **`ArchivedPlace { workspace }`** answers an archived workspace's `parent` (where `archiveWorkspace` restores it) and
-  `name`, for a caller an archive list at or above that parent would show it to (the archive list's rule below, over
+- **`ArchivedPlace { workspace }`** answers an archived workspace's `parent` (where `archiveWorkspace` restores it and
+  `removeWorkspace` deletes it) and `name`, for a caller an archive list at or above that parent would show it to (the archive list's rule below, over
   its one line read by key): one live answer, read from the store as the archive list is, one denial for every other
   case (gone, live, inside an archived workspace, no role once restored), so no existence oracle; a restore denies its
   holders. The frame that denies carries `parent: ""` and `name: ""` (never passed on). A session's agents hold it as a
@@ -9813,9 +9816,39 @@ source's folder; the base's tables `sources` (the app's list with the artifact t
 the records allow to run (a lost link comes back; a recorded artifact whose copy is gone is fetched again exactly, never
 a newer one; an owner's copy never serves as the device policy's), then its first turn in the change queue commits the
 start's record changes and sweeps every copy no link points at; old copies stay until then.
+
+**What an install brings along.** A plugin's `requiresFrom` (plugins.md §1, "The manifest") says where a plugin of its
+`requires` comes from: `{ "acme.votes": { "source": "npm:@acme/votes", "atLeast": "1.2.0" } }`. It is a field of its own,
+beside `requires`, so that a manifest naming sources still loads on a Pi Roam that doesn't know it (an unknown field
+warns, a changed shape of `requires` would refuse it), and a name without a source means what it always did. An install
+walks it (`src/plugin-sources/install.ts`) against the plugins as it would leave them (the staged ones, and those here
+whose source it doesn't update): a plugin that isn't among them is staged from its source, one here is kept whatever
+source it came from while discovery would still choose it there, one here and older than `atLeast` is staged as its own source's
+update, and the requirements of what was staged follow, a cycle ending at a plugin staged already. The lookup's preview shows all of it
+(`with`, each requirement `added` or `updated`), and the install takes exactly the copies shown, in one submission that
+goes through whole or not at all. It is refused, naming who needs what, when one of them can't be had: a failed fetch, a
+source without the plugin of that name, one that `allowSources` leaves out, a denied name, a version too old that its
+source can't raise (pinned, a folder, shipped, the device policy's), a plugin off in `pi.json`, two different sources for
+one missing plugin or one source at versions that don't fit each other (never a silent pick: where they fit, the
+narrower of the requests known when it is fetched, a later one that doesn't fit what was fetched refused; one the person
+installed first is kept), a source listed already without it, more than 32 sources, 20
+minutes of fetching (a caller that leaves ends it at once). Which plugins are on is decided by name, shown with the
+preview, committed with the install, and refused at its turn if a switch made since decides otherwise (`switchesOf`): a
+plugin that is here stays on or off as it is, also when it comes from another source now or its new version has another
+default (turning one on is an offer); a new one named in a `requiresFrom` comes on, whatever its default or an earlier
+switch, and any other new one is as those say (a required one named without a source too, as before the field); the
+preview says which of a required one that would be off. The preview's warnings also name a new plugin that a lock
+keeps off, and what an update takes away; the install's answer repeats them (`notes`). An older command's lookup (`plugin-look-up`) and a
+page of version 1 read what comes with it as warnings; an agent's tool of version 1, which couldn't say what it
+installed, is refused one that brings others along, told what to install first. A server not restarted since the update
+that brought this refuses lookups, saying to restart. Each source brought is a source of its own afterwards: listed, updated and removed by
+itself, and removing the plugin that asked for it leaves it. An update, `pi.json`'s and the device policy's sources
+bring nothing along: nobody is there to say yes to it.
+
 `ServerRuntime.plugins.sources` (`/v1/server` `PluginSources`): `listed` (the list, `starting` until the start's commit
 and sweep are done), `request(text)`, `stage(request)` (the inert preview: fetched and checked, nothing run, no
-dependency installed), `submit(changes)` (`add`, `update`, `remove`, `follow`: dependencies installed, then at its turn
+dependency installed), `stageInstall(request)` (the same with all it brings along) and `install(install, turnOn)` (that,
+submitted whole), `submit(changes)` (`add`, `update`, `remove`, `follow`: dependencies installed, then at its turn
 each change checked again, also its plugins (staged, or for a change linking what is on disk, such as Retry of a
 pending update, the plugins there) with the plugins found now by the selection's rules and the required set
 (a change whose plugin wouldn't be chosen is refused, the rest judged again without it; a batch that breaks the required
@@ -9828,7 +9861,7 @@ The control plugin's `pi.control.sources` (`plugins/control/sources-object.ts`, 
 to them: its rows (each source with its plugins, its step under way and its last update check, shown only while it
 judged what is listed now), a lookup's inert preview (refused when the turn's candidate check would refuse it: a plugin
 named as one installed) held as a ticket for an hour (a newer lookup of the source, `cancel` (a declined preview: the page's
-sheet closed or another lookup, the command's "n") or the expiry discards only a ticket still waiting; an install takes its ticket whole before its first wait; its `turnOn`, within the preview's `offered`
+sheet closed or another lookup, the command's "n") or the expiry discards only a ticket still waiting, with every copy of what it brings along; an install takes its ticket whole before its first wait; its `turnOn`, within the preview's `offered`
 (its requirements switched off then; a switch made since refuses the install at its turn), is a switch asked after its
 rollout, whose answer it carries as `switched`), `add` (lookup and install in one call), removal (naming the plugins
 needing its own), update (what the last check found; one source named without a check result resolved now, also one
@@ -9844,12 +9877,12 @@ remembers a failure only for a source that needs
 work: a failed update of one running what its list asks leaves it ready); Retry of a ready source running what its list
 asks fetches nothing ("nothing to retry"); the device policy's sources are the start's. `ControlPlugins` (with `cancel`, and a row's
 `needs_pi_roam` naming the Pi Roam version that runs, `runs`) carries its rows, the schedule and its methods; the chip counts the updates. `pi-roam plugin install <source> [--yes]`
-shows the preview and asks first (`--yes` doesn't; without a terminal `--yes` is needed), a relative folder from the
+shows the preview with what comes with it and asks once for all of it (`--yes` doesn't; without a terminal `--yes` is needed), a relative folder from the
 working folder; `remove <source>`, `update [<source>]`, `retry <source>` (a source by its key, its label as `sources`
 prints it, or what added it: a relative folder from the working folder), `check-updates` and `sources [--json]` (`{ v:
 1, sources }`, every source); only a running Pi installs (a stopped one says to start it or list the source in
 `pi.json`); exit 1 when a change didn't go through (refused, failed, pending, not rolled out, a host failing, its
-requirements' switch refused or owed). They are the control plugin's `ServerCommands` `plugin-look-up`,
+requirements' switch refused or owed). They are the control plugin's `ServerCommands` `plugin-preview` (`plugin-look-up`: an older command's),
 `plugin-install`, `plugin-remove`, `plugin-update`, `plugin-retry`, `plugin-check-updates` and `plugin-sources`.
 
 The agents' tools over them are section 6's ("The control plugin's tools").
@@ -9857,7 +9890,7 @@ The agents' tools over them are section 6's ("The control plugin's tools").
 On the Plugins page (`plugins/chrome/plugins-page.tsx`, `add-plugin.tsx`, `source-section.tsx`): a plugin's row says
 "Update available: 1.3.0" when its source's last check found one; a source with no plugin to show it (installing,
 failed, missing, refused, needing another version of Pi Roam) has a row of its own at the top of Yours, saying how it stands; "Add and update", above the groups, has **Add plugin** (a sheet: one field, Look up, the preview with its plugins, what they require and how
-each stands, the offered ones each a checkbox on by default, the trust line "Its server code runs on the server's
+each stands, under "Comes with it" each source it brings along or updates, the offered ones each a checkbox on by default, the trust line "Its server code runs on the server's
 machine with access to all of this Pi's data", Install; a refusal or a source added already said in the sheet; a page's
 lookup sends no `base`, so a relative folder is refused), **Check for updates** (its last run, "Checking…" while one
 runs) and the switch **Check automatically** (read only, "Set in <file>", while the Pi's `pi.json` sets it), then
