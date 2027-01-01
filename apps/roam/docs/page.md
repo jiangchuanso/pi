@@ -268,7 +268,9 @@ const agent = useSessionAgent(session, ["main"]); // the composer: its conversat
   attach) may be out together. `test/api-surface.test.ts` refuses the name in every
   file a plugin's page facet reaches (its `web.tsx` and `contract.web.ts` and their relative imports, `.ts` helpers
   too, tests aside). The base's own hooks under `src/` (`usePagedHold`'s `more`, the held store, page slots,
-  `useAction` itself, `useCollabText`) are the one exception.
+  `useAction` itself, `useCollabText`) are the one exception, and an item's `run` in a menu of the page's (a rail row's,
+  a tab's: `CodingRailActions`, `TabMenuActions`): the menu runs it through its own action and hands it `ctx` (recipe "I
+  want my item in a tab's menu").
 - **A shared text** (target-api §4, "A text per thing"): `useCollabText(Text, held.can.read, held.can.write)` opens
   the text's session while the component is mounted, one per held reference: its calls (the log's follow, a batch a
   frame, the cursor) are the hook's own, made with the page's background context and ended with the component (a
@@ -324,6 +326,38 @@ const press = () => {
 };
 <a href={href} onPointerDown={press}>…</a>
 ```
+
+### Another plugin that doesn't answer
+
+While the plugin a place holds something of is missing, off or at a version that doesn't serve the contract yours was
+built against, the hold answers `loading`, as while it is on its way: right for a place that does without it. A place
+that can't asks for the words, and draws them as any failure:
+
+```tsx
+const voice = useHeld(Voice, {}, ["last"], { required: true }); // useHeldEach and useThing take it too
+if (voice.kind === "failed") return <ErrorLine text={voice.error} />; // "This needs Voice, which is turned off. …"
+```
+
+Pi Roam's own components and hooks that hold for you (`SessionComposer`, `useSessionModels`) don't ask for the words.
+
+**What your `plugin.json` names in `requires` is what your page holds with `required: true`.** Nothing compares the two.
+
+| The other plugin | An owner reads |
+| --- | --- |
+| isn't installed | This needs acme.voice, which isn't installed. Install it to use this. |
+| is off | This needs Voice, which is turned off. Turn it on to use this. |
+| is at another version (its `accepts` doesn't name yours) | This needs another version of Voice (1.6.0 is installed). Update Voice, or the plugin that shows this. |
+| gives you an object that waits for such a version itself | Voice needs another version of a plugin it uses. Update your plugins. |
+
+Anyone else reads "Ask an owner to …" instead. The hold loads first, and the words go as soon as what it waits for is
+there. They come 10 s after the last of these, so an apply or a restart never shows them: the server has nothing under
+way, the page runs the newest scripts, its link stands (`src/api/v1/web/plugin-wait.ts`). The two about a version also
+wait until every plugin's code on disk is what runs: an edit nobody applied keeps them back. After a script that didn't
+load, the page says none of them until it is loaded again.
+
+**A registry** reads as `undefined` in `useRegistry` in all these cases, and a component token in `useComponent`: right
+for a place that only adds what there is. One that shows nothing without the registry reads it with
+`useRegistryHold(Sounds)`: `loading`, `failed` with these words, or `ready` with its `value`.
 
 ## The first wave
 
@@ -903,6 +937,11 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   scrolling `RowList` of `ChoiceRow`s.
   The ⋯ opens `PaneTabMenu` in the same `RowSheet`. Its `ChoiceRow` list scrolls independently so the header and
   `ActionRow` close commands stay in reach. The current choice opens in view.
+  A tab with items of plugins (`TabMenuActions`) has a ⋯ on its row, which turns the sheet to that tab's page: an
+  arrow back in the icon's place, the items, Close. The page keeps the list's height.
+- **A sheet with pages is one sheet** (the add sheet's steps, a tab's page under ⋯, the person's settings on a phone): its
+  pages are its own state, never a second sheet over the first, and turning them moves no history, so the browser's Back
+  closes the whole sheet at any page. A deeper page goes back by an arrow at its start (`RowSheet`'s `back`).
 - A sheet shown at one width only (a phone drawer) is closed with `sheet.close()` when the viewport crosses, so no
   invisible sheet keeps a history entry (`plugins/coding/app-frame.tsx`).
 - **A modal route draws its own frame by the viewport** ("Modal routes" below): the person's own
@@ -948,7 +987,8 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   edge, where every top group's content starts). The tabs stand at the bottom. In a browser the band's ⋯ centres
   on the whole row like the account; other controls centre on the tabs.
   Each band's tabs and controls keep in the widest free span over its group. Tabs scroll there (a fade where
-  one is cut). The ⋯ lists all tabs in that group. The window drags from the band's empty parts, never from a tab.
+  one is cut). The ⋯ lists all tabs in that group, then the shown one's actions, under its name where
+  plugins have items for it. The window drags from the band's empty parts, never from a tab.
   Down, each band stays in its group. If even the controls alone don't fit, the band scrolls sideways to keep
   them reachable. Never one band up and another down, and the decision
   reads only geometry (the window, the splits, the rail, the regions), never the tabs: adding a tab never moves the
@@ -1130,6 +1170,26 @@ holds for any address of the target), and once it answers it replaces the arriva
 (one history step for the click; the same `Locate`, never a second): "Not available" at the arrival address where it
 is denied, Back returning.
 
+**Where the page is:** `useRoute()` in a component, `currentAddress()` in code outside React (both `/v1/web`), never
+`location.pathname`, `location.href` or `document.URL`. The browser's address is the page's own business: how it spells
+it can change, and these two go on answering the page's address, which every link and `navigate` takes.
+
+```tsx
+// Before
+const session = location.pathname.startsWith("/w/") ? location.pathname.split("/").at(-1) : undefined;
+const back = location.pathname + location.search;
+// After
+const route = useRoute(); // a new one only when the page moves, a modal route over it is no move
+const session = route.kind === "target" || route.kind === "at" ? route.target.workspace : undefined;
+const back = currentAddress(); // path and query, for a later `navigate(back)` or for comparing with another
+```
+
+`route.kind` is `"home"`, `"target"` (the full address), `"at"` (an arrival address, a moment before the full one) or
+`"unknown"`; `route.target` is a workspace, or a thing, person or group in one. What a view needs of its own piece is
+its `ViewRoute`, not this. An HTML page a plugin serves itself (`/x/<plugin>/…`) has none of Pi's code: let its route
+write into the page what its script needs, or read `location.search`. `pi-roam plugin check` warns about the three in
+a plugin's page code.
+
 **Links and moves to a target are `useLinks()`**, by the target's ids and where it should go:
 
 ```tsx
@@ -1303,7 +1363,7 @@ composerPart(self, { slot: "controls", part: "acme.voice.dictate", component: Di
 
 A registry that describes a kind or an action rather than a place in a layout is no place registry and keeps a shape
 keyed by what it describes, drawn wherever that shows: `CodingRailRows` (how a kind's rows look), `CodingRailActions`
-(an item of a row's menu), `PreferenceViews` (a preference's row), `ToolCards` (a tool call's card),
+(an item of a row's menu), `TabMenuActions` (an item of a tab's own menu), `PreferenceViews` (a preference's row), `ToolCards` (a tool call's card),
 `EntryRenderers` (an entry kind's look), `FileViewers` (how a file type shows), `MentionTypes` (what `@` names).
 Nor are registries whose entry's key is a piece of the address: `ModalRoutes` keeps its `id` (`?modal=<id>`) and
 `PreferenceSections` its `name` (`?modal=pi.chrome.me/<name>`, a section of the person's own modal route).

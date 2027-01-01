@@ -1,0 +1,185 @@
+# Changelog
+
+## [Unreleased]
+
+### Breaking Changes
+
+- Agents in a place whose "Inherit things" is off no longer have the tools for documents, widgets, boards, sessions, projects, instructions and MCP servers. Every session had them; they now come from seven tool sets at Global (see Added), and such a place gets nothing from above until somebody shows it there. What exists there stays, and people make and change things as before. To give the agents their tools back, add the tool set in that place's Settings or show Global's there (Enable here)
+- A place whose "Inherit things" is off no longer gets things from above whose kind sets `placeAtLeast`; until now only Disable here kept them out. Of Pi Roam's own kinds this hits Agent to agent alone: agents there can't message other sessions. If you use a plugin whose kind sets it, look before you update: command rules from above, for example, no longer check what agents in such a place run. Show the thing there or make one in the place. Nothing changes in a plugin's own code; server code shows a thing with Hide at the place:
+
+  ```ts
+  // Before: nothing to do, the rules came down to every place
+  // After
+  const place = withTicks(await ctx.get(Workspace, { workspace }), "hide");
+  await place?.hideThing({ thing: rules, shown: true }, ctx);
+  ```
+
+- Agents need Admin to delete or move a tool set, a setting (session defaults, AGENTS.md files, skills, prompt templates, `mcp.json`, the public address), instructions, an MCP server, a machine or a model provider; Editor was enough, and a session's own agents are Editor of it (disabling one took Admin already). That includes the tool sets plugins declare with `toolSwitches`, which now set `placeAtLeast: { people: editor, agents: admin }`. Nothing changes for people. Give the agents Admin at the place if they are to do it:
+
+  ```ts
+  // Before: agents that are Editor of `workspace`
+  await tools.pi__things__workspace__remove({ workspace, thing: documentTools }); // { removed: true }
+  // After: refused, naming Admin; a person gives the role, or the agents ask for it
+  await tools.pi__things__workspace__ask_elevation({ workspace, why: "Replace the document tools here" });
+  ```
+
+- Agents no longer make the first tool set or setting of a place: where none of a kind is in effect (missing, disabled or not inherited), its `make`, `config`, `switch` and `configure` are gone too, for plugins' tool sets as well. A person adds it, or agents elsewhere that are Admin there do. A plugin that built such a part itself around `managedTools` keeps offering tools whose every call is refused, until its part says so too (sets given with `switchedTools` need nothing):
+
+  ```ts
+  // Before
+  thingHarness(self, ToolsKind, (things) => {
+  	const read = withTicks(things.at(-1)?.ref, "read");
+  	if (read === undefined) return {};
+  	return managedPart(read.disabled.value);
+  });
+  // After: with none in effect the kind's own tools are left out
+  thingHarness(self, ToolsKind, (things) => {
+  	const read = withTicks(things.at(-1)?.ref, "read");
+  	if (read === undefined) return managedPart(undefined);
+  	return managedPart(read.disabled.value);
+  });
+  // or, where the part does nothing else
+  thingHarness(self, ToolsKind, (things) => managedHeld(things));
+  ```
+
+- Whoever can see a machine sees its open port forwards and their public links, in its Settings, also where the port forward tools are disabled: they hold only the agents' switches now. To hide forwards from somebody, take away their access to the machine. In `/v1/ports`, `PortsKind` (version 2) lost people's `open`, `setPublic`, `close` and its `manage` tick, and `ForwardsOn` (version 2) its `forwards` parameter; it has the three methods, for an owner with Use on the machine. Version 1 of either isn't served. Code that used the old ones fails to compile and, run as it is, never gets its hold:
+
+  ```tsx
+  // Before
+  const forwards = useHeld(ForwardsOn, { workspace, forwards: portsThing, machine }, ["status", "forwards"]);
+  await ports.can.manage?.open({ machine, port: 3000 }, ctx); // `ports`: PortsKind, held
+  // After
+  const forwards = useHeld(ForwardsOn, { workspace, machine }, ["status", "forwards"]);
+  if (forwards.kind === "ready") await forwards.held.plain.open({ port: 3000 }, ctx);
+  ```
+
+- `AgentConversation` (`/v1/sessions`) gives system messages without their text, in `view` and `entries`, to every reader: `content` is empty, `sections` is gone, and `emptied.chars` says how long the text was. A plugin that read the prompt there gets an empty text. Read it on the session's worker, where entries are whole, and don't pass it on to people who only have Read:
+
+  ```ts
+  // Before, on a page or the server
+  const prompts = view.entries.filter(SystemEntry.is);
+  // After, in the worker facet (`SessionHarness` from /v1/worker/harness)
+  const open = await until(self.registry(SessionHarness), (harness) => harness !== undefined, ctx);
+  const conversation = await open!.durable.root(ctx);
+  const { items } = await conversation.entries({ order: "ascending" }, 100, undefined, ctx);
+  const prompts = items.filter(SystemEntry.is);
+  ```
+
+- `ControlPlugins` (`/v1/control`) is at version 2 (version 1 is still served, but a plugin gets the running Pi's contract when it is built): `update` may ask before it does more than update its source, and `PluginDetails` has `lacking` (a `PluginNeed` each: missing, off or too old, and where it comes from) instead of `needs`, which now reads `undefined`. `PreviewPlugin`'s requirements can also be `added` or `updated`:
+
+  ```ts
+  // Before
+  const { needs } = await plugins.details(key, ctx);
+  const { sources } = await plugins.update({ source }, ctx);
+  // After
+  const needs = (await plugins.details(key, ctx)).lacking.map(({ plugin }) => plugin);
+  const answer = await plugins.update({ source }, ctx);
+  if (answer.kind === "updated") show(answer.changed.sources, answer.notes);
+  // It would install, update or remove other plugins too: show `answer.why` and `answer.preview`, then
+  else await plugins.install({ ticket: answer.preview.ticket, turnOn: [] }, ctx);
+  ```
+
+- The agents' `pi__control__plugins__update` answers `{ kind: "updated", changed, notes }`, and `pi__control__plugins__remove` refuses to remove a source while other plugins need its plugins. Scripts and skills that call them change:
+
+  ```ts
+  // Before
+  const { sources } = await tools.pi__control__plugins__update({ source });
+  await tools.pi__control__plugins__remove({ source });
+  // After
+  const { sources } = (await tools.pi__control__plugins__update({ source })).changed;
+  await tools.pi__control__plugins__remove({ source, anyway: true }); // once the person said yes
+  ```
+
+- `manage` is a tool set's own switch ("Agents in here can change this"): `toolSwitches` refuses it in its types, and a tool whose name ends in `__manage` is left out of the set, with a line in the server's log. Name the tool and its switch otherwise. The same type refuses a list of names TypeScript knows only as `string[]`; write it with `as const`:
+
+  ```ts
+  // Before
+  const SWITCHES: [string, ...string[]] = ["roll", "manage"];
+  // After
+  const SWITCHES = ["roll", "organize"] as const;
+  export const DiceToolsKind = dicePlugin.thing("tools", toolSwitches(SWITCHES, "Dice tools"));
+  ```
+
+- `SignIns` (`/v1/server/sign-in`, version 2 now; a plugin with its own copy of version 1 is served as before) has two more methods, `providerOf` and `named`. Only code that serves `SignIns` itself is hit (another sign-in plugin, a test's stand-in), not code that calls it: built with its own copy of version 1, every call the base makes to `SignIns` fails; rebuilt, it no longer compiles without them. Likewise `ServerRuntime` has `nameLinks`, `ApplyResult` has `manifests` and `PluginListRow` has `lacking`, for a test that makes those values by hand:
+
+  ```ts
+  // Before
+  host.serve(SignIns, () => ({ issue, verify, revoke, revokeOf /* , … */ }));
+  // After
+  host.serve(SignIns, () => ({
+  	issue, verify, revoke, revokeOf, // , …
+  	// The name of the provider the sign-in came from, `null` once it ended
+  	providerOf: async (signIn) => rows.get(signIn)?.provider ?? null,
+  	// These persons' names now: written to their sign-ins, then `runtime.nameLinks(names)`
+  	named: async ({ persons }) => rename(persons),
+  }));
+  ```
+
+- The message keys `errors`, `goToNewest` and `newest` of `/v1/html-widgets` and `toolsHeading` and `unsupported` of `/v1/ports` are gone with what they labelled. Only a plugin that translates Pi Roam is hit: its catalog no longer compiles until it leaves them out; readers see nothing of it:
+
+  ```ts
+  // Before
+  messages: { newest: "Plus récente", goToNewest: "Aller à la plus récente" /* , … */ } satisfies Partial<MessagesOf<typeof messages>>,
+  // After
+  messages: { /* … */ } satisfies Partial<MessagesOf<typeof messages>>,
+  ```
+
+### Added
+
+- Added `requiresFrom` to `plugin.json`: where the plugins of `requires` come from (`{ "acme.votes": { "source": "npm:@acme/votes", "atLeast": "1.2.0" } }`; an npm package or a git repository, a branch if you name one, never a version, range, tag or commit). Installing a plugin installs what it requires and updates what is too old, with one yes for all of it or nothing, and an update brings what its new version requires. A name in `requires` without a source works as before. Pi Roam 1.12.0 and older warn about the field and install the plugin alone. See [I want my plugin to bring the plugins it needs](docs/recipes.md#i-want-my-plugin-to-bring-the-plugins-it-needs)
+- Added what a plugin lacks to its page, `pi-roam plugin list` and the agents' list: each required plugin that is missing, off or too old, with Install where its source is known. Removing a plugin others need asks first
+- Added `--yes` to `pi-roam plugin update`, for an update that installs, updates or removes other plugins; without it the command shows them and asks once
+- Added a warning to `pi-roam plugin check` for another author's plugin in `requires` without a source
+- Added seven tool sets, each with a switch per tool, seeded at Global with every tool on: Document tools, Widget tools, Board tools, Session tools, Project tools, Instructions tools and MCP server tools. A place can switch tools off, override the set or disable it; the tools keep their names
+- Added the switch "Agents in here can change this" to session defaults, AGENTS.md files, skills, prompt templates, `mcp.json` and the public address. Off, agents in the place don't get the tools that change it
+- Added a machine's port forwards to its Settings: open, make public or private, copy and close them there
+- Added `pi.download(blob, name)` to widgets: saves a file to the person's device once they agree to its name and size
+- Added deleting archived places to the agents' `pi__things__workspace__remove`, without restoring them first
+- Added `RunLine`, `RunHead` and `MessageFoot` (`/v1/web/transcript`): components a plugin replaces or fills to draw a run's steps its own way, something above each run of the agent, and something under a message. See [I want the agent's steps shown in the chat, not only one line](docs/recipes.md#i-want-the-agents-steps-shown-in-the-chat-not-only-one-line)
+- Added `WorkspaceChanges` (`/v1/server`): tells a plugin's handler when workspaces are archived, restored or removed, at least once and in order, also after a restart. See [I want to clean up when a workspace goes away](docs/recipes.md#i-want-to-clean-up-when-a-workspace-goes-away)
+- Added `TabMenuActions` (`/v1/web/layout`): plugins add items to a tab's own menu, given what the tab shows. They show by a right click on the tab, under ⋯ beside the pane's "+" for the tab it shows, and on a phone on the tab's page in the sheet of tabs (the ⋯ of its row). See [I want my item in a tab's menu](docs/recipes.md#i-want-my-item-in-a-tabs-menu)
+- Added `Pane.shows` (`/v1/web/layout`) for an app that places the pane grid: what each pane shows, so its tabs get plugins' items. Left out, tabs are as before. `SessionTab` and `PaneTabModel` have `shows` too
+- Added `back` to `RowSheet` (`/v1/web`): an arrow back in the icon's place, for a sheet with pages of its own
+- Added `linksDevices: false` to `SignInProvider`: that provider's sign-ins can't sign in another device. Left out, they can, as before
+- Added the pieces the built-in tool sets and settings use: `switchedTools` also takes a function making the tools from the session's objects; `switchesTools` takes `namespace` (the set's own tools listed beside those it switches) and `makes`; `MANAGED`, `ManageOff`, `manageValue`, `serveManage`, `managedHeld`, `ManageSetting` and `ManageDraft` give a settings kind the "Agents in here can change this" switch. See [I want to give agents tools](docs/recipes.md#i-want-to-give-agents-tools)
+- Added `{ required: true }` to `useHeld`, `useHeldEach` and `useThing` (`/v1/web`), for what your plugin's `requires` names: once the other plugin is missing, off or at a version that doesn't serve yours, the hold answers `failed` with words for the person, such as "This needs Voice, which is turned off. Turn it on to use this." Without it the hold stays `loading`, as before. See [Another plugin that doesn't answer](docs/page.md#another-plugin-that-doesnt-answer)
+
+  ```tsx
+  const voice = useHeld(Voice, {}, ["last"], { required: true });
+  if (voice.kind === "failed") return <ErrorLine text={voice.error} />;
+  ```
+
+- Added `useRegistryHold(Registry)` (`/v1/web`): another plugin's registry read as a hold (`loading`, `failed` with the same words, `ready` with its `value`), for a place that shows nothing without it. `useRegistry` answers `undefined` as before
+- Added `PluginNeed` (`/v1`), `versionAtLeast` and `ServerRuntime.nameLinks(names)` (`/v1/server`)
+- Added Grok 5 Beta to xAI's models, for teams with enterprise beta access
+- Added npm to the command-line install: plugins from npm, and the dependencies of plugins from git, install on a computer without Node or npm, and an `npm` on `PATH` is no longer used. Run the installer again to get it
+- Added npm to the Mac app, as to the command-line install: it installs plugins from npm, and the dependencies of plugins from git, without an npm on the Mac ([#13504](https://github.com/earendil-works/pi/issues/13504))
+- Added `useRoute()` and `currentAddress()` to `/v1/web`: where Pi's page is, for a component and for code outside React. Use them instead of `location.pathname`, `location.href` and `document.URL`, which tell how the browser spells the address. `useRoute` stays in `/v1/web/kit` too. See [The address and links](docs/page.md#the-address-and-links)
+- Added a warning to `pi-roam plugin check` for page code that reads `location.pathname`, `location.href` or `document.URL`
+
+### Changed
+
+- A widget fills its pane; the bar with its version and errors is gone. Every version is still stored, and an address naming one shows it
+- Tool sets are named as such: Documentation tools (was Docs), Subagent tools (Subagents), Agent to agent tools (Agent to agent), Places and things tools (Places and things), Port forward tools (Port forwards). A Pi that exists keeps the names its things have
+- The switch "Agents pick their own tools" reads "Agents in here can change this"
+- An install also says what came along and what the person should know of it: the agents' `pi__control__plugins__install` answers `with` and `notes`
+- Session defaults, AGENTS.md files, skills, prompt templates, `mcp.json` files and the public address are at version 2: their kinds have `disabled` and `switchTool` as well. Code that uses version 1's members works unchanged
+- A side entry with `tabs: "each"` opens another tab each time it is picked from "+"
+- Where a kind has both a part and tools of its own, the part's `description` is its namespace's line in the prompt, not the one given to `thingTools`
+- While another host holds a Pi's Radius server (a copied installation, for example), its link waits up to 5 minutes between tries, and as long as Radius asks, at most an hour
+- `click` of the browser in tests waits until its target stands still, and `user.clear` until a click would reach the field
+
+### Fixed
+
+- Fixed a session's system prompt, with its instructions and the files it holds, being sent to the browser of everyone who may read the session. Session Info still shows it to those with Configure
+- Fixed a renamed person still being called by their old name by agents, review comments and page errors until they signed in again
+- Fixed bash commands that wait for a person's approval running without an answer once the rules that asked were disabled, deleted or no longer inherited, in the approvals recipe (`rc-approvals`). If your plugin started as a copy of it, take over its `worker.ts` and the `placeAtLeast` of its `contract.ts`
+- Fixed a plugin's tool named as its set's own `make`, `config` or `switch` costing the agents every tool of the set: that tool alone is left out, and the server's log says what to name it
+- Fixed a cancelled `write` or `edit` leaving the file empty or cut short ([#13228](https://github.com/earendil-works/pi/issues/13228))
+- Fixed commands on macOS and Windows machines reached through Radius running at background priority; a machine gets this with its `pi-env` agent's next update
+- Fixed `pi-roam` on Windows not finding a server of a build from before 2026-12-21: `status` said it wasn't running, `restart` started a second one beside it, and `migrate` failed. It now finds and stops it
+- Fixed `pi-roam start`, `restart` and `status` only pointing to the log when the data is from before Pi Roam's first release: they say to run `pi-roam migrate`
+- Fixed agents being told that a widget can't open files of the person's computer: a file input or a drop zone does
+- Fixed every plugin install on Windows failing with `EPERM` for a person without Developer Mode or administrator rights ([#13872](https://github.com/earendil-works/pi/issues/13872))
+- Fixed a plugin from git only saying that git isn't installed: it says how to get git on that system, and the next try finds it without a restart of the Pi (Windows still needs one). On a Mac without Apple's developer tools, neither an install nor an update check opens Apple's window offering them any more
+- Fixed sessions working on a remote machine (Radius, SSH, a sandbox): the machine's AGENTS.md files are there from the first request, files mentioned there can be read, and the servers in that machine's `~/.config/pi/mcp.json` start for the first time (the project's `.pi/mcp.json` too, where its switch is on). Look at that file before you update: its programs run there as soon as a session works on the machine. A server in it with the same name and public address as one from another machine's `mcp.json` you signed in to uses that sign-in too, its requests, with the tokens in them, leaving from the machine; one with the alias and address of an MCP server added in Settings doesn't run, that server is used. To keep the file from running, turn off "The machine's file" under "mcp.json" in a place's Settings (at Global for every place without its own). In a plugin, `OpenHarness.env` takes any context, also one of your own

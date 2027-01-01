@@ -2,20 +2,21 @@
 
 Each recipe is a task: how, the code, the rules that bite, a test, and where to read more. Read them by heading;
 [`plugins.md`](plugins.md), [`things.md`](things.md) and the other area docs keep the rules, and
-[`target-api.md`](target-api.md) is the design. The code is ten small plugins in [`recipes/`](recipes/): `rc-counter`
+[`target-api.md`](target-api.md) is the design. The code is eleven small plugins in [`recipes/`](recipes/): `rc-counter`
 (the smallest whole plugin: a kind with a view), `rc-pad` (a text people and agents edit at once), `rc-tally` (a kind:
 a number people and agents count up), `rc-team`
 (workspace kinds, apps and the page), `rc-gauge` (an interface), `rc-desk` (a place kind whose folder people with
 Read on a machine reach), `rc-runs` (a plugin's parts of the chat), `rc-ops` (server code and people driving a real
 server), `rc-dice` (tools for the agents, a switch per tool), `rc-approvals` (a gate a person answers: bash rules
-and approvals) and `rc-scratch` (a folder per session, removed when the session is archived or removed). Every block below is an excerpt from those checked files,
+and approvals), `rc-scratch` (a folder per session, removed when the session is archived or removed) and `rc-voice`
+(a contract other plugins use, over three versions). Every block below is an excerpt from those checked files,
 with the imports it uses; `cd apps/roam && npm run check` type-checks them and `npm run test:recipes` runs their tests
-(`rc-pad` has none of its own: its tests are the base's, named in its section).
+(what tests `rc-pad`'s text is the base's, named in its section).
 They aren't installed: copy one into a plugin root (its own repository: one plugin, no `package.json` needed
 without dependencies), or into `apps/roam/plugins/<name>/` (fixing its relative test imports), and rename. Every name they
 declare is their plugin name's (`acme.counter`, `acme.tally`, `acme.team`, `acme.gauge`, `acme.desk`, `acme.runs`,
-`acme.ops`, `acme.dice`, `acme.approvals`, `acme.scratch`), made by
-their maker in `plugin.ts` (`counterPlugin`, `tallyPlugin`, `teamPlugin`, `gaugePlugin`, `deskPlugin`, `runsPlugin`, `dicePlugin`, `approvalsPlugin`, `scratchPlugin`; [target-api.md](target-api.md)
+`acme.ops`, `acme.dice`, `acme.approvals`, `acme.scratch`, `acme.voice`), made by
+their maker in `plugin.ts` (`counterPlugin`, `tallyPlugin`, `teamPlugin`, `gaugePlugin`, `deskPlugin`, `runsPlugin`, `dicePlugin`, `approvalsPlugin`, `scratchPlugin`, `voicePlugin`; [target-api.md](target-api.md)
 §2 "Names"): when you copy one, rename it in `plugin(...)` and in `plugin.json`'s `name` alike (`pi-roam plugin check`
 refuses a maker naming another plugin than its manifest). Or start from `pi-roam plugin new`, which writes
 `rc-counter` renamed for your plugin into a repository of its own ([writing-plugins.md](writing-plugins.md)).
@@ -861,8 +862,7 @@ See: target [§3 "Events"](target-api.md#3-things-definething),
 
 A kind has one version, its Chord contract's (members and ticks together). The next version is `Kind.evolve(edits,
 data?)`: Chord's member and tick edits, and the things layer's data that changes with it (`for` and `atLeast` of a new
-tick). Its plugin then serves the newest kind; older holders keep working through `accepts` where a member
-they know changed.
+tick). Its plugin then serves the newest kind, and the older versions its server's `accepts` names.
 
 ```ts
 // rc-tally/contract-v2.ts
@@ -880,7 +880,9 @@ export const TallyKind = TallyKindV1.evolve(
 ```
 
 - Tick rows follow the history: a renamed tick reads under its new name, a removed one counts for nothing.
-- Renaming a member or changing its type needs `accepts` for the older version in `thingServer`; adding one doesn't.
+- **Plugins built against version 1 are served only if your server says so:** `accepts: { 1: {} }` in `thingServer`
+  beside `implement`, also where you only added a member, as here. A member you renamed or whose type changed gets its
+  mapping there: [`data.md`](data.md), "A kind's next version".
 
 Test: `rc-tally/test/contract-v2.test.ts`.
 
@@ -1116,32 +1118,240 @@ from, so whoever installs yours gets it too, with one yes:
 }
 ```
 
-- **`source`** is what a person would give `pi-roam plugin install`: an npm package (`npm:@acme/voice`, or with a
-  version, range or tag after `@`) or a git repository (with `@<tag, branch or commit>`). Follow the package rather than
-  pin it: what is installed keeps following the source as you wrote it, so a pinned one gets no updates, and two plugins
-  that pin one source differently can't be installed together. What you really need goes in `atLeast`. A range
-  (`npm:@acme/voice@^1.4`) is the upper limit: updates stay within it, also for the other plugins using that one. It
-  counts only where this install brings the plugin: one that is here is kept, also at 2.0.
-- **`atLeast`** only when an older version won't do: one that is here and older is updated by the install of yours. A
-  full version (`1.4.0`), no range.
+- **Require it, or only use its contract?** Require a plugin whose running code yours can't work without: an object it
+  calls, a component it draws inside, a registry it waits on. A contract you import (`@acme/voice/contract`) is a
+  dependency in `package.json`, copied into your plugin: for its types, a contribution to its registry, or a feature
+  yours can do without, that is all you need, and nothing is installed for it. One you require you usually import too:
+  then name it in both. The two files spell a git repository differently:
+
+| `plugin.json`, `requiresFrom` (what is installed) | `package.json`, `dependencies` (the contract you import) |
+| --- | --- |
+| `"source": "git:github.com/acme/desktop", "atLeast": "1.2.0"`, the newest | `"@acme/desktop": "github:acme/desktop#v1.2.0"`, the version you built against |
+| `"source": "npm:@acme/voice", "atLeast": "1.2.0"` | `"@acme/voice": "1.2.0"` |
+
+- **On the page, hold what you require with `required: true`.** It can still be missing, off or too old: somebody
+  turned it off or removed it. The place then says so, and what helps, instead of loading for good:
+
+  ```tsx
+  import { Voice } from "@acme/voice/contract";
+  import { ErrorLine, NotAvailable, useHeld } from "@earendil-works/pi-roam/v1/web";
+
+  function LastSaid() {
+  	const voice = useHeld(Voice, {}, ["last"], { required: true });
+  	switch (voice.kind) {
+  		case "loading":
+  			return null;
+  		case "unavailable":
+  			return <NotAvailable />; // not for this person
+  		case "failed":
+  			return <ErrorLine text={voice.error} />; // "This needs Voice, which is turned off. …"
+  		case "ready":
+  			return <p>{voice.held.data.last.text}</p>;
+  	}
+  }
+  ```
+
+  A registry you wait on: `useRegistryHold(Sounds)`, which says it by itself. Of a plugin you don't require, leave the
+  option out: the hold stays `loading`, `useRegistry` and `useComponent(MapView)` answer `undefined`, and your place goes
+  without. The words and when they come: [`page.md`](page.md), "Another plugin that doesn't answer". Server code that
+  asks for a plugin that isn't there waits, and fails after a minute.
+- **`source`** is its npm package or git repository, or a branch of it (`git:github.com/acme/desktop@next`), without a
+  version: the newest is installed, for every plugin that uses it.
+- **`atLeast`** is at least the release whose contract you import: built against 1.6.0's contract, your plugin asks for
+  its version 3, which a 1.5.0 doesn't serve, also where you use only what 1.5.0 had. Newer still where you need what a
+  later release does. A full version (`1.6.0`), of its `plugin.json`; raise it whenever you raise the one in
+  `package.json`. Leave it out only where you import nothing of it and any will do.
 - **Pi Roam's own plugins** (`pi.harness`) get no entry: every Pi has them, and your package's peer range of
   `@earendil-works/pi-roam` says which versions do.
-- **Only what yours can't work without.** A contract you import (`@acme/voice/contract`) is a dependency in
-  `package.json`, bundled into your plugin: for its types, a contribution to its registry, or a feature yours goes
-  without, leave the other plugin out of `requires` too, and nothing is installed for it. For a contract that is only
-  in git, the dependency is npm's git form: `"@acme/desktop": "github:acme/desktop#v1.2.0"`.
+- The required plugin's own `requiresFrom` counts too, so name only what yours uses itself.
 - **`package.json`** is any plugin's, nothing in it says this: `examples/hello/package.json` in Pi Roam's folder is a
   complete one. It needs no `files`; with one, list `plugin.json` and every source file, or the package is no plugin.
-- The required plugin's own `requiresFrom` counts too, so name only what yours uses itself.
-- **Try it** in a Pi of its own, as a plugin that is here already isn't listed: `pi-roam start --pi try`, then
-  `pi-roam plugin install <your folder> --pi try`. It prints yours, then "comes with it:" and each other plugin with its
-  version and source, and asks "Install? [y/N]": `n` installs nothing. To try again, `pi-roam plugin remove` them first
-  (their data stays): an Apply of your folder brings nothing along.
-- **Try the update** of one that is too old with a source that moves: install the other plugin from a branch
-  (`git:github.com/acme/desktop@try`) holding the older version, push the newer one there, then install yours: "comes
-  with it, updated from … to …". From an exact version, a tag or a commit it is refused, as a pinned one never moves.
+- `pi-roam plugin check` warns about a plugin you require without a source.
+
+**Try it before you publish**, in a Pi of its own (`pi-roam start --pi try`, then `--pi try` on each command):
+
+- *Working together*, with nothing pushed: a required plugin can't come from a folder, but one that is here is kept,
+  wherever it came from. So install its folder first, then yours: `pi-roam plugin install ./voice --pi try`, `pi-roam
+  plugin install ./creature --pi try`.
+- *Being brought along* needs its source to be reachable: push the required plugin (a private repository will do, where
+  git on your machine can read it) and name the branch: `git:github.com/acme/voice@try`. Your own stays a folder. The
+  install prints yours, then "comes with it, version …:" and each other plugin, and asks "Install? [y/N]"; `n` installs
+  nothing. To see it again, `pi-roam plugin remove` them first (their data stays).
+- *An update that brings something*: install yours from a branch too, push a version that requires more, then `pi-roam
+  plugin update <source> --pi try`. An Apply of a folder brings nothing along.
+- *In your tests*: `testServer({ plugins: [ROOT, "node_modules/@acme/voice"] })`, and in a component test the line
+  `// roam-test: plugins node_modules/@acme/voice` after its head comment. A plugin you require is a dependency in
+  `package.json` there too (a dev dependency where you don't import it): [`testing.md`](testing.md), "A plugin that
+  requires another".
+
+If others use a contract of yours, your releases have to keep serving it: the next recipe.
 
 See: [`plugins.md`](plugins.md) §1, "What an install brings along" (what is kept, updated or refused).
+
+### I want to change a contract other plugins use
+
+Another plugin calls yours through a contract it copied when it was built, and runs beside whatever version of yours a
+Pi has. So your newest server serves every version you released. The voice: version 1 speaks a text; version 2 gives
+`speak` an optional argument and adds `speakAll`; version 3 drops `speak` and says more in its state `last`, and nobody
+built against an older one notices.
+
+```ts
+// rc-voice/contract.ts
+import { arr, evolve, int, method, obj, opt, Server, str } from "@earendil-works/pi-roam/v1";
+import { voicePlugin } from "./plugin.ts";
+
+/** How long speaking takes. */
+const Spoken = obj({ seconds: int() });
+
+/** Released with 1.0.0. `last`: what was spoken last. */
+export const VoiceV1 = voicePlugin.remote("voice", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	state: { last: str() },
+	methods: { speak: method(obj({ text: str() }), Spoken) },
+});
+
+/** A text to speak, in a voice of its own if it has one. */
+export const Line = obj({ text: str(), voice: opt(str()) });
+
+/** Released with 1.5.0: `speak` takes an optional `voice`; `speakAll` is new. */
+export const VoiceV2 = evolve(VoiceV1, (e) =>
+	e.args("speak", Line).addMethod("speakAll", obj({ lines: arr(Line) }), Spoken),
+);
+
+/** Released with 1.6.0: `speak` is gone, `speakAll` does it; `last` says the voice too. */
+export const VoiceV3 = evolve(VoiceV2, (e) => e.removeMethod("speak").state("last", Line));
+
+/** The newest: what a plugin written now imports. */
+export const Voice = VoiceV3;
+```
+
+The server serves the newest, and names each older version in `accepts` with what changed since. As 1.5.0 released it:
+
+```ts
+// rc-voice/test/releases/1.5.0/server.ts
+export default defineFacet((host) => {
+	host.serve(
+		VoiceV2,
+		(_params, _principal, self) => {
+			const last = self.writable("");
+			return {
+				last: self.derive([last], ([text]) => text),
+				speak: async (line) => {
+					last.set(line.text);
+					return speakLines([line]);
+				},
+				speakAll: async ({ lines }) => {
+					last.set(lines.at(-1)?.text ?? "");
+					return speakLines(lines);
+				},
+			};
+		},
+		// Version 1's arguments as version 2 takes them: the same, `voice` left out. `speakAll` is new: nothing to map.
+		{ accepts: { 1: { methods: { speak: { args: (old) => old } } } } },
+	);
+});
+```
+
+and as 1.6.0 does. An object's function gets its params, who holds it and `self`, what it is made of (its values, stores,
+other objects); with an `admission`, what `admit` answered comes before `self`:
+
+```ts
+// rc-voice/server.ts
+export default defineFacet((host) => {
+	host.serve(
+		VoiceV3,
+		// Its params, who holds it, and `self`, what it is made of.
+		(_params, _principal, self) => {
+			const last = self.writable<Static<typeof Line>>({ text: "" });
+			return {
+				last: self.derive([last], ([line]) => line),
+				speakAll: async ({ lines }) => {
+					last.set(lines.at(-1) ?? { text: "" });
+					return speakLines(lines);
+				},
+			};
+		},
+		{
+			accepts: {
+				// `speak` is gone from version 3: a caller built against an older one gets it through `speakAll`. `call`
+				// takes that version's arguments and answers its result; `current` is what the function above returned.
+				1: {
+					state: { last: (current) => current.text },
+					methods: { speak: { call: ({ text }, ctx, current) => current.speakAll({ lines: [{ text }] }, ctx) } },
+				},
+				2: {
+					state: { last: (current) => current.text },
+					methods: { speak: { call: (line, ctx, current) => current.speakAll({ lines: [line] }, ctx) } },
+				},
+			},
+		},
+	);
+});
+```
+
+- **An older version stays served for as long as `accepts` names it**, and each entry maps from that version straight to
+  the newest: with version 4 you add an entry for 3 and look at 1 and 2 again. The types say what an entry must map. The
+  edits and their mappings: [`data.md`](data.md), "A contract's version".
+- **Your plugin's version:** a minor one (1.5.0, 1.6.0) while every released version of the contract is served, also when
+  a method went. A major one when an entry leaves `accepts`: that ends it for those built against it.
+- **`local` or `remote`?** When in doubt, `local`: only server code of other plugins calls it, in `contract.server.ts`;
+  it can hand over functions and live queries, and no page can reach it. A `remote` where pages or agents' tools (a
+  session's worker) call it too; its arguments and results are data.
+- **Who may hold a `remote`:** without `admit`, everybody signed in, a guest with a role in one session too, and every
+  session's agents. The voice may be that open; one that reads files, spends money or shows what is someone's may not.
+  Declare an `admission` and answer it with `admit` in `host.serve`: owners alone, recipe "I want an object only owners
+  hold"; by what someone may do at a place, recipes "I want my plugin to work on a machine for a person" and "I want to
+  check a caller's ticks from server code".
+- **Calling it:** in server code `const voice = await ctx.get(Voice, {})`, then `voice.speakAll({ lines }, ctx)`; on a
+  page `useHeld(Voice, {}, [], { required: true })` where the caller requires your plugin (the recipe above).
+- **Another kind of contract:** a `local` changes the same way (`evolve`, `accepts` in `host.serve`). A thing's kind does
+  with `Kind.evolve` and `accepts` in `thingServer`: "I want to change a kind after it shipped". An interface with
+  `evolveInterface`: [`target-api.md`](target-api.md#7-interfaces-one-contract-many-kinds) §7, "Versioning". A
+  registry is declared anew with the next `version`, and its `host.serve` maps both ways, `accepts: { 1: { contribution:
+  (old) => …, value: (current) => … } }`: [Chord's
+  registries](https://github.com/earendil-works/pi/blob/main/packages/chord/src/registries/README.md).
+- **A contract only your own plugin uses** (a store's, `own*.ts`) needs none of this: its two sides are always the same
+  release, so write it anew with a higher `version`.
+
+**Test it with the releases you made.** Keep an older one whole under `test/releases/<version>/` (`git archive v1.5.0`,
+less its own tests): nothing loads it, as a repository is one plugin, its top folder, unless `chord.plugins` says
+otherwise. A caller built against version 1
+goes on through the update, on the same reference:
+
+```ts
+// rc-voice/test/versions.test.ts
+it("goes on serving a caller of version 1 while it is updated under it", async () => {
+	const t = await testServer({}, context);
+	try {
+		// Installed as 1.5.0 was, then updated as a person does: its files replaced, one apply.
+		const installed = join(t.userRoot, "voice");
+		await cp(RELEASE, installed, { recursive: true });
+		await t.apply(context);
+		await t.host.root(async (ctx) => {
+			const voice = await ctx.get(VoiceV1Then, {});
+			assert.deepEqual(await voice.speak({ text: "good morning" }, ctx), { seconds: 2 });
+			await rm(installed, { recursive: true });
+			await cp(ROOT, installed, { recursive: true, filter: (path) => !path.startsWith(join(ROOT, "test")) });
+			const { stopped, record } = await t.apply(context);
+			assert.equal(stopped, undefined);
+			assert.ok(record.steps.every(({ hosts }) => hosts.every((host) => host.kind !== "failed")));
+			assert.deepEqual(await voice.speak({ text: "still here" }, ctx), { seconds: 2 }, "the same reference");
+			await until(voice.last, (text) => text === "still here", within("its last text", ctx));
+			assert.deepEqual(await (await ctx.get(VoiceV3, {})).speakAll({ lines: [{ text: "new" }] }, ctx), {
+				seconds: 1,
+			});
+		}, context);
+	} finally {
+		await t.close(context);
+	}
+});
+```
+
+Test: `rc-voice/test/versions.test.ts` (also each version's caller against the newest server).
+
+See: [`plugins.md`](plugins.md) §6, "Your contracts have users" (what happens to one you stop serving).
 
 ---
 
@@ -1613,8 +1823,144 @@ export const OPEN_BOARD: RailAction = {
 - `run` gets the row, a context and `links`, the rail's `useLinks().open` (`run` is no component: no hook of its own);
   a refusal it throws shows above the menu's items, the menu staying open.
 - The menu's ticks are read when it opens: an item of yours checks its own (a call refused says so).
+- An item on what is open in a tab, not on a rail row: [a tab's menu](#i-want-my-item-in-a-tabs-menu).
 
 See: target [§20](target-api.md#20-writing-an-app-the-coding-app) ("The rail").
+
+### I want my item in a tab's menu
+
+Every tab has a menu of its own: on a desktop by a right click on the tab, and under ⋯ beside the pane's "+" for the
+tab that pane shows, below its name; on a phone by the ⋯ of its row in the sheet of tabs.
+Contribute to `TabMenuActions` (`/v1/web/layout`) to have an item there, above Close. Its shape is a rail item's, but it
+gets the tab:
+
+```ts
+// rc-pad/tab-item.ts
+export const OPEN_ALONE: TabMenuAction = {
+	id: padPlugin.id("open-alone"),
+	title: messages.message("openAlone"),
+	order: 50,
+	icon: OpenInFullIcon,
+	appliesTo: (tab) => tab.kind === "thing" && tab.thingKind === PadKind.name,
+	run: async (tab, _ctx, links) => {
+		if (tab.kind === "thing") links.open(tab.target, { kind: "view", view: PadView });
+	},
+};
+```
+```tsx
+// rc-pad/web.tsx
+import { TabMenuActions } from "@earendil-works/pi-roam/v1/web/layout";
+import { OPEN_ALONE } from "./tab-item.ts";
+
+	self.contribute(TabMenuActions, [OPEN_ALONE]);
+```
+
+- `tab` says what the tab shows (`TabShows`), by its `kind`: a `thing` (`target`, `thingKind`), a `workspace` (`target`,
+  `workspaceKind`; a session's Chat is its session), or a plugin's side view, a `part` (no `target`; below). Its `host`
+  is the session it is open in, `{ kind: "session", session }`, or another host's workspace. For any thing or place
+  alike: `appliesTo: (tab) => tab.target !== undefined`.
+- It is the tab whose menu is open, often not the one in use. Never ask the address which one is meant.
+- More kinds of `tab` and of `host` may come. Test for the ones you take, as above; where you switch on `kind`, give a
+  `default` that does nothing, so a new kind is none of yours.
+- `order` is among plugins' items only; ties come in plugin order. `appliesTo` runs while the page draws: answer from
+  `tab` alone. One that throws is reported once and its item isn't offered. An item that doesn't apply isn't there, and
+  a tab showing a thing the reader can't see has none.
+- `run` is called in the press itself, so what a browser allows only in a press (its install prompt) works as its first
+  call. Done, the menu closes; a refusal it throws shows above the items, the menu staying open.
+
+**An item for an open file, or another side view.** `part` names the view, by its token's `part`; `piece` is what it has
+open, the segments of its address, decoded already. An open file is a tab of `FilePane` (`FilesPane` is the tree beside
+it), its piece the machine, then the path, which `segmentsPath` (`/v1`) puts together again, on Windows too: don't join
+the segments yourself, a `\` or `%` in a name is still written `%5C` or `%25` in them.
+
+```ts
+import { segmentsPath } from "@earendil-works/pi-roam/v1";
+import { FilePane } from "@earendil-works/pi-roam/v1/web/files";
+
+  appliesTo: (tab) => tab.kind === "part" && tab.part === FilePane.part,
+  run: async (tab, ctx) => {
+    if (tab.kind !== "part") return;
+    const [machine, ...names] = tab.piece; // ["01a2…", "home", "ann", "notes.md"]
+    const path = segmentsPath(names);      // "/home/ann/notes.md"; undefined: no full path
+    if (machine === undefined || path === undefined) return;
+    // … tab.host is the session it is open in
+  },
+```
+
+**An item that calls your own thing.** `run` is no component: it has no hook and gets no host. A page hold, which is
+there on every page, keeps the page's host for it; `run` then gets the thing, calls it with the `ctx` it is given, and
+lets it go. What it throws people read in the menu: give it a message of your catalog, or they read the error's English.
+(Page code calls only through `useAction`, [page.md](page.md) says; an item's `run` is the exception, as a rail item's:
+the menu runs it through its own, which is where `ctx` comes from.)
+
+```ts
+// rc-tally/tab-item.ts
+let page: Host | undefined;
+
+/** The page hold keeping it; draws nothing. */
+export function TallyPageHost() {
+	const host = useHost();
+	useLayoutEffect(() => {
+		page = host;
+		return () => {
+			page = undefined;
+		};
+	}, [host]);
+	return null;
+}
+
+export const COUNT_ONE: TabMenuAction = {
+	id: tallyPlugin.id("count-one"),
+	title: messages.message("countOne"),
+	order: 50,
+	appliesTo: (tab) => tab.kind === "thing" && tab.thingKind === TallyKind.name,
+	run: async (tab, ctx) => {
+		if (tab.kind !== "thing" || page === undefined) return;
+		const { workspace, thing } = tab.target;
+		const tally = await page.get(TallyKind.contract, { workspace, thing }, ctx);
+		try {
+			const write = withTicks(tally, "write");
+			if (write === undefined)
+				throw forbidden(`tally: no Count on ${thing}`, { message: messages.message("readOnly") });
+			await write.add({ by: 1 }, ctx);
+		} finally {
+			tally.release();
+		}
+	},
+};
+```
+```tsx
+// rc-tally/web.tsx
+	self.contribute(TabMenuActions, [COUNT_ONE]);
+	pageHold(self, TallyPageHost);
+```
+
+**A sheet of your own** opens once the menu has closed, so that two never lie on each other: let `run` end and open it
+right after. It lives in a page hold too:
+
+```tsx
+  run: async (tab) => {
+    setTimeout(() => window.dispatchEvent(new CustomEvent("acme.install.open", { detail: tab.target })));
+  },
+```
+
+**On an older Pi Roam too.** 1.12.0 and before have no `TabMenuActions`. Your plugin is built by the Pi it runs on, where
+importing a name that isn't there fails the whole page part. Import the module instead and look: a missing name is
+`undefined` then, nothing is contributed and nothing reported. Types may be imported as always. Everything else this
+recipe uses is in 1.12.0 (`FilePane`, `segmentsPath`, `pageHold`, `useHost`, `withTicks`, `forbidden`).
+
+```tsx
+import * as layout from "@earendil-works/pi-roam/v1/web/layout";
+
+if (layout.TabMenuActions !== undefined) self.contribute(layout.TabMenuActions, [OPEN_ALONE]);
+```
+
+**You place `PaneLayout` in an app of your own?** Say what each pane shows (`Pane.shows`), and its tabs get every
+plugin's items; without it they have none.
+
+Test: `docs/recipes/rc-pad/test/tab-item.test.tsx`, `docs/recipes/rc-tally/test/tab-item.test.tsx`; the menus, `apps/roam/plugins/layout/test/tab-menu.test.tsx`; a
+plugin's sheet after one, `apps/roam/test/plugins/tab-menu/web.tsx`. See: target
+[§21](target-api.md#the-pane-grid) ("The pane grid").
 
 ### I want my own group in the coding rail
 
@@ -3792,7 +4138,9 @@ See: target [§12](target-api.md#12-approvals-and-policies-a-plugins-hooks),
 `thingPage` registers the kind's title, icon, views and Settings part, and whether the kind is configuration; each view
 names what it reads (`read`) and gets the thing as the person reads it (`held`: those members' values in `held.data`,
 what each granted tick lets them do in `held.can`) and its piece of the address (`route`). A view declares its piece's shape (`RouteShape`) and changes it
-with `route.go` (a history step) or `route.replace`; it never writes the address.
+with `route.go` (a history step) or `route.replace`; it never writes the address. Nor does it read it off `location`:
+what shows beside or outside a view asks `useRoute()`, code outside React `currentAddress()` (`/v1/web`; `pi:page`, "The
+address and links").
 
 ```tsx
 // rc-tally/web.tsx
