@@ -4412,7 +4412,9 @@ Order: the server, then every running worker by the same rules, then the clients
 Decisions "Contracts come from where the plugin's code came from", "Plugins import only the app's versioned API",
 "The plugin model, points 3, 4, 5 and 8, imports and builds", "Single-file plugins", "Testing a plugin alone". The
 rule underneath: a plugin carries what it was written against, never the running app's newest file; the files the
-app's API publishes are the API's, so a plugin copies the running app's, as it uses the running API.
+app's API publishes are the API's, so a plugin copies the running app's, as it uses the running API, but a name that
+means something newer now is the older thing for a package written for an earlier release (`ApiFiles.releaseOf`; decision
+"A published name as the plugin's release had it").
 
 - **What a plugin may import:** its own files; the app's versioned API (`@acme/app/v3`, never Chord directly: Chord is
   not a host package plugins may name; the API re-exports the Chord surface the app supports); the npm `dependencies` of
@@ -4720,6 +4722,7 @@ const http = createHttp(server, {                    // settings are arguments, 
 	listen: { host: "127.0.0.1", port: 8788 },        // Chord's own Node listener; none: the app mounts `fetch`
 	links: { path: "/chord", options: (request, principal) => ({ limits, maxPayload }), opened: (request, principal) => onClosed },
 	closeTimeout: 30_000,
+	mirror: { prefix: "/pwa", covers: ["", "notes"] }, // these paths answer under it too; none by default
 	onError,                                          // HttpError
 }, ctx);
 await plugins.load(server, { kind: "server", core: [{ name: "chord.http", facet: http.facet }, appCore], modules }, ctx);
@@ -4752,6 +4755,13 @@ await http.close(ctx);                                // before host.close: drai
   `SameSite=Strict` or `Lax`, `Secure` on a remote origin, value and expiry signed. (6) `bytes` refuse foreign
   requests, are attachments unless `inline` (then with a `sandbox` CSP), download names stripped of control and
   bidirectional characters.
+- **The mirror** (decision "HTTP: a second address for some paths"): with `mirror: { prefix: "/pwa", covers: ["",
+  "notes"] }`, `/pwa/` is `/` and `/pwa/notes/a` is `/notes/a`. `covers` lists first segments, compared as they were sent
+  (`""`: the root alone). `#serve` and the upgrade take the prefix off before admission, once, so admission, relays,
+  authenticators, routes, wraps and sockets see one address per resource. A path it does not cover, in whatever spelling,
+  is a path of its own under the prefix, as without a mirror: it reaches no route by it. The URL parser resolved dot
+  segments before. A redirect to a covered path (by path or by the request's whole origin) answers under the prefix; a
+  relative one stays there by itself. Everything else is as for the path itself: the answer, its headers, its nonce.
 - **Who:** the `Authenticators` registry, in contributor order (an app needing precedence contributes one that
   decides); the first principal wins, a throwing one is reported and skipped, none: anonymous. They run raced against
   the request's signal and stop once it aborts. Who someone is stays app policy (D3); the registry replaces D3's

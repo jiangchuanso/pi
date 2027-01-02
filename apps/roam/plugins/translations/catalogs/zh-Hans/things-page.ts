@@ -275,6 +275,7 @@ export const catalog = {
 		revokeGoesLine: (names: readonly string[]) =>
 			`${beforeHan(LIST.format(names))}仅通过此链接加入，将从此 Pi 中移除，其登录也将结束。`,
 		open: "打开",
+		settings: "设置",
 		hideHere: "在此停用",
 		kindLivesIn: (kind: string, place: string) => `${kind} · 位于${afterHan(place)}`,
 		livesIn: (place: string) => `位于${afterHan(place)}`,
@@ -400,6 +401,9 @@ export const catalog = {
 		account: "账号",
 		profile: "个人资料",
 		preferences: "偏好设置",
+		toHomeScreen: "添加到主屏幕",
+		asApp: "将 Pi 作为应用打开",
+		anotherDevice: "登录另一台设备",
 		yourAccount: "你的账号",
 		managedByNamed: (name: string) => `由${spaced(name)}管理`,
 		managedElsewhere: "由其他工作区管理",

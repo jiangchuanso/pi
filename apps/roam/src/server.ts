@@ -22,6 +22,7 @@ import {
 	keyedEntries,
 	type RegistryTable,
 	type RegistryValue,
+	translationsFacet,
 	type Watchable,
 } from "@earendil-works/chord";
 import {
@@ -90,6 +91,7 @@ import {
 import * as v1worker from "@earendil-works/pi-roam/v1/worker";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import { acceptInstalls } from "./accepted-installs.ts";
+import { APP_PATHS, APP_PREFIX } from "./api/v1/shared/app-prefix.ts";
 import { mintedFolder, type PersonId } from "./api/v1/shared/ids.ts";
 import {
 	callerKey,
@@ -123,9 +125,10 @@ import {
 	sourceDirs,
 	takeStaged,
 } from "./files.ts";
+import { HOME_SCREEN_HEAD } from "./home-screen-head.ts";
 import { HOST_PACKAGES } from "./host-packages.ts";
 import { CHECKOUT, PLUGIN_API, PLUGIN_HOSTS, ROOT, WEB_ENTRY } from "./install.ts";
-import { A_DAY, INSTALLABLE_CSP, INSTALLABLE_HEAD, installableFiles } from "./installable.ts";
+import { A_DAY, INSTALLABLE_CSP, INSTALLABLE_HEAD, INSTALLABLE_SCRIPT, installableFiles } from "./installable.ts";
 import { SignInLinks } from "./links.ts";
 import type { ListenHost } from "./listen-hosts.ts";
 import { channelName, type ServerAnswer, type ServerStatus, serverSocket, takeSocket } from "./local-socket.ts";
@@ -505,6 +508,7 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			{
 				listen,
 				closeTimeout: HTTP_CLOSE_MS,
+				mirror: { prefix: APP_PREFIX, covers: APP_PATHS },
 				links: {
 					path: "/chord",
 					opened: (request, authenticated, closeLink) => {
@@ -797,6 +801,8 @@ export async function startServer(options: ServerOptions, context: Context): Pro
 			{ name: "chord.web", facet: web.facet },
 			{ name: "pi.page", facet: pageFacet(await pageAssets()) },
 			{ name: "pi.server", facet: serverCoreFacet(runtime) },
+			// For the pages a plugin makes on the server (the sign-in plugin's for a home screen): in the reader's language.
+			{ name: "chord.translations", facet: translationsFacet<PiRoamPrincipal>() },
 			{
 				name: "pi.page-plugins",
 				facet: pagePluginsFacet(failures, (error) => options.onError({ kind: "web_plugin_failed", error })),
@@ -1329,6 +1335,7 @@ function pageHtml(nonce: string, assets: PageAssets, head: string): string {
 		"<title>Pi Roam</title>",
 		`<script nonce="${nonce}">${head}</script>`,
 		...INSTALLABLE_HEAD,
+		`<script nonce="${nonce}">${INSTALLABLE_SCRIPT}</script>`,
 		...PAGE_STYLESHEETS.map((href) => `<link rel="stylesheet" href="${href}">`),
 		pageScripts(assets, nonce),
 		"</head>",
@@ -1338,8 +1345,9 @@ function pageHtml(nonce: string, assets: PageAssets, head: string): string {
 }
 
 /**
- * The body of the page's first inline script: it runs `scripts` in order, the `always` ones first; then it reads the
- * page's sign-in once (`SIGN_IN_STORAGE`, what the page's entry signs in with, `src/web/page.tsx`), and with none marks
+ * The body of the page's first inline script: first the base's own for an icon on an iPhone's home screen
+ * (`HOME_SCREEN_HEAD`: it takes a secret out of the address before any plugin's script runs); then it runs `scripts` in
+ * order, the `always` ones first; then it reads the page's sign-in once (`SIGN_IN_STORAGE`, what the page's entry signs in with, `src/web/page.tsx`), and with none marks
  * `<html>` (`HEAD_SIGNED_OUT`), which the entry follows (another tab may sign in or out before the entry runs), and runs
  * the `signedOut` ones. Each runs as a script element of its own with the inline script's nonce (which the CSP allows),
  * appended to the head the parser has read so far: so before the base's own scripts and the first paint, and none
@@ -1355,6 +1363,7 @@ function headScripts(scripts: readonly PageHeadScript[]): string {
 			.map(({ source }) => JSON.stringify(source).replaceAll("<", "\\u003c"))
 			.join(", ");
 	return [
+		HOME_SCREEN_HEAD,
 		"const nonce = document.currentScript.nonce;",
 		"const run = (texts) => {",
 		"for (const text of texts) {",

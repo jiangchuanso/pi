@@ -319,6 +319,7 @@ export const page = thingsPlugin.messages(
 				`${LIST.format(names)} came in only through this link and ${names.length === 1 ? "is" : "are"} removed from this Pi, ${names.length === 1 ? "their" : "with their"} sign-ins ended.`,
 			// A row's sheet on a place's Settings face (`thing-row-sheet.tsx`, `share-rows.tsx`).
 			open: "Open",
+			settings: "Settings",
 			hideHere: "Disable here",
 			kindLivesIn: (kind: string, place: string) => `${kind} · lives in ${place}`,
 			livesIn: (place: string) => `lives in ${place}`,
@@ -460,6 +461,9 @@ export const page = thingsPlugin.messages(
 			account: "Account",
 			profile: "Profile",
 			preferences: "Preferences",
+			toHomeScreen: "Add to home screen",
+			asApp: "Open Pi as an app",
+			anotherDevice: "Sign in another device",
 			yourAccount: "Your account",
 			managedByNamed: (name: string) => `Managed by ${name}`,
 			managedElsewhere: "Managed by a workspace elsewhere",

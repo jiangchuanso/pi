@@ -101,6 +101,8 @@ describe("the entry points", () => {
 			"GroupId",
 			"GroupMember",
 			"GroupView",
+			"HOME_SCREEN_PATH",
+			"HOME_SCREEN_START",
 			"HostFailures",
 			"INVITE_PATH",
 			"InheritedRole",
@@ -172,6 +174,7 @@ describe("the entry points", () => {
 			"PluginInfoRow",
 			"PluginManifest",
 			"PluginManifestFields",
+			"PluginManifestV1",
 			"PluginMarks",
 			"PluginName",
 			"PluginNeed",
@@ -180,6 +183,7 @@ describe("the entry points", () => {
 			"PluginPath",
 			"PluginRow",
 			"PluginRowKey",
+			"PluginRowV1",
 			"PluginSourceKey",
 			"PluginSwitch",
 			"PluginText",
@@ -660,6 +664,7 @@ describe("the entry points", () => {
 		const isIcon = (name: string) => name.endsWith("Icon") && !name.startsWith("use");
 		assert.deepEqual(names.filter(isIcon), [
 			"AddIcon",
+			"AddToHomeScreenIcon",
 			"AppsIcon",
 			"ArchiveIcon",
 			"ArrowBackIcon",

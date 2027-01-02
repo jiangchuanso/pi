@@ -6264,3 +6264,58 @@ and "A watch waits through a first failure" (natives).
   without a bump was considered (a newer worker under a server not restarted yet would have gone on working) and
   rejected: hosts of different versions refuse each other, with no exception to know about.
 - (Tests: `host-principal-update.test.ts`, `message.test.ts`, `telemetry-ingest/facet.test.ts`; example `104-principal-update.ts`.)
+
+## HTTP: a second address for some paths (2027-01-01; the owner: "yes", to Chord's part too)
+
+- **Problem:** an installed web app's scope is one path prefix, and Chrome on Android uses it both ways. It offers no
+  install for a page under an installed app's scope, so an app with the scope `/` keeps every plugin of it from having an
+  installable app of its own at that origin. A narrower scope (`/w/`) leaves pages of the app and of its plugins outside,
+  and a load outside the scope shows a browser's bar in the app's window. So the app needs a prefix that holds all of its
+  pages and that nothing else of the origin uses.
+- **Rule:** `createHttp(host, { mirror: { prefix: "/pwa", covers: ["", "w", "x"] } })`: the root and the paths with these
+  first segments answer under the prefix too. It is taken off before admission (`mirror.ts`, `withoutMirror`), so nothing
+  behind it, plugin code included, can tell or has to. A redirect to a covered path is answered under it (`underMirror`),
+  since a route names its own paths without it and the client would leave.
+- **Why a list of what it covers, compared as sent:** a second address is a second spelling for everything that decides
+  by path: an app's own check of a link it is handed (Pi Roam's desktop apps refuse links to its sign-in pages), a proxy
+  in front. The paths such checks guard must have one address. A list of those would miss the next one and has to decode as
+  the router does (`%5F`); what is not listed is out in every spelling, and a listed segment spelled otherwise is out too.
+- **Why in Chord:** the app's base can't do it. A wrap runs after the route matched, and a server of the app's own in
+  front (`nodeRequest`, `fetch`) would rewrite a raw target by hand, before Chord's checks of it, and the upgrade's too.
+- **Why a setting, not a contribution:** a plugin adding or moving it would change the address of every other plugin's
+  pages ("Settings are arguments, extensions are registries").
+- **What it does not do:** it rewrites no link in a page, sets no cookie's path, and does not extend contributed `scripts`
+  paths: a script a page loads by a relative address under the prefix needs the nonce, as any script outside those paths.
+  Keeping a page's absolute links under the prefix is the client's (Pi Roam's service worker).
+- **Who decides by path outside Chord** sees both addresses of a covered path: a proxy in front that blocks or protects
+  `/x/…` has to do so for `/pwa/x/…`.
+- **Rejected:** every path under the prefix (built first: a deep link `<app>://open/<pi>/pwa/_pi-roam/invite/…` then
+  passed the released apps' check by path); registering routes twice (each wrap, socket and check by path would have a
+  second spelling to forget); a redirect from the prefix to the path (the window would be outside the scope).
+- (Tests: `mirror.test.ts`.)
+
+## A published name as the plugin's release had it (2027-01-01; the owner: yes to the design, the change in Chord and old versions kept for all of 1.x)
+
+Restores "Contracts come from where the plugin's code came from" (2026-11-01) for the files an app's API publishes, and
+supersedes ERNDL-1704's rule for plugins outside the app ("every plugin copies the running app's file"): they still copy
+the running app's file, but a name that moved since their release is the older thing. Built-in plugins are as before.
+
+- **Problem:** a plugin of another repository is built again after an app's update, with the running app's published
+  files. So its version-1 code imported version 2 and claimed it, `accepts` was never used and it read members that were
+  gone: what the November decision was written against.
+- **Rule:** `AppApi.files.releaseOf(packages)` names the release a package was written for, by its `package.json`s, the
+  nearest first, and what moved since: `{ "./v3/notes": { Notes: "NotesV1" } }`. An import of that subpath from the
+  package's files gets a module of the build's own, `export { NotesV1 as Notes }` of the running file and every other
+  name of it, those added since too. The plugin asks for version 1, and `accepts` maps.
+- **Code is the running app's:** functions, components and hooks talk to the running app, so an older copy of them fits
+  worse than today's.
+- **Whose release:** an installed dependency's is its own `package.json`'s alone, as where it is a plugin itself, so a
+  contract two plugins share stays one; a file several plugins of a repository share, its own `package.json`'s first.
+- **Nothing old is shipped:** the running app holds every version it serves, so it keeps each exported under a name of
+  its own and lists it. An interface plugins implement is never listed: its older version alone hides their kinds.
+- **Limits:** two `export *` that both have a name added since lose it, as with any name ever added. A release known only
+  by a lockfile or a nested `package.json` counts at the next build for another reason (an edit, a restart).
+- **Rejected:** a release's files whole (old helpers against today's registries: a model provider written for 1.11 offered
+  no models); generated files of each release's declarations (built and run: 0.9 MB a release, every old interface
+  pinned); names that never move in `/v3` (needs no release, but every new version takes another name for good).
+- (Tests: `build.test.ts`, "a package written for an earlier release of the API"; `plugins.test.ts`, "ERNDL-1704".)

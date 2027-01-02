@@ -300,6 +300,7 @@ export const catalog = {
 		revokeGoesLine: (names: readonly string[]) =>
 			`${LIST.format(names)} solo ${names.length === 1 ? "entró" : "entraron"} con este enlace, así que ${names.length === 1 ? "sale" : "salen"} de este Pi y se cierran sus sesiones.`,
 		open: "Abrir",
+		settings: "Ajustes",
 		hideHere: "Desactivar aquí",
 		kindLivesIn: (kind: string, place: string) => `${kind} · está en ${place}`,
 		livesIn: (place: string) => `está en ${place}`,
@@ -430,6 +431,9 @@ export const catalog = {
 		account: "Cuenta",
 		profile: "Perfil",
 		preferences: "Preferencias",
+		toHomeScreen: "Añadir a la pantalla de inicio",
+		asApp: "Abrir Pi como app",
+		anotherDevice: "Iniciar sesión en otro dispositivo",
 		yourAccount: "Tu cuenta",
 		managedByNamed: (name: string) => `Gestionado por ${name}`,
 		managedElsewhere: "Gestionado por un espacio de trabajo de otro lugar",
